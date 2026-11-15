@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, mkdir, open, readdir, unlink } from "node:fs/promises";
+import { link, mkdir, open, readdir, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 export interface StoredBlob {
@@ -28,7 +28,14 @@ export class BlobLimitError extends Error {
   }
 }
 
+export class BlobSpaceError extends Error {
+  constructor() {
+    super("Blob storage is low on free space");
+  }
+}
+
 export class BlobStore {
+  reserveBytes = 2 * 1024 * 1024 * 1024;
   private publications = 0;
   private publication = new AsyncLocalStorage<{ active: boolean }>();
   private cleaning: Promise<void> | null = null;
@@ -128,6 +135,23 @@ export class BlobStore {
     });
   }
 
+  async ensureSpace(bytes: number): Promise<void> {
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    const fs = await statfs(this.root);
+    if (fs.bavail * fs.bsize - bytes < this.reserveBytes) throw new BlobSpaceError();
+  }
+
+  async digest(hashes: string[]): Promise<StoredBlob> {
+    const digest = createHash("sha256");
+    let byteLength = 0;
+    for (const hash of hashes)
+      for await (const chunk of this.stream(hash)) {
+        digest.update(chunk);
+        byteLength += chunk.byteLength;
+      }
+    return { hash: digest.digest("hex"), byteLength };
+  }
+
   async putStream(source: AsyncIterable<Uint8Array>, maxBytes: number): Promise<StoredBlob> {
     return this.install(async (output) => {
       const digest = createHash("sha256");
@@ -165,7 +189,6 @@ export class BlobStore {
         await link(temporary, file);
       } catch (error) {
         if (!isFsError(error, "EEXIST")) throw error;
-        // Reading verifies the existing entry against the digest both share.
         for await (const _ of this.stream(blob.hash));
       }
       // Persist the directory entry before SQL is allowed to refer to it.

@@ -495,7 +495,6 @@ export const operations = {
   ),
   artifacts_upload: spec(
     z.object({
-      ...key,
       artifact_id: id,
       data: z
         .string()
@@ -503,7 +502,7 @@ export const operations = {
         .max(Math.ceil(UPLOAD_LIMITS.partBytes / 3) * 4),
     }),
     "artifacts:contribute",
-    "Stage one part of a file for artifacts_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list hashes in order as a file's parts. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions.",
+    "Stage one part of a file for artifacts_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
     true,
   ),
   artifacts_edit: spec(

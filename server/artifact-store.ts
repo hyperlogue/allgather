@@ -26,12 +26,14 @@ import type {
 import { ArtifactAttachments } from "./artifact-attachments.ts";
 import { nowIso } from "./artifact-clock.ts";
 import { ArtifactProjects } from "./artifact-projects.ts";
-import type { BlobStore, StoredBlob } from "./blobs.ts";
+import { BlobSpaceError, type BlobStore, hashBytes, type StoredBlob } from "./blobs.ts";
 import {
+  completePublication,
   type DocumentRenderer,
+  type PublicationPlan,
+  planPublication,
   prepareFiles,
   type ValidatedPublication,
-  validatePublication,
 } from "./publication.ts";
 import type { WorkerRecords } from "./worker-records.ts";
 
@@ -129,6 +131,8 @@ const artifactIdSuffix = customAlphabet(
 // The supplied connection has the artifact schema and foreign_keys enabled.
 export class ArtifactStore {
   readonly attachments: ArtifactAttachments;
+  orphaned = false;
+  uploadLimits: { clientBytes: number; clientParts: number; totalBytes: number } = UPLOAD_LIMITS;
   private readonly projectStore: ArtifactProjects;
   constructor(
     private readonly db: Database,
@@ -427,7 +431,10 @@ export class ArtifactStore {
     return versionFromRow(row);
   }
 
-  private publicationGate(id: string, publication: ValidatedPublication): Artifact {
+  private publicationGate(
+    id: string,
+    publication: Pick<ValidatedPublication, "kind" | "expectedSeq">,
+  ): Artifact {
     const artifact = this.get(id);
     if (artifact.kind !== publication.kind)
       throw new ArtifactError("Publication kind must match the artifact");
@@ -442,54 +449,111 @@ export class ArtifactStore {
     return artifact;
   }
 
-  async upload(
-    id: string,
-    uploader: string,
-    bytes: Buffer,
-    commit: ArtifactCommit,
-  ): Promise<ArtifactUpload> {
+  async upload(id: string, uploader: string, bytes: Buffer): Promise<ArtifactUpload> {
     this.get(id);
     if (!bytes.byteLength || bytes.byteLength > UPLOAD_LIMITS.partBytes)
       throw new ArtifactError(`An upload part holds 1 to ${UPLOAD_LIMITS.partBytes} bytes`, 413);
+    const hash = hashBytes(bytes);
+    this.uploadQuota(id, uploader, hash, bytes.byteLength);
     return this.blobs.publishing(async () => {
+      await this.reserve(bytes.byteLength);
       const blob = await this.blobs.put(bytes);
-      return commit(() => {
-        const time = this.clock();
-        const expiresAt = new Date(Date.parse(time) + UPLOAD_LIMITS.ttlMs).toISOString();
-        this.db
-          .query(
-            "INSERT INTO blobs(hash, byte_length, created_at) VALUES (?, ?, ?) ON CONFLICT(hash) DO NOTHING",
-          )
-          .run(blob.hash, blob.byteLength, time);
-        this.db
-          .query(
-            "INSERT INTO artifact_uploads VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET expires_at = excluded.expires_at",
-          )
-          .run(id, uploader, blob.hash, expiresAt);
-        return { hash: blob.hash, byteLength: blob.byteLength, expiresAt };
-      });
+      try {
+        return this.db
+          .transaction(() => {
+            this.uploadQuota(id, uploader, hash, bytes.byteLength);
+            const time = this.clock();
+            const expiresAt = new Date(Date.parse(time) + UPLOAD_LIMITS.ttlMs).toISOString();
+            this.db
+              .query(
+                "INSERT INTO blobs(hash, byte_length, created_at) VALUES (?, ?, ?) ON CONFLICT(hash) DO NOTHING",
+              )
+              .run(blob.hash, blob.byteLength, time);
+            this.db
+              .query(
+                "INSERT INTO artifact_uploads VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET expires_at = excluded.expires_at",
+              )
+              .run(id, uploader, blob.hash, expiresAt);
+            return { hash: blob.hash, byteLength: blob.byteLength, expiresAt };
+          })
+          .immediate();
+      } catch (error) {
+        this.orphaned = true;
+        throw error;
+      }
     });
   }
 
-  private async assemble(id: string, uploader: string, parts: string[]): Promise<StoredBlob> {
+  private uploadQuota(id: string, uploader: string, hash: string, byteLength: number) {
+    const now = this.clock();
+    const live = this.db
+      .query<{ bytes: number; parts: number; staged: number }, [string, string, string, string]>(
+        `SELECT COALESCE(SUM(b.byte_length), 0) AS bytes, COUNT(*) AS parts,
+        COALESCE(MAX(u.artifact_id = ? AND u.blob_hash = ?), 0) AS staged
+        FROM artifact_uploads u JOIN blobs b ON b.hash = u.blob_hash
+        WHERE u.uploader = ? AND u.expires_at > ?`,
+      )
+      .get(id, hash, uploader, now)!;
+    if (live.staged) return;
+    if (
+      live.parts + 1 > this.uploadLimits.clientParts ||
+      live.bytes + byteLength > this.uploadLimits.clientBytes
+    )
+      throw new ArtifactError(
+        "Staged uploads for this client are at their limit; publish or wait for them to expire",
+        429,
+        "upload_quota",
+      );
+    const total = this.db
+      .query<{ bytes: number }, [string]>(
+        "SELECT COALESCE(SUM(b.byte_length), 0) AS bytes FROM artifact_uploads u JOIN blobs b ON b.hash = u.blob_hash WHERE u.expires_at > ?",
+      )
+      .get(now)!.bytes;
+    if (total + byteLength > this.uploadLimits.totalBytes)
+      throw new ArtifactError(
+        "Staged uploads are at the server limit; try again later",
+        429,
+        "upload_quota",
+      );
+  }
+
+  private async reserve(bytes: number) {
+    try {
+      await this.blobs.ensureSpace(bytes);
+    } catch (error) {
+      if (error instanceof BlobSpaceError)
+        throw new ArtifactError("The server is low on storage space", 507, "insufficient_storage");
+      throw error;
+    }
+  }
+
+  private stagedSizes(id: string, uploader: string, parts: string[]): number[] {
     const now = this.clock();
     const query = this.db.query<{ byteLength: number }, [string, string, string, string]>(
       `SELECT b.byte_length AS byteLength FROM artifact_uploads u JOIN blobs b ON b.hash = u.blob_hash
       WHERE u.artifact_id = ? AND u.uploader = ? AND u.blob_hash = ? AND u.expires_at > ?`,
     );
-    let total = 0;
-    for (const part of parts) {
+    return parts.map((part) => {
       const row = query.get(id, uploader, part, now);
       if (!row)
         throw new ArtifactError(
           `Part ${part} is not an unexpired upload for this artifact; upload it again`,
           409,
         );
-      total += row.byteLength;
+      return row.byteLength;
+    });
+  }
+
+  private async assemble(parts: string[]): Promise<StoredBlob> {
+    if (parts.length === 1) {
+      const [hash] = parts as [string];
+      const row = this.db
+        .query<{ byteLength: number }, [string]>(
+          "SELECT byte_length AS byteLength FROM blobs WHERE hash = ?",
+        )
+        .get(hash)!;
+      return { hash, byteLength: row.byteLength };
     }
-    if (total > PUBLICATION_LIMITS.fileBytes)
-      throw new ArtifactError("File exceeds the publication size limit", 413);
-    if (parts.length === 1) return { hash: parts[0] as string, byteLength: total };
     const blobs = this.blobs;
     return blobs.putStream(
       (async function* () {
@@ -497,6 +561,35 @@ export class ArtifactStore {
       })(),
       PUBLICATION_LIMITS.fileBytes,
     );
+  }
+
+  private retryManifest(id: string, plan: PublicationPlan) {
+    const row = this.db
+      .query<{ seq: number }, [string, string]>(
+        "SELECT seq FROM artifact_versions WHERE artifact_id = ? AND publication_key = ? AND published_at IS NOT NULL",
+      )
+      .get(id, plan.publicationKey);
+    if (!row) return false;
+    const committed = this.db
+      .query<{ path: string; mediaType: string; byteLength: number }, [string, number]>(
+        "SELECT f.path, f.media_type AS mediaType, b.byte_length AS byteLength FROM version_files f JOIN blobs b ON b.hash = f.blob_hash WHERE f.artifact_id = ? AND f.version_seq = ? ORDER BY f.path",
+      )
+      .all(id, row.seq);
+    const sorted = [...committed].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    if (
+      sorted.length !== plan.files.length ||
+      sorted.some(
+        (file, i) =>
+          file.path !== plan.files[i]!.path ||
+          file.mediaType !== plan.files[i]!.mediaType ||
+          file.byteLength !== plan.files[i]!.byteLength,
+      )
+    )
+      throw new ArtifactError(
+        "Publication key was already used for different content or metadata",
+        409,
+      );
+    return true;
   }
 
   async publish(
@@ -514,15 +607,45 @@ export class ArtifactStore {
     commit: ArtifactCommit,
     uploader?: string,
   ): Promise<ArtifactVersion> {
-    const publication = await validatePublication(
+    const plan = planPublication(
       value,
       undefined,
-      uploader === undefined ? undefined : (parts) => this.assemble(id, uploader, parts),
+      uploader === undefined ? undefined : (parts) => this.stagedSizes(id, uploader, parts),
     );
-    this.validateActor(publication.actor);
+    this.validateActor(plan.actor);
     this.get(id);
-    const previous = this.retry(id, publication);
-    if (previous) return previous;
+    if (this.retryManifest(id, plan)) {
+      const previous = this.retry(
+        id,
+        await completePublication(plan, (parts) => this.blobs.digest(parts)),
+      );
+      if (previous) return previous;
+    }
+    this.publicationGate(id, plan);
+    const assembled = plan.files
+      .filter((file) => (file.parts?.length ?? 0) > 1)
+      .reduce((sum, file) => sum + file.byteLength, 0);
+    if (assembled) await this.reserve(assembled);
+    let publication: ValidatedPublication;
+    try {
+      publication = await completePublication(plan, (parts) => this.assemble(parts));
+    } catch (error) {
+      if (assembled) this.orphaned = true;
+      throw error;
+    }
+    try {
+      return await this.commitPublication(id, publication, commit);
+    } catch (error) {
+      if (assembled) this.orphaned = true;
+      throw error;
+    }
+  }
+
+  private async commitPublication(
+    id: string,
+    publication: ValidatedPublication,
+    commit: ArtifactCommit,
+  ): Promise<ArtifactVersion> {
     this.publicationGate(id, publication);
     const files = await prepareFiles(
       publication,

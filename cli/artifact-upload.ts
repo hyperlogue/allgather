@@ -25,8 +25,8 @@ export async function stageLargeFiles(
     const bytes = Buffer.from(base64, "base64");
     if (inline <= inlineBytes && bytes.byteLength <= UPLOAD_LIMITS.partBytes) break;
     const parts: string[] = [];
-    for (let at = 0; at < bytes.byteLength; at += UPLOAD_LIMITS.partBytes)
-      parts.push(await upload(bytes.subarray(at, at + UPLOAD_LIMITS.partBytes).toString("base64")));
+    for (let at = 0, size = UPLOAD_LIMITS.partBytes; at < bytes.byteLength; at += size--)
+      parts.push(await upload(bytes.subarray(at, at + size).toString("base64")));
     staged.set(index, { path: file.path, mediaType: file.mediaType, parts });
     inline -= base64.length;
   }

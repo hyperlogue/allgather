@@ -1,17 +1,30 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageLargeFiles } from "../cli/artifact-upload.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
+import { UPLOAD_LIMITS } from "../shared/artifact-limits.ts";
 import type { Artifact, ArtifactUpload, ArtifactVersion } from "../shared/artifacts.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
+const MiB = 1024 * 1024;
 
-test("staged parts assemble into published files, expire, and are collected", async () => {
+async function withWorkspace(
+  run: (context: {
+    w: Workspace;
+    root: string;
+    artifact: Artifact;
+    advance: (iso: string) => void;
+    call: <T>(name: Operation, input: Record<string, unknown>) => Promise<T>;
+    upload: (bytes: Buffer | string) => Promise<ArtifactUpload>;
+    publish: (seq: number, files: unknown[], key?: string) => Promise<ArtifactVersion>;
+    blobFiles: () => string[];
+  }) => Promise<void>,
+) {
   const root = mkdtempSync(join(tmpdir(), "allgather-uploads-")),
     db = openDatabase(":memory:");
   let now = new Date("2026-01-01T00:00:00Z");
@@ -19,36 +32,65 @@ test("staged parts assemble into published files, expire, and are collected", as
   const call = async <T>(name: Operation, input: Record<string, unknown>) =>
     (await w.dispatch(
       name,
-      { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
+      {
+        ...(operations[name].write && name !== "artifacts_upload"
+          ? { operation_key: randomUUID() }
+          : {}),
+        ...input,
+      },
       owner,
     )) as T;
   try {
     const artifact = await call<Artifact>("artifacts_create", { kind: "files" });
-    const upload = (text: string) =>
-      call<ArtifactUpload>("artifacts_upload", {
-        artifact_id: artifact.id,
-        data: Buffer.from(text).toString("base64"),
-      });
-    const pieces = ["# Title\n\n", "Body ", "text\n"];
+    await run({
+      w,
+      root,
+      artifact,
+      advance: (iso) => {
+        now = new Date(iso);
+      },
+      call,
+      upload: (bytes) =>
+        call<ArtifactUpload>("artifacts_upload", {
+          artifact_id: artifact.id,
+          data: Buffer.from(bytes).toString("base64"),
+        }),
+      publish: (seq, files, key) =>
+        call<ArtifactVersion>("artifacts_publish", {
+          artifact_id: artifact.id,
+          expected_seq: seq,
+          content: { kind: "files", files },
+          ...(key ? { operation_key: key } : {}),
+        }),
+      blobFiles: () =>
+        readdirSync(join(root, "blobs"), { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => join(entry.parentPath, entry.name))
+          .sort(),
+    });
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const filled = (size: number, seed: string) => Buffer.alloc(size, seed);
+
+test("staged parts assemble into published files that match inline bytes", () =>
+  withWorkspace(async ({ w, artifact, upload, publish }) => {
+    const pieces = [`# Title\n\n${"x".repeat(MiB)}`, "y".repeat(MiB), "\ntext\n"];
     const parts = [];
     for (const piece of pieces) parts.push((await upload(piece)).hash);
     const single = await upload("standalone");
-    const version = await call<ArtifactVersion>("artifacts_publish", {
-      artifact_id: artifact.id,
-      expected_seq: 0,
-      content: {
-        kind: "files",
-        files: [
-          { path: "doc.md", mediaType: "text/markdown", parts },
-          { path: "one.txt", mediaType: "text/plain", parts: [single.hash] },
-          {
-            path: "inline.txt",
-            mediaType: "text/plain",
-            base64: Buffer.from(pieces.join("")).toString("base64"),
-          },
-        ],
+    const version = await publish(0, [
+      { path: "doc.md", mediaType: "text/markdown", parts },
+      { path: "one.txt", mediaType: "text/plain", parts: [single.hash] },
+      {
+        path: "inline.md",
+        mediaType: "text/markdown",
+        base64: Buffer.from(pieces.join("")).toString("base64"),
       },
-    });
+    ]);
     const store = w.artifacts!.store;
     expect((await store.readFile(artifact.id, version.seq, "doc.md")).toString()).toBe(
       pieces.join(""),
@@ -62,32 +104,93 @@ test("staged parts assemble into published files, expire, and are collected", as
     const files = store.files(artifact.id, version.seq);
     const hash = (path: string) => files.find((file) => file.path === path)?.hash;
     expect(hash("doc.md")).toBeString();
-    expect(hash("doc.md")).toBe(hash("inline.txt"));
-
-    const orphan = await upload("abandoned");
-    now = new Date("2026-01-02T00:00:01Z");
-    await expect(
-      call("artifacts_publish", {
-        artifact_id: artifact.id,
-        expected_seq: 1,
-        content: {
-          kind: "files",
-          files: [{ path: "late.txt", mediaType: "text/plain", parts: [orphan.hash] }],
-        },
-      }),
-    ).rejects.toMatchObject({ code: "artifact_conflict" });
-    await call("artifacts_gc", { input: { ttlDays: 30 } });
-    expect(w.all("SELECT * FROM artifact_uploads")).toEqual([]);
-    const blob = join(root, "blobs", orphan.hash.slice(0, 2), orphan.hash.slice(2));
-    expect(existsSync(blob)).toBe(false);
-    expect((await store.readFile(artifact.id, version.seq, "one.txt")).toString()).toBe(
-      "standalone",
+    expect(hash("doc.md")).toBe(hash("inline.md"));
+    expect(w.all("SELECT * FROM audit_operations WHERE operation = 'artifacts_upload'")).toEqual(
+      [],
     );
-  } finally {
-    db.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  }));
+
+test("publication rejects repeated parts, undersized parts and stale requests before writing", () =>
+  withWorkspace(async ({ upload, publish, blobFiles }) => {
+    const big = await upload(filled(MiB, "a"));
+    const small = await upload("tail");
+    const tiny = await upload("tiny");
+    const file = (parts: string[]) => ({
+      path: "f.bin",
+      mediaType: "application/octet-stream",
+      parts,
+    });
+    const before = blobFiles();
+    await expect(publish(0, [file([big.hash, big.hash])])).rejects.toMatchObject({
+      message: expect.stringContaining("same part twice"),
+    });
+    await expect(publish(0, [file([tiny.hash, small.hash])])).rejects.toMatchObject({
+      message: expect.stringContaining("at least"),
+    });
+    await expect(publish(5, [file([big.hash, small.hash])])).rejects.toMatchObject({
+      code: "artifact_conflict",
+    });
+    expect(blobFiles()).toEqual(before);
+    const key = randomUUID();
+    const version = await publish(0, [file([big.hash, small.hash])], key);
+    const assembled = blobFiles();
+    expect((await publish(0, [file([big.hash, small.hash])], key)).seq).toBe(version.seq);
+    await expect(publish(0, [file([big.hash, tiny.hash])], key)).rejects.toMatchObject({
+      code: "artifact_conflict",
+    });
+    expect(blobFiles()).toEqual(assembled);
+  }));
+
+test("staged uploads respect client quotas and the storage reserve", () =>
+  withWorkspace(async ({ w, upload }) => {
+    const store = w.artifacts!.store;
+    store.uploadLimits = { ...UPLOAD_LIMITS, clientParts: 2 };
+    await upload("one");
+    await upload("two");
+    await upload("one");
+    await expect(upload("three")).rejects.toMatchObject({ code: "upload_quota" });
+    store.uploadLimits = { ...UPLOAD_LIMITS, clientBytes: 10 };
+    await expect(upload("eleven bytes")).rejects.toMatchObject({ code: "upload_quota" });
+    store.uploadLimits = { ...UPLOAD_LIMITS, totalBytes: 10 };
+    await expect(upload("eleven bytes")).rejects.toMatchObject({ code: "upload_quota" });
+    store.uploadLimits = UPLOAD_LIMITS;
+    w.blobs!.reserveBytes = Number.MAX_SAFE_INTEGER;
+    await expect(upload("blocked")).rejects.toMatchObject({
+      code: "insufficient_storage",
+      status: 507,
+    });
+  }));
+
+test("the sweep removes expired parts and blobs left by failed publications", () =>
+  withWorkspace(async ({ w, root, upload, publish, advance }) => {
+    const service = w.artifacts!;
+    const kept = await upload(filled(MiB, "k"));
+    const invalid = await upload(Buffer.from([0xff, 0xfe]));
+    await expect(
+      publish(0, [
+        { path: "bad.md", mediaType: "text/markdown", parts: [kept.hash, invalid.hash] },
+      ]),
+    ).rejects.toMatchObject({ message: expect.stringContaining("UTF-8") });
+    const location = (hash: string) => join(root, "blobs", hash.slice(0, 2), hash.slice(2));
+    const leftovers = () =>
+      readdirSync(join(root, "blobs"), { recursive: true }).filter(
+        (path) =>
+          /^[0-9a-f]{2}\/[0-9a-f]{62}$/.test(String(path)) &&
+          ![kept.hash, invalid.hash].includes(String(path).replace("/", "")),
+      );
+    expect(leftovers()).toHaveLength(1);
+    await service.sweepUploads();
+    expect(leftovers()).toEqual([]);
+    expect(existsSync(location(kept.hash))).toBe(true);
+    expect(await service.sweepUploads()).toBe(0);
+    advance("2026-01-02T00:00:01Z");
+    await expect(
+      publish(0, [{ path: "late.bin", mediaType: "application/octet-stream", parts: [kept.hash] }]),
+    ).rejects.toMatchObject({ code: "artifact_conflict" });
+    await service.sweepUploads();
+    expect(w.all("SELECT * FROM artifact_uploads")).toEqual([]);
+    expect(existsSync(location(kept.hash))).toBe(false);
+  }));
 
 test("the CLI stages the largest files until the inline request fits", async () => {
   const file = (path: string, size: number) => ({
@@ -118,4 +221,28 @@ test("the CLI stages the largest files until the inline request fits", async () 
     kind: "diff",
     patch: "",
   });
+});
+
+test("the CLI splits repetitive files into distinct parts", async () => {
+  const size = 2 * UPLOAD_LIMITS.partBytes + 5;
+  const lengths: number[] = [];
+  await stageLargeFiles(
+    {
+      kind: "files",
+      files: [
+        {
+          path: "zeros",
+          mediaType: "application/octet-stream",
+          base64: Buffer.alloc(size).toString("base64"),
+        },
+      ],
+    },
+    async (data) => {
+      lengths.push(Buffer.from(data, "base64").byteLength);
+      return String(lengths.length);
+    },
+  );
+  expect(new Set(lengths).size).toBe(lengths.length);
+  expect(lengths.reduce((sum, length) => sum + length, 0)).toBe(size);
+  expect(lengths.slice(0, -1).every((length) => length >= UPLOAD_LIMITS.minPartBytes)).toBe(true);
 });

@@ -21,9 +21,18 @@ interface DecodedFile extends StoredBlob {
   bytes: Buffer | null;
 }
 
-export type PartAssembler = (parts: string[]) => Promise<StoredBlob>;
+interface PlannedFile {
+  path: string;
+  mediaType: string;
+  byteLength: number;
+  bytes: Buffer | null;
+  parts: string[] | null;
+}
 
-export interface ValidatedPublication {
+export type StagedSizes = (parts: string[]) => number[];
+export type PartResolver = (parts: string[]) => Promise<StoredBlob>;
+
+interface PublicationMetadata {
   expectedSeq: number;
   publicationKey: string;
   actor: ArtifactActor;
@@ -31,10 +40,17 @@ export interface ValidatedPublication {
   summary: string | null;
   provenance: Record<string, unknown>;
   kind: ArtifactKind;
-  contentHash: string;
   entrypoint: "index.html" | null;
   patch: string | null;
+}
+
+export interface ValidatedPublication extends PublicationMetadata {
+  contentHash: string;
   files: DecodedFile[];
+}
+
+export interface PublicationPlan extends PublicationMetadata {
+  files: PlannedFile[];
 }
 
 export interface PreparedFile extends StoredBlob {
@@ -71,10 +87,12 @@ function requireParts(value: unknown): string[] {
     throw new ArtifactError(
       `File parts must list 1 to ${UPLOAD_LIMITS.parts} uploaded SHA-256 hashes`,
     );
+  if (new Set(value).size !== value.length)
+    throw new ArtifactError("A file cannot list the same part twice");
   return value;
 }
 
-async function decodeFile(value: unknown, assemble?: PartAssembler): Promise<DecodedFile> {
+function planFile(value: unknown, stagedSizes?: StagedSizes): PlannedFile {
   const file = requireObject(value, "File");
   const path = requireArtifactPath(file.path);
   const mediaType = requireMediaType(file.mediaType);
@@ -82,11 +100,16 @@ async function decodeFile(value: unknown, assemble?: PartAssembler): Promise<Dec
     if (file.base64 !== undefined)
       throw new ArtifactError("A file takes base64 or parts, not both");
     const parts = requireParts(file.parts);
-    if (!assemble) throw new ArtifactError("Uploaded parts are not available here");
-    const blob = await assemble(parts);
-    if (blob.byteLength > PUBLICATION_LIMITS.fileBytes)
+    if (!stagedSizes) throw new ArtifactError("Uploaded parts are not available here");
+    const sizes = stagedSizes(parts);
+    if (sizes.slice(0, -1).some((size) => size < UPLOAD_LIMITS.minPartBytes))
+      throw new ArtifactError(
+        `Every part except the last must hold at least ${UPLOAD_LIMITS.minPartBytes} bytes`,
+      );
+    const byteLength = sizes.reduce((sum, size) => sum + size, 0);
+    if (byteLength > PUBLICATION_LIMITS.fileBytes)
       throw new ArtifactError("File exceeds the publication size limit", 413);
-    return { path, mediaType, ...blob, bytes: null };
+    return { path, mediaType, byteLength, bytes: null, parts };
   }
   if (typeof file.base64 !== "string")
     throw new ArtifactError("File bytes must be base64 text or uploaded parts");
@@ -101,14 +124,14 @@ async function decodeFile(value: unknown, assemble?: PartAssembler): Promise<Dec
   if (bytes.byteLength > PUBLICATION_LIMITS.fileBytes) {
     throw new ArtifactError("File exceeds the publication size limit", 413);
   }
-  return { path, mediaType, hash: hashBytes(bytes), byteLength: bytes.byteLength, bytes };
+  return { path, mediaType, byteLength: bytes.byteLength, bytes, parts: null };
 }
 
-export async function validatePublication(
+export function planPublication(
   value: unknown,
   directoryLimits: { files: number; totalBytes: number } = PUBLICATION_LIMITS,
-  assemble?: PartAssembler,
-): Promise<ValidatedPublication> {
+  stagedSizes?: StagedSizes,
+): PublicationPlan {
   const body = requireObject(value, "Publication");
   const content = requireObject(body.content, "Publication content");
   const metadata = {
@@ -125,14 +148,7 @@ export async function validatePublication(
       throw new ArtifactError("Patch exceeds the publication size limit", 413);
     }
     validateStoredPatch(patch);
-    return {
-      ...metadata,
-      kind: "diff",
-      patch,
-      entrypoint: null,
-      files: [],
-      contentHash: hashBytes(canonicalJson({ kind: "diff", patch })),
-    };
+    return { ...metadata, kind: "diff", patch, entrypoint: null, files: [] };
   }
   if (content.kind !== "files" && content.kind !== "html") {
     throw new ArtifactError("Publication kind must be files, html, or diff");
@@ -144,9 +160,9 @@ export async function validatePublication(
     throw new ArtifactError("Publication contains too many files", 413);
   }
   let total = 0;
-  const files: DecodedFile[] = [];
+  const files: PlannedFile[] = [];
   for (const input of content.files) {
-    const file = await decodeFile(input, assemble);
+    const file = planFile(input, stagedSizes);
     total += file.byteLength;
     if (total > directoryLimits.totalBytes) {
       throw new ArtifactError("Publication exceeds the total size limit", 413);
@@ -187,16 +203,35 @@ export async function validatePublication(
       throw new ArtifactError("index.html must have the text/html media type");
     }
   }
+  return { ...metadata, kind: content.kind, entrypoint, patch: null, files };
+}
+
+export async function completePublication(
+  plan: PublicationPlan,
+  resolve: PartResolver,
+): Promise<ValidatedPublication> {
+  if (plan.kind === "diff")
+    return {
+      ...plan,
+      files: [],
+      contentHash: hashBytes(canonicalJson({ kind: "diff", patch: plan.patch })),
+    };
+  const files: DecodedFile[] = [];
+  for (const { parts, ...file } of plan.files) {
+    const blob = file.bytes
+      ? { hash: hashBytes(file.bytes), byteLength: file.bytes.byteLength }
+      : await resolve(parts!);
+    if (blob.byteLength !== file.byteLength)
+      throw new Error("Uploaded parts changed size during publication");
+    files.push({ ...file, ...blob });
+  }
   return {
-    ...metadata,
-    kind: content.kind,
-    entrypoint,
-    patch: null,
+    ...plan,
     files,
     contentHash: hashBytes(
       canonicalJson({
-        kind: content.kind,
-        entrypoint,
+        kind: plan.kind,
+        entrypoint: plan.entrypoint,
         files: files.map((file) => ({
           path: file.path,
           mediaType: file.mediaType,
@@ -205,6 +240,15 @@ export async function validatePublication(
       }),
     ),
   };
+}
+
+export async function validatePublication(
+  value: unknown,
+  directoryLimits: { files: number; totalBytes: number } = PUBLICATION_LIMITS,
+): Promise<ValidatedPublication> {
+  return completePublication(planPublication(value, directoryLimits), () => {
+    throw new ArtifactError("Uploaded parts are not available here");
+  });
 }
 
 // Async work completes before entering SQLite's publication transaction. The

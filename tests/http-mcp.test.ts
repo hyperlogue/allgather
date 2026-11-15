@@ -245,7 +245,6 @@ test("public MCP exposes work tools and rejects private operations before dispat
         arguments: {
           artifact_id: artifact.id,
           session_id: "remote-review",
-          operation_key: randomUUID(),
           data: half.toString("base64"),
         },
       });

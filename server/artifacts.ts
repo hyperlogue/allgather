@@ -28,6 +28,7 @@ export class Artifacts {
   readonly lifecycle: ArtifactLifecycle;
   readonly search: ArtifactSearch;
   readonly usage: ArtifactUsageStore;
+  private sweeper: ReturnType<typeof setInterval> | undefined;
   readonly workers: WorkerRecords;
   readonly previews: PreviewHost;
   readonly notifications: ArtifactNotifications;
@@ -147,6 +148,12 @@ export class Artifacts {
     this.w.access.inputs(name, a);
     try {
       if (!definition.write) return await this.read(name, a);
+      if (name === "artifacts_upload") {
+        const bytes = Buffer.from(String(a.data), "base64");
+        if (bytes.toString("base64") !== a.data)
+          throw new AppError("invalid_input", "Upload data must be canonical base64");
+        return await this.store.upload(String(a.artifact_id), p.id, bytes);
+      }
       const actor = this.actor(p, a);
       if (a.task_id && (!can(p, "tasks:read") || !can(p, "tasks:write")))
         throw new AppError("forbidden", "Task evidence links require task read/write access", 403);
@@ -209,7 +216,6 @@ export class Artifacts {
         value = commit(() => ({ ...prepared.commit(), notification }));
       } else if (
         [
-          "artifacts_upload",
           "artifacts_publish",
           "artifact_threads_add",
           "artifact_threads_edit",
@@ -230,11 +236,12 @@ export class Artifacts {
     } catch (e) {
       if (e instanceof ArtifactError)
         throw new AppError(
-          e.status === 409
-            ? "artifact_conflict"
-            : e.status === 404
-              ? "not_found"
-              : "invalid_artifact",
+          e.code ??
+            (e.status === 409
+              ? "artifact_conflict"
+              : e.status === 404
+                ? "not_found"
+                : "invalid_artifact"),
           e.message,
           e.status,
         );
@@ -315,12 +322,6 @@ export class Artifacts {
   ) {
     const input = { ...((a.input as Input) ?? {}), actor, operationKey: a.operation_key };
     switch (name) {
-      case "artifacts_upload": {
-        const bytes = Buffer.from(String(a.data), "base64");
-        if (bytes.toString("base64") !== a.data)
-          throw new AppError("invalid_input", "Upload data must be canonical base64");
-        return this.store.upload(String(a.artifact_id), p.id, bytes, commit);
-      }
       case "artifacts_publish":
         return this.store.publish(
           String(a.artifact_id),
@@ -416,6 +417,28 @@ export class Artifacts {
       default:
         throw new AppError("not_found", "Unknown artifact mutation", 404);
     }
+  }
+  start(intervalMs = 10 * 60 * 1000) {
+    this.store.orphaned = true;
+    this.sweeper = setInterval(() => {
+      this.sweepUploads().catch((error) =>
+        console.error("Upload sweep failed", error instanceof Error ? error.message : error),
+      );
+    }, intervalMs);
+    this.sweeper.unref();
+  }
+  stop() {
+    if (this.sweeper) clearInterval(this.sweeper);
+    this.sweeper = undefined;
+  }
+  async sweepUploads() {
+    const expired = this.w.run(
+      "DELETE FROM artifact_uploads WHERE expires_at <= ?",
+      this.w.now(),
+    ).changes;
+    if (!expired && !this.store.orphaned) return 0;
+    this.store.orphaned = false;
+    return this.collectBlobs();
   }
   async collectBlobs() {
     return this.blobs.collect(() => {

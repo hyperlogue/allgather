@@ -193,6 +193,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     workspace.approvals.recover();
     upstream.start();
     workspace.transcripts.start();
+    workspace.artifacts?.start();
     let closing: Promise<void> | undefined;
     const stop = () =>
       (closing ??= (async () => {
@@ -201,6 +202,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         workspace.approvals.close();
         await gateways?.stop();
         await workspace.transcripts.stop();
+        workspace.artifacts?.stop();
         await upstream?.stop();
         workspace.artifacts?.watches.close();
         tower?.stop();

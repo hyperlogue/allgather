@@ -118,19 +118,9 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   ) => {
     try {
       const staged = await stageLargeFiles(content, async (data) => {
-        const uploaded = (await call("artifacts_upload", {
-          operation_key: createHash("sha256")
-            .update(
-              JSON.stringify([
-                publicationKey,
-                "upload",
-                createHash("sha256").update(data).digest("hex"),
-              ]),
-            )
-            .digest("hex"),
-          artifact_id: artifactId,
-          data,
-        })) as { hash: string };
+        const uploaded = (await call("artifacts_upload", { artifact_id: artifactId, data })) as {
+          hash: string;
+        };
         return uploaded.hash;
       });
       const result = await call("artifacts_publish", {

@@ -446,6 +446,11 @@ export function ArtifactHeader({
         aria-label={t("header.artifactDetails")}
         className="absolute right-2 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg [overflow-wrap:anywhere] border border-neutral-300 bg-white p-3 text-neutral-900 r3-popover dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
       >
+        {chrome?.actions && (
+          <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+            {chrome.actions(() => setDetailsOpen(false))}
+          </section>
+        )}
         <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
           {title === null ? (
             <Button

@@ -47,6 +47,7 @@ export interface ArtifactTourWorkspace {
 export interface ArtifactPageChrome {
   tour?: (props: ArtifactTourWorkspace) => ReactNode;
   header?: (children: ReactNode) => ReactNode;
+  actions?: (close: () => void) => ReactNode;
   settings?: (props: {
     onClose: () => void;
     trigger: RefObject<HTMLButtonElement | null>;

@@ -4,6 +4,7 @@
    Node heap (OOM). Scan only the app source here (relative to this file). */
 @import "tailwindcss" source(none);
 @source "./";
+@source "../artifact-main.tsx";
 
 /* Toggle dark mode by a `.dark` class on <html> rather than the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));

@@ -9,6 +9,7 @@ import { artifactApi } from "./artifact/artifact-api.ts";
 import { ArtifactPage } from "./artifact/artifact-page.tsx";
 import { ArtifactPreview } from "./artifact/components/ArtifactPreview.tsx";
 import { WorkspaceHeader } from "./artifact/components/WorkspaceHeader.tsx";
+import { Button } from "./artifact/ui.tsx";
 import { liveEvents } from "./live-events.ts";
 import { useDarkTheme } from "./theme.ts";
 
@@ -24,6 +25,9 @@ function Workspace() {
     );
   useDarkTheme();
   const id = decodeURIComponent(location.pathname.split("/").at(-1) ?? "");
+  const embedded = parent !== window;
+  const libraryAction = (action: "library" | "publish" | "context") =>
+    parent.postMessage({ type: `allgather-artifact-${action}`, id }, location.origin);
   useEffect(() => {
     let active = true,
       timer: ReturnType<typeof setTimeout> | undefined,
@@ -64,22 +68,27 @@ function Workspace() {
       stopEvents?.();
     };
   }, [id, queryClient]);
-  if (auth)
+  if (auth || error || !detail)
     return (
-      <p className="artifact-boot">
-        <a href="/" target="_top">
-          Sign in to AllGather
-        </a>{" "}
-        to open this artifact.
-      </p>
+      <>
+        <WorkspaceHeader
+          embedded={embedded}
+          onHome={embedded ? () => libraryAction("library") : undefined}
+        />
+        <p className="artifact-boot" role={error ? "alert" : "status"}>
+          {auth ? (
+            <>
+              <a href="/" target="_top">
+                Sign in to AllGather
+              </a>{" "}
+              to open this artifact.
+            </>
+          ) : (
+            error || "Opening artifact…"
+          )}
+        </p>
+      </>
     );
-  if (error)
-    return (
-      <p className="artifact-boot" role="alert">
-        {error}
-      </p>
-    );
-  if (!detail) return <p className="artifact-boot">Opening artifact…</p>;
   return (
     <ArtifactPage
       detail={detail}
@@ -91,7 +100,12 @@ function Workspace() {
       chrome={{
         header: (children) => (
           <>
-            <WorkspaceHeader>{children}</WorkspaceHeader>
+            <WorkspaceHeader
+              embedded={embedded}
+              onHome={embedded ? () => libraryAction("library") : undefined}
+            >
+              {children}
+            </WorkspaceHeader>
             {detail.delivery && (
               <details className="artifact-delivery">
                 <summary>
@@ -108,6 +122,42 @@ function Workspace() {
             )}
           </>
         ),
+        actions: embedded
+          ? (close) => (
+              <>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start"
+                  disabled={detail.state === "archived"}
+                  onClick={() => {
+                    close();
+                    libraryAction("publish");
+                  }}
+                >
+                  Publish version
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    close();
+                    libraryAction("context");
+                  }}
+                >
+                  View context
+                </Button>
+                <a
+                  href={location.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={close}
+                  className="flex min-h-8 items-center rounded-md px-2 py-1 text-xs hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-500 dark:hover:bg-neutral-800"
+                >
+                  Open separately
+                </a>
+              </>
+            )
+          : undefined,
         onOpenArtifact: (target, href) => {
           if (parent !== window)
             parent.postMessage(

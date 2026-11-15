@@ -278,9 +278,6 @@ pre,
 .artifact-row strong {
   font-weight: 600;
 }
-.artifact-bar > .heading-actions {
-  margin-left: auto;
-}
 .artifact-frame {
   border: 0;
   width: 100%;
@@ -1087,21 +1084,25 @@ pre,
 .artifact-kind.files {
   color: var(--warning);
 }
-.artifact-bar {
+.workspace-body:has(.artifact-workspace) {
+  height: 100dvh;
+  overflow: hidden;
+}
+.workspace-body:has(.artifact-workspace)::before,
+.workspace-body:has(.artifact-workspace) > .workspace-topbar {
+  display: none;
+}
+.app-main:has(> .artifact-workspace) {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  border-bottom: 1px solid var(--border);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-md);
-  background: var(--bg-panel);
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
 }
 .artifact-workspace {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  min-height: 500px;
-  margin: -20px;
-  height: calc(100dvh - 44px);
+  min-height: 0;
 }
 .commit-list li {
   position: relative;
@@ -1770,11 +1771,6 @@ pre,
   justify-content: center;
   padding-inline: 0;
 }
-@media (min-width: 1101px) {
-  .artifact-frame {
-    height: calc(100dvh - 132px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none;
@@ -1949,14 +1945,6 @@ pre,
   }
   .session-list {
     width: 100%;
-  }
-  .artifact-workspace {
-    margin: -16px -12px;
-    height: calc(100dvh - 44px);
-  }
-  .artifact-bar {
-    gap: var(--space-1-5);
-    flex-wrap: wrap;
   }
   .login {
     padding: var(--space-4);

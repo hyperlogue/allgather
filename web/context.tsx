@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Page, Relation } from "../shared/contracts.ts";
 import { call } from "./api.ts";
-import { Banner, Button, Dialog, ErrorText, useAction } from "./ui.tsx";
+import { Banner, Button, Dialog, ErrorText } from "./ui.tsx";
 
 interface Entity {
   id: string;
@@ -33,72 +33,85 @@ function destination(e: Entity) {
   return null;
 }
 export function ContextLink({ id, label = "View context" }: { id: string; label?: string }) {
-  const [data, setData] = useState<Context | null>(null),
-    [open, setOpen] = useState(false),
-    { error, busy, run } = useAction();
-  const load = (id: string) => {
-    setOpen(true);
-    void run(async () =>
-      setData(await call<Context>("links_context", { entity_id: id, limit: 100 })),
-    );
-  };
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="quiet" disabled={busy} onClick={() => load(id)}>
+      <Button variant="quiet" onClick={() => setOpen(true)}>
         {label}
       </Button>
-      {open && (
-        <Dialog title="Connected work" close={() => setOpen(false)}>
-          <ErrorText>{error}</ErrorText>
-          {data && (
-            <>
-              <p className="muted small">{data.entity.kind.replaceAll("_", " ")}</p>
-              <h2>{title(data.entity)}</h2>
-              {destination(data.entity) && (
-                <p>
-                  <a href={destination(data.entity)!}>
-                    Open {data.entity.kind.replaceAll("_", " ")}
-                  </a>
-                </p>
-              )}
-              {data.entity.deleted_at && (
-                <Banner>
-                  Deleted {new Date(data.entity.deleted_at).toLocaleString()}. Its identity and
-                  context links remain; the content is unavailable.
-                </Banner>
-              )}
-              {data.entity.value?.body !== undefined && (
-                <p className="context-body">{String(data.entity.value.body)}</p>
-              )}
-              <ul className="plain-list">
-                {data.relations.items.map((r) => {
-                  const other = data.neighbors.find(
-                    (n) => n.id === (r.source_id === data.entity.id ? r.target_id : r.source_id),
-                  );
-                  return other ? (
-                    <li key={r.id}>
-                      <span>
-                        <small>
-                          {r.type} · {other.kind.replaceAll("_", " ")}
-                        </small>
-                        <Button variant="quiet" onClick={() => load(other.id)}>
-                          {title(other)}
-                        </Button>
-                        {r.reason && <p>{r.reason}</p>}
-                      </span>
-                    </li>
-                  ) : null;
-                })}
-              </ul>
-              {!data.relations.total && <p className="muted">No context links yet.</p>}
-              <details>
-                <summary>Record details</summary>
-                <pre>{JSON.stringify(data.entity.value, null, 2)}</pre>
-              </details>
-            </>
-          )}
-        </Dialog>
-      )}
+      {open && <ContextDialog id={id} close={() => setOpen(false)} />}
     </>
+  );
+}
+
+export function ContextDialog({ id, close }: { id: string; close: () => void }) {
+  const [selected, setSelected] = useState(id),
+    [data, setData] = useState<Context | null>(null),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setData(null);
+    setError("");
+    void call<Context>("links_context", { entity_id: selected, limit: 100 })
+      .then((data) => live && setData(data))
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [selected]);
+  return (
+    <Dialog title="Connected work" close={close}>
+      <ErrorText>{error}</ErrorText>
+      {!data && !error && (
+        <p className="muted" role="status">
+          Loading connected work…
+        </p>
+      )}
+      {data && (
+        <>
+          <p className="muted small">{data.entity.kind.replaceAll("_", " ")}</p>
+          <h2>{title(data.entity)}</h2>
+          {destination(data.entity) && (
+            <p>
+              <a href={destination(data.entity)!}>Open {data.entity.kind.replaceAll("_", " ")}</a>
+            </p>
+          )}
+          {data.entity.deleted_at && (
+            <Banner>
+              Deleted {new Date(data.entity.deleted_at).toLocaleString()}. Its identity and context
+              links remain; the content is unavailable.
+            </Banner>
+          )}
+          {data.entity.value?.body !== undefined && (
+            <p className="context-body">{String(data.entity.value.body)}</p>
+          )}
+          <ul className="plain-list">
+            {data.relations.items.map((r) => {
+              const other = data.neighbors.find(
+                (n) => n.id === (r.source_id === data.entity.id ? r.target_id : r.source_id),
+              );
+              return other ? (
+                <li key={r.id}>
+                  <span>
+                    <small>
+                      {r.type} · {other.kind.replaceAll("_", " ")}
+                    </small>
+                    <Button variant="quiet" onClick={() => setSelected(other.id)}>
+                      {title(other)}
+                    </Button>
+                    {r.reason && <p>{r.reason}</p>}
+                  </span>
+                </li>
+              ) : null;
+            })}
+          </ul>
+          {!data.relations.total && <p className="muted">No context links yet.</p>}
+          <details>
+            <summary>Record details</summary>
+            <pre>{JSON.stringify(data.entity.value, null, 2)}</pre>
+          </details>
+        </>
+      )}
+    </Dialog>
   );
 }

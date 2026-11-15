@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Artifact, ArtifactVersion } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
 import { call } from "./api.ts";
-import { ContextLink } from "./context.tsx";
+import { ContextDialog } from "./context.tsx";
 import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import {
@@ -199,9 +199,19 @@ export function LibraryView({
     [detail, setDetail] = useState<Artifact | null>(null),
     [create, setCreate] = useState(false),
     [publish, setPublish] = useState(false),
+    [context, setContext] = useState(false),
     [cursor, setCursor] = useState(0),
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
+  const back = useCallback(() => {
+    setSelected("");
+    setPublish(false);
+    setContext(false);
+    const url = new URL(location.href);
+    url.searchParams.delete("artifact");
+    url.searchParams.delete("version");
+    history.replaceState(null, "", url);
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
     let live = true;
@@ -237,19 +247,8 @@ export function LibraryView({
   }, [selected, refresh]);
   useEffect(() => {
     const listener = (e: MessageEvent) => {
-      if (
-        e.origin === location.origin &&
-        e.source === frame.current?.contentWindow &&
-        e.data?.type === "allgather-artifact-deleted"
-      ) {
-        setSelected("");
-        changed();
-      } else if (
-        e.origin === location.origin &&
-        e.source === frame.current?.contentWindow &&
-        e.data?.type === "allgather-artifact-open" &&
-        typeof e.data.id === "string"
-      ) {
+      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
+      if (e.data?.type === "allgather-artifact-open" && typeof e.data.id === "string") {
         const url = new URL(location.href);
         url.searchParams.set("view", "artifacts");
         url.searchParams.set("artifact", e.data.id);
@@ -258,11 +257,23 @@ export function LibraryView({
         history.replaceState(null, "", url);
         setSelected(e.data.id);
         changed();
+      } else if (e.data?.id === selected) {
+        if (e.data.type === "allgather-artifact-deleted") {
+          back();
+          changed();
+        } else if (e.data.type === "allgather-artifact-library") back();
+        else if (e.data.type === "allgather-artifact-context") setContext(true);
+        else if (
+          e.data.type === "allgather-artifact-publish" &&
+          detail?.id === selected &&
+          detail.state === "active"
+        )
+          setPublish(true);
       }
     };
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [changed]);
+  }, [back, changed, detail, selected]);
   const opened = (id: string) => {
     setSelected(id);
     const url = new URL(location.href);
@@ -271,38 +282,9 @@ export function LibraryView({
     history.replaceState(null, "", url);
     changed();
   };
-  const back = () => {
-    setSelected("");
-    const url = new URL(location.href);
-    url.searchParams.delete("artifact");
-    url.searchParams.delete("version");
-    history.replaceState(null, "", url);
-  };
   if (selected)
     return (
       <div className="artifact-workspace">
-        <div className="artifact-bar">
-          <Button variant="quiet" onClick={back}>
-            ← Library
-          </Button>
-          <span>{detail?.title ?? "Artifact"}</span>
-          <ContextLink id={selected} />
-          <div className="heading-actions">
-            <a
-              href={`/artifact-workspace/${encodeURIComponent(selected)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open separately
-            </a>
-            <Button
-              disabled={!detail || detail.state === "archived"}
-              onClick={() => setPublish(true)}
-            >
-              Publish version
-            </Button>
-          </div>
-        </div>
         <ErrorText>{error}</ErrorText>
         <iframe
           ref={frame}
@@ -310,6 +292,7 @@ export function LibraryView({
           src={`/artifact-workspace/${encodeURIComponent(selected)}${new URLSearchParams(location.search).has("version") ? `?version=${encodeURIComponent(new URLSearchParams(location.search).get("version") ?? "")}` : ""}`}
           className="artifact-frame"
         />
+        {context && <ContextDialog id={selected} close={() => setContext(false)} />}
         {publish && detail && (
           <Publication
             project={project}

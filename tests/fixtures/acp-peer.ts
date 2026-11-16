@@ -2,6 +2,7 @@ type Frame = Record<string, any>;
 
 export class AcpPeer {
   closeAutomatically = true;
+  initializeAutomatically = true;
   loadUpdates = false;
   readonly native: Frame[] = [];
   readonly writes = new Map<string, Frame>();
@@ -39,7 +40,7 @@ export class AcpPeer {
         if (message.id !== undefined) this.writes.set(String(message.id), frame);
         if (message.method === "session/prompt") continue;
         this.send({ id: frame.id, result: { sequence: frame.params.sequence } });
-        if (message.method === "initialize")
+        if (message.method === "initialize" && this.initializeAutomatically)
           this.emit(frame.params.runtime_id, {
             id: message.id,
             result: {

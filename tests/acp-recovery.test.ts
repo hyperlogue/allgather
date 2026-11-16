@@ -45,7 +45,7 @@ function fixture() {
   const send = (message: Record<string, any>) =>
     tower.message(socket, JSON.stringify({ jsonrpc: "2.0", ...message }));
   tower.open(socket);
-  send({
+  const hello = {
     id: "hello",
     method: "hello",
     params: {
@@ -56,20 +56,24 @@ function fixture() {
       acp_harnesses: ["fixture"],
       harness_controls: { fixture: { protocol: "acp", capabilities: [], cancel_mode: "runtime" } },
     },
-  });
-  const policy = frames.find((frame) => frame.method === "policy.push")!;
-  send({
-    id: policy.id,
-    result: {
-      policy_id: "tower",
-      previous_revision: null,
-      applied_revision: 1,
-      outcome: "applied",
-      changed_rule_ids: [],
-      reason: null,
-      received_at: Date.now(),
-    },
-  });
+  };
+  const handshake = () => {
+    send(hello);
+    const policy = frames.findLast((frame) => frame.method === "policy.push")!;
+    send({
+      id: policy.id,
+      result: {
+        policy_id: "tower",
+        previous_revision: null,
+        applied_revision: 1,
+        outcome: "applied",
+        changed_rule_ids: [],
+        reason: null,
+        received_at: Date.now(),
+      },
+    });
+  };
+  handshake();
   const peer = new AcpPeer(frames, send);
   return {
     db,
@@ -80,6 +84,16 @@ function fixture() {
     frames,
     send,
     peer,
+    reconnect: () => {
+      tower.close(socket);
+      socket.data = tower.authenticate(
+        new Request("http://127.0.0.1:4390/tower", {
+          headers: { authorization: `Bearer ${credential.access_key}` },
+        }),
+      )!;
+      tower.open(socket);
+      handshake();
+    },
     close: () => {
       tower.stop();
       db.close();
@@ -236,6 +250,65 @@ test("client resolves attachments to native ACP content and rejects oversized pr
       error: { may_have_effect: false },
     });
     expect(f.w.executions.runtime(first.runtime.session_id)?.state).toBe("idle");
+  } finally {
+    f.close();
+  }
+});
+
+test("request-scoped initialization forms survive a transient Tower reconnect", async () => {
+  const f = fixture();
+  try {
+    f.peer.initializeAutomatically = false;
+    const first = f.call<Launch>("session_launch", {
+      machine_id: f.machine.id,
+      harness: "fixture",
+      cwd: "/work",
+    });
+    await f.peer.until(() => f.peer.writes.has(`${first.command.id}/initialize`));
+    f.peer.emit(first.runtime.id, {
+      id: "setup",
+      method: "elicitation/create",
+      params: {
+        requestId: `${first.command.id}/initialize`,
+        mode: "form",
+        message: "Private setup",
+        requestedSchema: {
+          type: "object",
+          properties: { email: { type: "string", format: "email" } },
+          required: ["email"],
+        },
+      },
+    });
+    const before = f.w.one<{ id: string; revision: number }>(
+      "SELECT id,revision FROM session_requests WHERE state='pending'",
+    )!;
+    expect(before).not.toBeNull();
+    f.w.run("UPDATE session_commands SET state='unknown' WHERE id=?", first.command.id);
+    f.reconnect();
+    const after = f.w.one<{ id: string; revision: number; state: string }>(
+      "SELECT id,revision,state FROM session_requests WHERE id=?",
+      before.id,
+    )!;
+    expect(after.state).toBe("pending");
+    expect(after.revision).toBeGreaterThan(before.revision);
+    expect(() =>
+      f.call("session_reply", {
+        request_id: after.id,
+        expected_revision: after.revision,
+        response: { action: "accept", content: { email: "invalid" } },
+      }),
+    ).toThrow("requested form");
+    const reply = f.call<SessionCommand>("session_reply", {
+      request_id: after.id,
+      expected_revision: after.revision,
+      response: { action: "accept", content: { email: "fixture@example.invalid" } },
+    });
+    await f.peer.until(() => f.w.executions.command(reply.id).state === "acknowledged");
+    expect(f.peer.native.find((frame) => frame.id === "setup")?.result).toEqual({
+      action: "accept",
+      content: { email: "fixture@example.invalid" },
+    });
+    expect(f.peer.native.filter((frame) => frame.method === "initialize")).toHaveLength(1);
   } finally {
     f.close();
   }

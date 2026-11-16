@@ -104,7 +104,7 @@ export class AcpClient {
     if (this.stopped) return;
     for (const p of this.pending.values()) if (p.machine === machine) this.send(machine, p.message);
     for (const c of this.connections.values())
-      if (c.runtime.machine_id === machine && c.runtime.acp_session_id) {
+      if (c.runtime.machine_id === machine && c.runtime.owner_id) {
         this.w.run("UPDATE session_runtimes SET connected=1 WHERE id=? AND fenced=0", c.runtime.id);
         for (const [source, request] of c.requests)
           this.w.executions.managed.receiveRequest(machine, {

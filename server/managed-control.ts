@@ -152,7 +152,7 @@ export class ManagedControl {
         if (
           !command ||
           command.runtime_id !== r.id ||
-          !["sent", "acknowledged"].includes(command.state)
+          !["sent", "acknowledged", "unknown"].includes(command.state)
         )
           throw new AppError("stale_request", "ACP request has no active client operation", 409);
         const controls = this.w.executions.controls(r);

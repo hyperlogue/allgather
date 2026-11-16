@@ -38,7 +38,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 42;
+export const SCHEMA_VERSION = 43;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -334,6 +334,27 @@ function initializeDatabase(db: Database, path: string) {
         db.exec("ALTER TABLE version_files DROP COLUMN resource_seq");
       db.exec("PRAGMA user_version=42");
     }).immediate();
+  if (version < 43)
+    db.transaction(() =>
+      db.exec(`
+    CREATE TABLE IF NOT EXISTS acp_connections(
+      runtime_id TEXT PRIMARY KEY REFERENCES session_runtimes(id) ON DELETE CASCADE,
+      generation TEXT NOT NULL,
+      input_sequence INTEGER NOT NULL DEFAULT 0,
+      output_sequence INTEGER NOT NULL DEFAULT 0,
+      config_options TEXT NOT NULL DEFAULT '[]'
+    ) STRICT;
+    UPDATE session_requests SET state='stale',revision=revision+1
+      WHERE state='pending' AND runtime_id IN (SELECT id FROM session_runtimes WHERE protocol!='terminal');
+    UPDATE private_request_metadata SET retired=1 WHERE request_id IN
+      (SELECT id FROM session_requests WHERE runtime_id IN (SELECT id FROM session_runtimes WHERE protocol!='terminal'));
+    UPDATE session_commands SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,result='{"code":"acp_migration_required"}'
+      WHERE state IN ('queued','sent','unknown') AND runtime_id IN (SELECT id FROM session_runtimes WHERE protocol!='terminal');
+    UPDATE session_runtimes SET connected=0,fenced=1,controls=NULL
+      WHERE protocol!='terminal';
+    PRAGMA user_version=43;
+  `),
+    ).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

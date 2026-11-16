@@ -310,14 +310,14 @@ test("merged runtime namespaces keep wire ownership and refuse ambiguous control
       "UPDATE machines SET connected=1,active_credential_id=?,capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
       credential.id,
       JSON.stringify([
-        "managed-acp.v1",
+        "acp-proxy.v1",
         "command-receipts.v1",
         "session-stream.v1",
         "session-resume.v1",
         "session-force-resume.v1",
       ]),
       JSON.stringify(["codex"]),
-      JSON.stringify({ codex: fullControls("codex-app-server") }),
+      JSON.stringify({ codex: fullControls("acp") }),
       machine.id,
     );
     const first = call("session_launch", {
@@ -332,7 +332,8 @@ test("merged runtime namespaces keep wire ownership and refuse ambiguous control
     });
     for (const item of [first, second]) {
       w.run(
-        "UPDATE session_runtimes SET state='idle',native_session_id='same-native',owner_id=?,tower_session_id=? WHERE id=?",
+        "UPDATE session_runtimes SET state='idle',native_session_id='same-native',acp_session_id='same-native',controls=?,owner_id=?,tower_session_id=? WHERE id=?",
+        JSON.stringify(fullControls()),
         item.runtime.id,
         item.runtime.id,
         item.runtime.id,

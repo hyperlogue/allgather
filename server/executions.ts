@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import Ajv from "ajv";
+import addFormats from "ajv-formats";
 import type { ArtifactNotificationSource } from "../shared/artifact-delivery.ts";
 import {
   AppError,
@@ -133,8 +134,16 @@ export class Executions {
       controls: r.controls ? JSON.parse(r.controls) : null,
       connected: !!r.connected,
     };
+    const proxy = this.w.one<{ config_options: string }>(
+      "SELECT config_options FROM acp_connections WHERE runtime_id=?",
+      runtime.id,
+    );
     return {
       ...runtime,
+      config_options: proxy ? JSON.parse(proxy.config_options) : [],
+      migration_required:
+        runtime.protocol !== "terminal" &&
+        (runtime.protocol !== "acp" || (runtime.controls === null && !proxy)),
       stop_requested: this.stopping(runtime),
       resume_requires_force: this.unresolved(session, "", true).length > 0,
     };
@@ -159,9 +168,13 @@ export class Executions {
       return hasTerminalProtocol(machine.capabilities)
         ? intersectControls(runtime.controls, machine.terminal_controls[harness])
         : null;
-    if (!machine.harnesses.includes(harness) || !hasManagedProtocol(machine.capabilities))
+    if (
+      runtime.protocol !== "acp" ||
+      !machine.harnesses.includes(harness) ||
+      !hasManagedProtocol(machine.capabilities)
+    )
       return null;
-    return intersectControls(runtime.controls, machine.harness_controls[harness]);
+    return machine.harness_controls[harness] ? runtime.controls : null;
   }
   commandSupported(runtime: SessionRuntime, kind: SessionCommand["kind"], payload: Input): boolean {
     const controls = this.controls(runtime);
@@ -170,11 +183,7 @@ export class Executions {
     if (kind === "launch") return true;
     if (kind === "resume") {
       const capabilities = this.machine(runtime.machine_id).capabilities;
-      return (
-        controls.capabilities.includes("resume") &&
-        capabilities.includes("session-resume.v1") &&
-        (payload.force !== true || capabilities.includes("session-force-resume.v1"))
-      );
+      return controls.capabilities.includes("resume") && hasManagedProtocol(capabilities);
     }
     if (kind === "cancel") return controls.cancel_mode !== null;
     if (kind === "prompt") return acceptsPrompt(controls, payload.content);
@@ -430,36 +439,26 @@ export class Executions {
       this.requireTerminalConsent(machine);
       return controls;
     }
-    for (const capability of [
-      "managed-acp.v1",
-      "command-receipts.v1",
-      "session-stream.v1",
-      ...(resume ? ["session-resume.v1"] : []),
-    ])
-      if (!machine.capabilities.includes(capability))
-        throw new AppError(
-          "unsupported_capability",
-          `Machine does not advertise ${capability}`,
-          409,
-        );
+    if (!hasManagedProtocol(machine.capabilities))
+      throw new AppError("acp_required", "Upgrade Tower and configure an ACP agent", 409);
     if (!machine.harnesses.includes(harness))
       throw new AppError(
         "unsupported_agent",
         "This machine has not advertised managed support for that agent",
         409,
       );
-    const controls = machine.harness_controls[harness];
-    if (
-      !controls ||
-      (harness === "codex" && controls.protocol !== "codex-app-server") ||
-      (resume && !controls.capabilities.includes("resume"))
-    )
-      throw new AppError(
-        "unsupported_control",
-        "This agent has not advertised the required managed controls",
-        409,
-      );
-    return controls;
+    if (!machine.harness_controls[harness])
+      throw new AppError("unsupported_agent", "This ACP agent is unavailable", 409);
+    return {
+      protocol: "acp",
+      capabilities: [
+        "prompt",
+        "permission_reply",
+        "elicitation_reply",
+        ...(resume ? ["resume" as const] : []),
+      ],
+      cancel_mode: "turn",
+    };
   }
   approvalTarget(name: Operation, a: Input) {
     const credential = (machine: string) =>
@@ -661,7 +660,15 @@ export class Executions {
       const machine = this.machine(String(a.machine_id)),
         prior = name === "session_resume" ? this.w.sessions.get(String(a.target_session_id)) : null,
         harness = prior?.agent_type ?? String(a.harness);
-      if (prior) this.assertUnambiguous(prior.id);
+      if (prior) {
+        this.assertUnambiguous(prior.id);
+        if (this.runtime(prior.id)?.migration_required)
+          throw new AppError(
+            "acp_migration_required",
+            "This execution predates the ACP proxy. Start a new ACP session; its history is retained.",
+            409,
+          );
+      }
       if (prior && this.runtime(prior.id)?.protocol === "terminal")
         throw new AppError("unsupported_control", "Remote terminal resume is not supported", 409);
       const controls = this.supports(machine, harness, !!prior, a.mode === "terminal");
@@ -690,7 +697,7 @@ export class Executions {
       );
       const cleanup = unresolved.filter((r) => !undispatched.has(r.id));
       const force = forceRequested && cleanup.length > 0;
-      if (force && !machine.capabilities.includes("session-force-resume.v1"))
+      if (force && !hasManagedProtocol(machine.capabilities))
         throw new AppError("unsupported_control", "This Tower does not support force resume", 409);
       if (unresolved.length && !forceRequested)
         throw new AppError(
@@ -739,10 +746,7 @@ export class Executions {
           "The previous execution did not advertise resumable history",
           409,
         );
-      const resumeId =
-        previousRuntime?.protocol === "codex-app-server"
-          ? previousRuntime.native_session_id
-          : previousRuntime?.acp_session_id;
+      const resumeId = previousRuntime?.acp_session_id;
       if (prior && !resumeId)
         throw new AppError(
           "resume_unavailable",
@@ -925,10 +929,9 @@ export class Executions {
           );
         let valid = false;
         try {
-          valid = new Ajv({ strict: false, validateFormats: false }).validate(
-            schema,
-            response.content,
-          ) as boolean;
+          const validator = new Ajv({ strict: false, logger: false });
+          addFormats(validator);
+          valid = validator.validate(schema, response.content) as boolean;
         } catch {
           throw new AppError("unsupported_schema", "This form schema cannot be validated");
         }
@@ -1192,7 +1195,7 @@ export class Executions {
           this.managed.invalidate(source.runtime_id);
         } else if (
           event.kind === "runtime_state" &&
-          ["idle", "running", "waiting", "ended", "error"].includes(String(data.state))
+          ["starting", "idle", "running", "waiting", "ended", "error"].includes(String(data.state))
         ) {
           const terminal = ["ended", "error"].includes(String(data.state));
           this.w.run(

@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { ACP_ENVELOPE_MAX_BYTES } from "../shared/tower-acp.ts";
 import artifactPage from "../web/artifact.html";
 import page from "../web/index.html";
 import { createApp, Updates } from "./app.ts";
@@ -131,7 +132,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         return app?.fetch(request) ?? new Response("Starting", { status: 503 });
       },
       websocket: {
-        maxPayloadLength: 1024 * 1024,
+        maxPayloadLength: ACP_ENVELOPE_MAX_BYTES,
         open: (socket) => tower?.open(socket),
         message: (socket, message) => tower?.message(socket, message),
         close: (socket) => tower?.close(socket),

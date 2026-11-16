@@ -624,6 +624,11 @@ function SessionDetail({
                 "Live configuration changes are unavailable."}
             </p>
           )}
+        {runtime?.migration_required && (
+          <Banner>
+            This execution predates the ACP proxy. Start a new ACP session; its history is retained.
+          </Banner>
+        )}
         {runtime?.protocol === "terminal" && (
           <Banner>
             This is a terminal session. AllGather stores lifecycle metadata, not terminal output.

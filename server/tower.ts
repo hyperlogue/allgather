@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { z } from "zod";
 import { AppError, type SessionRuntime } from "../shared/contracts.ts";
 import {
+  ACP_ENVELOPE_MAX_BYTES,
   executionScope,
   gapPayloadSchema,
   harnessControlsSchema,
@@ -25,6 +26,7 @@ import {
   stateDeltaSchemaFor,
   statusCheckoutIdSchema,
 } from "../shared/tower-sync.ts";
+import { AcpClient } from "./acp-client.ts";
 import { listenerRejection } from "./network.ts";
 import { type CatalogConnection, catalogConnection, TowerCatalog } from "./tower-catalog.ts";
 import { canonical, digest, uid, type Workspace } from "./workspace.ts";
@@ -86,6 +88,7 @@ export interface TowerSocketData {
 type Socket = ServerWebSocket<TowerSocketData>;
 export class Tower {
   private readonly catalog: TowerCatalog;
+  private readonly acp: AcpClient;
   private sockets = new Map<string, Socket>();
   private timer?: ReturnType<typeof setInterval>;
   constructor(
@@ -93,6 +96,15 @@ export class Tower {
     readonly baseUrl: string,
   ) {
     this.catalog = new TowerCatalog(w, (socket, message) => this.send(socket, message));
+    this.acp = new AcpClient(w, (machine, message) => {
+      const socket = this.sockets.get(machine);
+      return socket?.data.hello &&
+        socket.data.capabilities.includes("acp-proxy.v1") &&
+        socket.data.scopes.includes("acp:control") &&
+        this.valid(socket)
+        ? this.send(socket, message)
+        : 0;
+    });
   }
   authenticate(request: Request): TowerSocketData | null {
     const origin = request.headers.get("origin");
@@ -190,7 +202,8 @@ export class Tower {
   }
   private send(socket: Socket, message: unknown) {
     const body = JSON.stringify(message);
-    if (Buffer.byteLength(body) > 1024 * 1024) {
+    const method = (message as { method?: string }).method;
+    if (Buffer.byteLength(body) > (method === "acp.send" ? ACP_ENVELOPE_MAX_BYTES : 1024 * 1024)) {
       socket.close(4009, "frame_too_large");
       return 0;
     }
@@ -207,9 +220,11 @@ export class Tower {
         socket.close(4003, "Machine access revoked");
         return;
       }
-      if (Buffer.byteLength(data) > 1024 * 1024)
-        throw new AppError("frame_too_large", "Tower frames must fit within 1 MiB");
+      if (Buffer.byteLength(data) > ACP_ENVELOPE_MAX_BYTES)
+        throw new AppError("frame_too_large", "Tower frame exceeds the transport limit");
       message = JSON.parse(data.toString());
+      if (Buffer.byteLength(data) > 1024 * 1024 && message?.method !== "acp.frame")
+        throw new AppError("frame_too_large", "Tower frames must fit within 1 MiB");
       if (!message || message.jsonrpc !== "2.0")
         throw new AppError("invalid_rpc", "Expected JSON-RPC 2.0");
       if (!socket.data.hello) {
@@ -236,36 +251,40 @@ export class Tower {
           this.send(socket, { jsonrpc: "2.0", id: message.id, result: { requested: true } });
         return;
       }
+      if (message.method === "acp.frame") {
+        if (
+          !socket.data.capabilities.includes("acp-proxy.v1") ||
+          !socket.data.scopes.includes("acp:control")
+        )
+          throw new AppError("acp_required", "ACP proxy was not authorized", 403);
+        const result = this.acp.receive(socket.data.machineId, message.params);
+        this.send(socket, { jsonrpc: "2.0", id: message.id, result });
+        this.wake();
+        return;
+      }
       if (message.method === "session.events") {
         this.requireSessionProtocol(socket);
         this.events(socket, message);
         return;
       }
-      if (
-        ["session.cursor", "runtime.lost", "session.request", "command.receipt"].includes(
-          String(message.method),
-        )
-      ) {
+      if (["session.cursor", "runtime.lost", "command.receipt"].includes(String(message.method))) {
         this.requireSessionProtocol(socket);
-        if (
-          message.method === "session.request" &&
-          (message.params as { state?: unknown })?.state === "pending" &&
-          !socket.data.scopes.includes("acp:control")
-        )
-          throw new AppError(
-            "control_scope_required",
-            "Machine enrollment did not grant acp:control",
-            403,
-          );
+        const identity = message.params as { runtime_id: string; generation: string };
+        const runtime = this.w.executions.managed.owned(
+          socket.data.machineId,
+          identity.runtime_id,
+          identity.generation,
+        );
+        if (message.method !== "runtime.lost" && runtime.protocol !== "terminal")
+          throw new AppError("acp_required", "Structured sessions must use ACP frames", 409);
+        if (message.method === "runtime.lost") this.acp.lost(identity.runtime_id);
         const managed = this.w.executions.managed;
         const result =
           message.method === "session.cursor"
             ? managed.cursor(socket.data.machineId, message.params)
             : message.method === "runtime.lost"
               ? managed.loss(socket.data.machineId, message.params)
-              : message.method === "session.request"
-                ? managed.receiveRequest(socket.data.machineId, message.params)
-                : managed.receipt(socket.data.machineId, message.params);
+              : managed.receipt(socket.data.machineId, message.params);
         this.send(socket, {
           jsonrpc: "2.0",
           ...(message.id !== undefined
@@ -317,6 +336,13 @@ export class Tower {
     const params = message.params as { protocol_version?: { major?: unknown } } | undefined;
     if (params?.protocol_version?.major !== 1)
       throw new AppError("protocol_incompatible", "Tower and Allgather must use protocol major 1");
+    const raw = message.params as { capabilities?: string[] };
+    if (raw.capabilities?.includes("managed-acp.v1"))
+      throw new AppError(
+        "acp_migration_required",
+        "Legacy managed ACP was removed; upgrade Tower",
+        409,
+      );
     const h = helloSchema.parse(message.params),
       m = this.w.executions.machine(socket.data.machineId);
     if (m.host_id && m.host_id !== h.host_id)
@@ -575,6 +601,8 @@ export class Tower {
           batch.runtime_id,
           batch.generation,
         );
+        if (runtime.protocol !== "terminal")
+          throw new AppError("acp_required", "Structured sessions must use ACP frames", 409);
         if (batch.source_key !== runtime.generation)
           throw new AppError(
             "source_conflict",
@@ -804,9 +832,11 @@ export class Tower {
       this.w.now(),
       canonical(ack),
     );
+    if (ack.outcome === "applied") this.acp.reconnect(socket.data.machineId);
     this.w.onChange();
   }
   private result(socket: Socket, message: Record<string, unknown>) {
+    if (this.acp.result(socket.data.machineId, message)) return;
     const id = String(message.id);
     if (id.startsWith("policy:")) {
       const prefix = `policy:${socket.data.connectionId}:`;
@@ -898,6 +928,7 @@ export class Tower {
     this.w.onChange();
   }
   wake() {
+    this.acp.wake();
     const cutoff = new Date(Date.parse(this.w.now()) - 30000).toISOString();
     const expired = this.w.run(
       "UPDATE session_commands SET state='unknown',updated_at=? WHERE state='sent' AND updated_at<?",
@@ -1054,7 +1085,7 @@ export class Tower {
       }
       if (!this.w.managedSessions || !hasSessionProtocol(machine.capabilities)) continue;
       for (const row of this.w.all<{ id: string; runtime_id: string; generation: string }>(
-        "SELECT c.id,c.runtime_id,r.generation FROM session_commands c JOIN session_runtimes r ON r.id=c.runtime_id WHERE r.machine_id=? AND (c.state IN ('sent','unknown') OR (c.state='acknowledged' AND json_extract(c.result,'$.dispatch.state')!='finished')) ORDER BY c.updated_at LIMIT 128",
+        "SELECT c.id,c.runtime_id,r.generation FROM session_commands c JOIN session_runtimes r ON r.id=c.runtime_id WHERE r.machine_id=? AND r.protocol='terminal' AND (c.state IN ('sent','unknown') OR (c.state='acknowledged' AND json_extract(c.result,'$.dispatch.state')!='finished')) ORDER BY c.updated_at LIMIT 128",
         machine.id,
       )) {
         const last = socket.data.receipts.get(row.id);
@@ -1164,6 +1195,11 @@ export class Tower {
             runtime.id,
           );
         socket.data.receipts.set(command.id, Date.now());
+        if (runtime.protocol === "acp") {
+          void this.acp.execute(machine.id, command, runtime, payload, expires);
+          this.w.executions.managed.releaseReply(command.id);
+          continue;
+        }
         const sent = this.send(socket, {
           jsonrpc: "2.0",
           id: command.id,
@@ -1189,6 +1225,7 @@ export class Tower {
     if (this.w.artifacts?.notifications.refresh()) this.w.onChange();
   }
   stop() {
+    this.acp.stop();
     clearInterval(this.timer);
     for (const socket of this.sockets.values()) socket.close(1001, "Server stopping");
   }

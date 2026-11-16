@@ -239,7 +239,7 @@ test("terminal launch needs negotiated descriptors, current consent, and explici
     });
     expect(f.launch).toThrow("not negotiated");
     const c = f.connect();
-    expect(() => f.launch({ mode: undefined })).toThrow("managed-acp.v1");
+    expect(() => f.launch({ mode: undefined })).toThrow("configure an ACP agent");
     expect(() => f.launch({ harness: "missing" })).toThrow("not advertised");
     expect(() => f.launch({ args: ["sh", "-c", "echo unsupported"] })).toThrow("Invalid request");
     f.tower.close(c.socket);
@@ -256,7 +256,7 @@ test("terminal controls never fall back to native prompting or accept private/ou
     const c = f.connect({
       acp_harnesses: ["fixture"],
       harness_controls: { fixture: fullControls() },
-      capabilities: [...wire.hello.capabilities, "managed-acp.v1", "session-resume.v1"],
+      capabilities: [...wire.hello.capabilities, "acp-proxy.v1", "session-resume.v1"],
     });
     const { runtime: r, command } = f.launch();
     c.send(events(r, 1));
@@ -311,7 +311,7 @@ test("terminal controls never fall back to native prompting or accept private/ou
         payload: { options: [] },
       },
     });
-    expect(c.frames.at(-1)).toMatchObject({ error: { data: { code: "unsupported_control" } } });
+    expect(c.frames.at(-1)).toMatchObject({ error: { data: { code: "unknown_method" } } });
     expect(f.w.all("SELECT id FROM session_requests")).toEqual([]);
     expect(f.w.one<{ n: number }>("SELECT COUNT(*) n FROM session_events")!.n).toBe(1);
     expect(

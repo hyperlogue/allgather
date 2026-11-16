@@ -147,6 +147,14 @@ export class ManagedControl {
         if (a.state !== "pending") return this.retireRequest(r, a);
         if (!a.payload)
           throw new AppError("invalid_control", "Pending requests require a private payload");
+        const parent = a.command_id ?? r.active_prompt_id;
+        const command = parent ? this.w.executions.command(parent) : null;
+        if (
+          !command ||
+          command.runtime_id !== r.id ||
+          !["sent", "acknowledged"].includes(command.state)
+        )
+          throw new AppError("stale_request", "ACP request has no active client operation", 409);
         const controls = this.w.executions.controls(r);
         if (
           this.w.executions.stopping(r) ||
@@ -163,7 +171,7 @@ export class ManagedControl {
           !r.owner_id ||
           r.owner_id !== a.owner_id ||
           r.fenced ||
-          !r.active_prompt_id ||
+          !parent ||
           !r.connected ||
           ["ended", "error"].includes(r.state) ||
           this.w.executions.physicalRuntime(r.session_id)?.id !== r.id
@@ -198,7 +206,7 @@ export class ManagedControl {
             row.owner_id !== a.owner_id ||
             row.native_id !== canonical(a.native_request_id) ||
             row.kind !== a.kind ||
-            row.prompt_command_id !== r.active_prompt_id ||
+            row.prompt_command_id !== parent ||
             a.request_revision < row.source_revision
           )
             throw new AppError("request_conflict", "Request occurrence or revision conflicts", 409);
@@ -249,7 +257,7 @@ export class ManagedControl {
             a.request_revision,
             canonical(a.native_request_id),
             fingerprint,
-            r.active_prompt_id,
+            parent,
             Number(a.state !== "pending"),
           );
           row = {
@@ -259,7 +267,7 @@ export class ManagedControl {
             source_revision: a.request_revision,
             fingerprint,
             owner_id: a.owner_id,
-            prompt_command_id: r.active_prompt_id,
+            prompt_command_id: parent,
             retired: Number(a.state !== "pending"),
             native_id: canonical(a.native_request_id),
             kind: a.kind,

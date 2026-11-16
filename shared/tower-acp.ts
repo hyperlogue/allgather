@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const ACP_FRAME_MAX_BYTES = 1024 * 1024;
+export const ACP_ENVELOPE_MAX_BYTES = 2 * ACP_FRAME_MAX_BYTES + 4096;
+
 export const wireId = z.string().min(1).max(160);
 const harnessCapability = z.enum([
   "prompt",
@@ -13,7 +16,7 @@ const harnessCapability = z.enum([
 ]);
 export const harnessControlSchema = z
   .object({
-    protocol: z.enum(["codex-app-server", "acp"]),
+    protocol: z.literal("acp"),
     capabilities: z
       .array(harnessCapability)
       .max(8)
@@ -51,9 +54,7 @@ export const terminalStateSchema = z
 export type HarnessControls = z.infer<typeof harnessControlSchema>;
 export const harnessControlsSchema = z
   .record(wireId, harnessControlSchema)
-  .refine(
-    (v) => Object.keys(v).length <= 30 && (!v.codex || v.codex.protocol === "codex-app-server"),
-  );
+  .refine((v) => Object.keys(v).length <= 30);
 export function intersectControls(
   bound: SessionControls | null,
   current: SessionControls | null | undefined,
@@ -162,6 +163,7 @@ export const requestSchema = runtimeIdentity
     source_request_id: wireId,
     request_revision: revision.refine((n) => n > 0),
     native_request_id: z.union([wireId, z.number().int().safe()]),
+    command_id: wireId.optional(),
     kind: z.enum(["permission", "elicitation"]),
     state: z.enum(["pending", "cancelled", "stale"]),
     payload: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -199,16 +201,8 @@ export type MachineScope = z.infer<typeof machineScope>;
 
 // Protocol support is available by default; capability labels never grant authority.
 // Each operation still needs enrollment consent, current policy and per-harness support.
-const managedCoreCapabilities = [
-  "managed-acp.v1",
-  "command-receipts.v1",
-  "session-stream.v1",
-] as const;
-export const managedCapabilities = [
-  ...managedCoreCapabilities,
-  "session-resume.v1",
-  "session-force-resume.v1",
-];
+const managedCoreCapabilities = ["acp-proxy.v1"] as const;
+export const managedCapabilities = [...managedCoreCapabilities];
 export const hasManagedProtocol = (capabilities: readonly string[]) =>
   managedCoreCapabilities.every((capability) => capabilities.includes(capability));
 

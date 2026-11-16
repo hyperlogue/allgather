@@ -27,7 +27,7 @@ test("asset retry identity survives response loss and reads require the exact ru
       w.run(
         "UPDATE machines SET capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
         JSON.stringify([
-          "managed-acp.v1",
+          "acp-proxy.v1",
           "command-receipts.v1",
           "session-stream.v1",
           "session-resume.v1",
@@ -78,7 +78,8 @@ test("asset retry identity survives response loss and reads require the exact ru
         .status,
     ).toBe(403);
     w.run(
-      "UPDATE session_runtimes SET state='ended',termination='confirmed',acp_session_id='native-test' WHERE id=?",
+      "UPDATE session_runtimes SET state='ended',termination='confirmed',acp_session_id='native-test',controls=? WHERE id=?",
+      JSON.stringify(fullControls()),
       r.id,
     );
     const next = (

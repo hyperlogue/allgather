@@ -32,7 +32,7 @@ async function fixture() {
   ) as any;
   w.run(
     "UPDATE machines SET connected=1,capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
-    JSON.stringify(["managed-acp.v1", "command-receipts.v1", "session-stream.v1"]),
+    JSON.stringify(["acp-proxy.v1", "command-receipts.v1", "session-stream.v1"]),
     '["fixture"]',
     JSON.stringify({ fixture: fullControls() }),
     machine.id,

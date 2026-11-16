@@ -32,7 +32,7 @@ try {
     JSON.stringify(["restricted-fixture"]),
     JSON.stringify({ "restricted-fixture": controls }),
     JSON.stringify([
-      "managed-acp.v1",
+      "acp-proxy.v1",
       "command-receipts.v1",
       "session-stream.v1",
       "session-resume.v1",
@@ -54,7 +54,8 @@ try {
     ) as { runtime: SessionRuntime }
   ).runtime;
   w.run(
-    "UPDATE session_runtimes SET state='idle',acp_session_id='bridge-session',native_session_id='native-session',tower_session_id='tower-ui-session',owner_id='fixture-owner' WHERE id=?",
+    "UPDATE session_runtimes SET state='idle',acp_session_id='bridge-session',native_session_id='native-session',tower_session_id='tower-ui-session',owner_id='fixture-owner',controls=? WHERE id=?",
+    JSON.stringify(controls),
     runtime.id,
   );
   w.run(
@@ -229,7 +230,8 @@ try {
     ) as { runtime: SessionRuntime }
   ).runtime;
   w.run(
-    "UPDATE session_runtimes SET state='idle',acp_session_id='question-acp',tower_session_id='question-tower',owner_id='question-owner' WHERE id=?",
+    "UPDATE session_runtimes SET state='idle',acp_session_id='question-acp',tower_session_id='question-tower',owner_id='question-owner',controls=? WHERE id=?",
+    JSON.stringify(questionControls),
     questionRuntime.id,
   );
   const prompt = w.execute(
@@ -242,6 +244,7 @@ try {
     owner,
   ) as { id: string };
   w.run("UPDATE session_runtimes SET active_prompt_id=? WHERE id=?", prompt.id, questionRuntime.id);
+  w.run("UPDATE session_commands SET state='sent' WHERE id=?", prompt.id);
   const question = w.executions.managed.receiveRequest(machine.id, {
     runtime_id: questionRuntime.id,
     generation: questionRuntime.generation,

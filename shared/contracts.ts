@@ -386,6 +386,8 @@ export interface SessionRuntime {
   controls: SessionControls | null;
   stop_requested: boolean;
   resume_requires_force: boolean;
+  migration_required?: boolean;
+  config_options?: Record<string, unknown>[];
   generation: string;
   state: "starting" | "idle" | "running" | "waiting" | "ended" | "error";
   connected: boolean;

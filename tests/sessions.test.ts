@@ -13,6 +13,7 @@ import {
   type SessionCommand,
   type SessionRuntime,
 } from "../shared/contracts.ts";
+import { AcpPeer } from "./fixtures/acp-peer.ts";
 import { fixtureAgent, fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
 async function until(check: () => boolean) {
@@ -34,6 +35,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     w = server.workspace;
   const owner = fixtureOwner(w);
   let socket: WebSocket | undefined;
+  let peer: AcpPeer | undefined;
   const call = <T>(name: Operation, input: Record<string, unknown> = {}, p = owner) =>
     w.execute(
       name,
@@ -51,6 +53,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     s.onmessage = (e) => {
       const frame = JSON.parse(String(e.data));
       received.push(frame);
+      peer?.receive();
       if (frame.method === "policy.push")
         s.send(
           JSON.stringify({
@@ -84,7 +87,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
           capabilities: [
             "policy-sync.v1",
             "session-status.v1",
-            "managed-acp.v1",
+            "acp-proxy.v1",
             "command-receipts.v1",
             "session-stream.v1",
           ],
@@ -110,71 +113,23 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
         harness: "test-agent",
         cwd: "/work/project",
       }),
-    ).toThrow("advertise");
+    ).toThrow("configure an ACP agent");
     socket = await connect(credential.access_key);
+    peer = new AcpPeer(received, (message) =>
+      socket!.send(JSON.stringify({ jsonrpc: "2.0", ...message })),
+    );
     call("sessions_declare", {
       target_session_id: "cli-before-managed",
       harness: "test-agent",
       source_namespace: "cli",
-      native_session_id: "native-managed",
+      native_session_id: "native-acp",
     });
     const launched = call<{ runtime: SessionRuntime; command: SessionCommand }>("session_launch", {
       machine_id: machine.id,
       harness: "test-agent",
       cwd: "/work/project",
     });
-    await until(() => received.some((m) => m.id === launched.command.id));
-    expect(received.filter((m) => m.id === launched.command.id)).toHaveLength(1);
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: launched.command.id,
-        result: {
-          command_id: launched.command.id,
-          runtime_id: launched.runtime.id,
-          generation: launched.runtime.generation,
-          receipt_revision: 1,
-          state: "accepted",
-          acceptance: { level: "adapter", at: new Date().toISOString() },
-          dispatch: { state: "finished" },
-          result: { tower_session_id: "tower-session", acp_session_id: "acp-session" },
-        },
-      }),
-    );
-    await until(() => w.executions.command(launched.command.id).state === "acknowledged");
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "ready",
-        method: "session.events",
-        params: {
-          runtime_id: launched.runtime.id,
-          generation: launched.runtime.generation,
-          source_key: launched.runtime.generation,
-          events: [
-            {
-              sequence: 1,
-              key: "ready",
-              kind: "runtime_state",
-              command_id: launched.command.id,
-              payload: {
-                state: "idle",
-                owner_id: "owner-fixture",
-                tower_session_id: "tower-session",
-                acp_session_id: "acp-session",
-                native_session_id: "native-managed",
-              },
-            },
-          ],
-        },
-      }),
-    );
-    await until(() => w.executions.runtime(launched.runtime.session_id)?.state === "idle");
-    expect(w.sessions.get(launched.runtime.session_id).id).toBe("cli-before-managed");
-    expect(w.executions.runtime("cli-before-managed")?.session_id).toBe(
-      launched.runtime.session_id,
-    );
-
+    await peer.until(() => w.executions.runtime(launched.runtime.session_id)?.state === "idle");
     expect(() =>
       call("session_prompt", {
         target_session_id: launched.runtime.session_id,
@@ -185,143 +140,59 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       target_session_id: launched.runtime.session_id,
       content: [{ type: "text", text: "Inspect this task" }],
     });
-    await until(() => received.some((m) => m.id === first.id));
-    expect(
-      (received.find((m) => m.id === first.id)?.params as Record<string, unknown> | undefined)
-        ?.session_id,
-    ).toBe(launched.runtime.session_id);
-
+    await peer.until(() => peer!.writes.has(first.id));
+    const sent = peer.writes.get(first.id)!;
+    expect(JSON.parse(sent.params.frame)).toMatchObject({
+      id: first.id,
+      method: "session/prompt",
+      params: { sessionId: "native-acp" },
+    });
     socket.close();
     await until(() => w.executions.command(first.id).state === "unknown");
     received.length = 0;
+    peer.reconnect(received, (message) =>
+      socket!.send(JSON.stringify({ jsonrpc: "2.0", ...message })),
+    );
     socket = await connect(credential.access_key);
-    await until(() => received.some((m) => m.id === `receipt:${first.id}`));
-    expect(received.some((m) => m.id === first.id)).toBe(false);
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: `receipt:${first.id}`,
-        error: { code: -32601, message: "No receipt" },
-      }),
-    );
-    await Bun.sleep(30);
-    expect(w.executions.command(first.id).state).toBe("unknown");
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: `receipt:${first.id}`,
-        result: {
-          command_id: first.id,
-          runtime_id: launched.runtime.id,
-          generation: launched.runtime.generation,
-          receipt_revision: 1,
-          state: "accepted",
-          acceptance: { level: "adapter", at: new Date().toISOString() },
-          dispatch: { state: "in_flight" },
-        },
-      }),
-    );
+    await peer.until(() => received.some((frame) => frame.id === sent.id));
+    expect(
+      received.some(
+        (frame) => frame.method === "command.execute" || frame.method === "command.status",
+      ),
+    ).toBe(false);
+    peer.accept(first.id);
     await until(() => w.executions.command(first.id).state === "acknowledged");
-    const base = {
-        runtime_id: launched.runtime.id,
-        generation: launched.runtime.generation,
-        source_key: launched.runtime.generation,
+    const update = peer.emit(launched.runtime.id, {
+      method: "session/update",
+      params: {
+        sessionId: "native-acp",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Found a useful change" },
+        },
       },
-      events = [
-        {
-          sequence: 2,
-          key: "event-one",
-          kind: "agent_message",
-          payload: { content: [{ type: "text", text: "Found a useful change" }] },
-        },
-        {
-          sequence: 3,
-          key: "permission-one",
-          kind: "permission_request",
-          payload: {
-            toolCall: { toolCallId: "tool-1", title: "Run the tests" },
-            options: [
-              { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
-              { optionId: "reject-once", name: "Reject", kind: "reject_once" },
-            ],
-          },
-        },
-      ];
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "events-one",
-        method: "session.events",
-        params: { ...base, events },
-      }),
-    );
-    await until(() => received.some((m) => m.id === "events-one" && !!m.result));
-    expect(
-      call<{ items: unknown[] }>("session_transcript_events", {
-        target_session_id: launched.runtime.session_id,
-      }).items,
-    ).toHaveLength(3);
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "replay",
-        method: "session.events",
-        params: { ...base, events },
-      }),
-    );
-    await until(() => received.some((m) => m.id === "replay" && !!m.result));
-    expect(
-      call<{ items: unknown[] }>("session_transcript_events", {
-        target_session_id: launched.runtime.session_id,
-      }).items,
-    ).toHaveLength(3);
-    expect(w.executions.runtime(launched.runtime.session_id)?.connected).toBe(false);
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "reconnected-ready",
-        method: "session.events",
-        params: {
-          ...base,
-          events: [
-            {
-              sequence: 4,
-              key: "reconnected-ready",
-              kind: "runtime_state",
-              payload: {
-                state: "waiting",
-                owner_id: "owner-fixture",
-                tower_session_id: "tower-session",
-                acp_session_id: "acp-session",
-              },
-            },
-          ],
-        },
-      }),
-    );
-    await until(() => received.some((m) => m.id === "reconnected-ready" && !!m.result));
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "live-permission",
-        method: "session.request",
-        params: {
-          runtime_id: launched.runtime.id,
-          generation: launched.runtime.generation,
-          owner_id: "owner-fixture",
-          source_request_id: "permission-one",
-          request_revision: 1,
-          native_request_id: 1,
-          kind: "permission",
-          state: "pending",
-          payload: events[1]!.payload,
-        },
-      }),
-    );
-    await until(() => received.some((m) => m.id === "live-permission" && !!m.result));
+    });
+    await until(() => received.some((frame) => frame.id === update.id));
+    const before = w.all("SELECT id FROM session_events").length;
+    socket.send(JSON.stringify({ jsonrpc: "2.0", ...update }));
+    await until(() => received.filter((frame) => frame.id === update.id).length === 2);
+    expect(w.all("SELECT id FROM session_events")).toHaveLength(before);
+    peer.emit(launched.runtime.id, {
+      id: 72,
+      method: "session/request_permission",
+      params: {
+        sessionId: "native-acp",
+        toolCall: { toolCallId: "tool-1", title: "Run the tests" },
+        options: [
+          { optionId: "allow-once", kind: "allow_once", name: "Allow once" },
+          { optionId: "reject-once", kind: "reject_once", name: "Reject" },
+        ],
+      },
+    });
+    await until(() => !!w.one("SELECT id FROM session_requests WHERE state='pending'"));
     const request = call<{ id: string; revision: number }[]>("session_requests", {
       target_session_id: launched.runtime.session_id,
-    })[0];
+    })[0]!;
     expect(() =>
       call("session_reply", {
         request_id: request.id,
@@ -334,7 +205,10 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       expected_revision: request.revision,
       response: { outcome: { outcome: "selected", optionId: "allow-once" } },
     });
-    await until(() => received.some((m) => m.id === reply.id));
+    await peer.until(() => w.executions.command(reply.id).state === "acknowledged");
+    expect(peer.native.find((frame) => frame.id === 72)?.result).toEqual({
+      outcome: { outcome: "selected", optionId: "allow-once" },
+    });
     expect(() =>
       call("session_reply", {
         request_id: request.id,
@@ -363,54 +237,21 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       ),
     ).toThrow("Scope");
     const privateUrl = "https://auth.example.invalid/setup?ticket=private-test-token";
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "private-setup",
-        method: "session.events",
-        params: {
-          ...base,
-          events: [
-            {
-              sequence: 5,
-              key: "setup-request",
-              kind: "elicitation_request",
-              payload: { mode: "url", url: privateUrl, message: "Sign in to the service" },
-            },
-          ],
-        },
-      }),
+    peer.emit(launched.runtime.id, {
+      id: 73,
+      method: "elicitation/create",
+      params: { sessionId: "native-acp", mode: "url", url: privateUrl, message: "Sign in" },
+    });
+    await until(() =>
+      call<{ payload: { url?: string } }[]>("session_requests", {
+        target_session_id: launched.runtime.session_id,
+      }).some((r) => r.payload.url === privateUrl),
     );
-    await until(() => received.some((m) => m.id === "private-setup" && !!m.result));
     expect(
       JSON.stringify(
         call("session_transcript_events", { target_session_id: launched.runtime.session_id }),
       ),
     ).not.toContain("private-test-token");
-    socket.send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: "live-url",
-        method: "session.request",
-        params: {
-          runtime_id: launched.runtime.id,
-          generation: launched.runtime.generation,
-          owner_id: "owner-fixture",
-          source_request_id: "setup-request",
-          request_revision: 1,
-          native_request_id: 2,
-          kind: "elicitation",
-          state: "pending",
-          payload: { mode: "url", url: privateUrl },
-        },
-      }),
-    );
-    await until(() => received.some((m) => m.id === "live-url" && !!m.result));
-    expect(
-      call<{ payload: { url?: string } }[]>("session_requests", {
-        target_session_id: launched.runtime.session_id,
-      }).some((r) => r.payload.url === privateUrl),
-    ).toBe(true);
     call("session_transcript_import", {
       target_session_id: launched.runtime.session_id,
       source_key: "past",
@@ -422,12 +263,21 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     socket.send(
       JSON.stringify({
         jsonrpc: "2.0",
+        id: "legacy-request",
+        method: "session.request",
+        params: {},
+      }),
+    );
+    await until(() => received.some((frame) => frame.id === "legacy-request" && !!frame.error));
+    socket.send(
+      JSON.stringify({
+        jsonrpc: "2.0",
         id: "checkout",
         method: "checkout.push",
         params: { path: "/work/project" },
       }),
     );
-    await until(() => received.some((m) => m.id === "checkout" && !!m.error));
+    await until(() => received.some((frame) => frame.id === "checkout" && !!frame.error));
     expect(call<unknown[]>("checkouts_list")).toHaveLength(0);
     call("sessions_declare", {
       target_session_id: "terminal-session",
@@ -542,20 +392,23 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     socket.send(
       JSON.stringify({
         jsonrpc: "2.0",
-        id: "end-and-late-state",
-        method: "session.events",
+        id: "lost",
+        method: "runtime.lost",
         params: {
-          ...base,
-          events: [
-            { sequence: 6, key: "end-runtime", kind: "runtime_state", payload: { state: "ended" } },
-            { sequence: 7, key: "late-idle", kind: "runtime_state", payload: { state: "idle" } },
-          ],
+          runtime_id: launched.runtime.id,
+          generation: launched.runtime.generation,
+          owner_id: "owner-fixture",
+          loss_id: "fixture-loss",
+          report_revision: 1,
+          termination: "confirmed",
+          reason: "closed",
+          observed_at: w.now(),
         },
       }),
     );
-    await until(() => received.some((m) => m.id === "end-and-late-state" && !!m.result));
+    await until(() => received.some((frame) => frame.id === "lost" && !!frame.result));
     expect(w.executions.runtime(launched.runtime.session_id)).toMatchObject({
-      state: "ended",
+      fenced: 1,
       connected: false,
     });
     expect(

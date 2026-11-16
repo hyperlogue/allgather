@@ -76,7 +76,7 @@ test("normal handshake exposes support without granting control, and opt-out sup
               capabilities: [
                 "policy-sync.v1",
                 "session-status.v1",
-                "managed-acp.v1",
+                "acp-proxy.v1",
                 "command-receipts.v1",
                 "session-stream.v1",
               ],
@@ -89,7 +89,7 @@ test("normal handshake exposes support without granting control, and opt-out sup
           await Bun.sleep(10);
         const capabilities = frames.find((frame) => frame.id === "hello")?.result?.capabilities;
         expect(capabilities).toContain("session-status.v1");
-        expect(capabilities.includes("managed-acp.v1")).toBe(enabled);
+        expect(capabilities.includes("acp-proxy.v1")).toBe(enabled);
         expect(w.executions.machine(machine.id).managed_enabled).toBe(enabled);
         const launch = () =>
           w.execute(

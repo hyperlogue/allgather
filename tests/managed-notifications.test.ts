@@ -10,6 +10,7 @@ import { Tower, type TowerSocketData } from "../server/tower.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Machine, Operation, SessionCommand, SessionRuntime } from "../shared/contracts.ts";
 import type { MachineScope } from "../shared/tower-acp.ts";
+import { AcpPeer } from "./fixtures/acp-peer.ts";
 import { fixtureAgent, fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
 async function fixture() {
@@ -58,7 +59,7 @@ async function fixture() {
         capabilities: [
           "policy-sync.v1",
           "session-status.v1",
-          "managed-acp.v1",
+          "acp-proxy.v1",
           "command-receipts.v1",
           "session-stream.v1",
         ],
@@ -88,48 +89,19 @@ async function fixture() {
     cwd: "/work/project",
   });
   const r = launched.runtime;
-  let sequence = 0;
-  const event = (kind: string, payload: unknown, command_id?: string) =>
-    connection.send({
-      id: `events-${++sequence}`,
-      method: "session.events",
-      params: {
-        runtime_id: r.id,
-        generation: r.generation,
-        source_key: r.generation,
-        events: [
-          {
-            sequence,
-            key: `event-${sequence}`,
-            kind,
-            payload,
-            ...(command_id ? { command_id } : {}),
-          },
-        ],
-      },
-    });
-  const ready = () =>
-    event("runtime_state", {
-      state: "idle",
-      owner_id: "owner-fixture",
-      tower_session_id: "managed-tower-id",
-      acp_session_id: "native-acp",
-    });
-  const accepted = (command: string) =>
-    connection.send({
-      id: command,
-      result: {
-        command_id: command,
-        runtime_id: r.id,
-        generation: r.generation,
-        receipt_revision: 1,
-        state: "accepted",
-        acceptance: { level: "adapter", at: new Date().toISOString() },
-        dispatch: { state: "in_flight" },
-      },
-    });
-  accepted(launched.command.id);
-  ready();
+  const peer = new AcpPeer(connection.frames, connection.send);
+  const event = async (_kind: string, payload: any, command_id: string) => {
+    await peer.until(() => peer.writes.has(command_id));
+    peer.accept(command_id);
+    peer.emit(r.id, { id: command_id, result: { stopReason: payload.stop_reason } });
+    await peer.until(() => w.executions.runtime(r.session_id)?.active_prompt_id !== command_id);
+  };
+  const accepted = async (command: string) => {
+    await peer.until(() => peer.writes.has(command));
+    peer.accept(command);
+    await peer.until(() => w.executions.command(command).state === "acknowledged");
+  };
+  await peer.until(() => w.executions.runtime(r.session_id)?.state === "idle");
   const artifact = async () => {
     const a = await artifactCall<{ id: string }>("artifacts_create", {
       kind: "html",
@@ -157,12 +129,13 @@ async function fixture() {
     r,
     event,
     accepted,
+    peer,
     get connection() {
       return connection;
     },
     reconnect(scopes?: MachineScope[]) {
       connection = connect(scopes);
-      ready();
+      peer.reconnect(connection.frames, connection.send);
     },
     close() {
       tower.stop();
@@ -207,10 +180,13 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
     expect(
       f.connection.frames.some((frame) => frame.id === id || frame.method === "message.send"),
     ).toBe(false);
-    f.event("turn_end", { stop_reason: "end_turn" }, active.id);
-    expect(f.connection.frames.find((frame) => frame.id === id)).toMatchObject({
-      method: "command.execute",
-      params: { kind: "prompt", runtime_id: f.r.id },
+    await f.event("turn_end", { stop_reason: "end_turn" }, active.id);
+    await f.peer.until(() => f.peer.writes.has(id));
+    const sent = f.peer.writes.get(id)!;
+    expect(JSON.parse(sent.params.frame)).toMatchObject({
+      id,
+      method: "session/prompt",
+      params: { sessionId: "native-acp" },
     });
     expect(f.w.executions.runtime(f.r.session_id)?.active_prompt_id).toBe(id);
     f.reconnect();
@@ -222,8 +198,9 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
     expect(
       f.connection.frames.some((frame) => frame.id === id || frame.method === "message.send"),
     ).toBe(false);
-    expect(f.connection.frames.some((frame) => frame.id === `receipt:${id}`)).toBe(true);
-    f.accepted(id);
+    expect(f.connection.frames.some((frame) => frame.id === sent.id)).toBe(true);
+    expect(f.connection.frames.some((frame) => frame.method === "command.status")).toBe(false);
+    await f.accepted(id);
     expect(f.w.artifacts!.notifications.latest(artifact)).toMatchObject({
       state: "sent",
       acknowledgement: "adapter",
@@ -239,7 +216,7 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
       f.w.all("SELECT * FROM artifact_notifications WHERE artifact_id=?", artifact),
     ).toHaveLength(1);
     expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(true);
-    f.event("turn_end", { stop_reason: "end_turn" }, id);
+    await f.event("turn_end", { stop_reason: "end_turn" }, id);
     expect(f.w.artifacts!.notifications.latest(artifact)?.turn_state).toBe("completed");
     expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(true);
   } finally {
@@ -296,7 +273,7 @@ test("managed notification needs caller control, machine consent, and a current 
       { artifact_id: other, session_id: f.r.session_id, operator_kind: "agent" },
       f.agent,
     );
-    f.event("turn_end", { stop_reason: "end_turn" }, active.id);
+    await f.event("turn_end", { stop_reason: "end_turn" }, active.id);
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("failed");
     expect(f.connection.frames.some((frame) => frame.id === queued.notification.command_id)).toBe(
       false,
@@ -323,16 +300,16 @@ test("archive waits for managed admission and retains separate turn outcome", as
     expect(f.w.executions.command(n.command_id).payload).toMatchObject({
       source: { event: "archived", lifecycle_event_id: JSON.parse(n.envelope).lifecycleEventId },
     });
-    f.accepted(n.command_id);
+    await f.accepted(n.command_id);
     expect((await archiving).notification.acknowledgement).toBe("adapter");
     expect(f.w.artifacts!.store.get(artifact).state).toBe("archived");
     expect(f.w.artifacts!.notifications.latest(artifact)?.turn_state).toBeNull();
     expect(
       f.w.one("SELECT 1 FROM audit_operations WHERE operation='artifact_notification_queue'"),
     ).not.toBeNull();
-    f.event("turn_end", { stop_reason: "cancelled" }, n.command_id);
+    await f.event("turn_end", { stop_reason: "cancelled" }, n.command_id);
     expect(f.w.artifacts!.notifications.latest(artifact)).toMatchObject({
-      acknowledgement: "adapter",
+      acknowledgement: "harness",
       turn_state: "cancelled",
     });
   } finally {
@@ -368,7 +345,7 @@ test("archive timeout cancels an undispatched managed prompt", async () => {
     now += 36000;
     expect((await result)?.message).toContain("timed out");
     expect(f.w.executions.command(n.command_id).state).toBe("failed");
-    f.event("turn_end", { stop_reason: "end_turn" }, active.id);
+    await f.event("turn_end", { stop_reason: "end_turn" }, active.id);
     expect(
       f.connection.frames.some(
         (frame) => frame.id === n.command_id || frame.method === "message.send",

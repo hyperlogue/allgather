@@ -226,9 +226,9 @@ test("narrowing an administrative grant removes admin immediately and approval c
     s.w.run(
       "UPDATE machines SET connected=1,active_credential_id=?,capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
       credential.id,
-      JSON.stringify(["managed-acp.v1", "command-receipts.v1", "session-stream.v1"]),
+      JSON.stringify(["acp-proxy.v1", "command-receipts.v1", "session-stream.v1"]),
       JSON.stringify(["codex"]),
-      JSON.stringify({ codex: fullControls("codex-app-server") }),
+      JSON.stringify({ codex: fullControls("acp") }),
       m.id,
     );
     const launch = await s.send(

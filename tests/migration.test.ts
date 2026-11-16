@@ -45,8 +45,10 @@ test("version 15 repository memberships migrate without inventing project prefix
       CREATE TABLE machines(id TEXT PRIMARY KEY);
       CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT);
       CREATE TABLE agent_sessions(id TEXT PRIMARY KEY);
-      CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
+      CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,protocol TEXT NOT NULL DEFAULT 'terminal',controls TEXT,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE session_commands(runtime_id TEXT,state TEXT,payload TEXT,result TEXT,updated_at TEXT);
+      CREATE TABLE session_requests(id TEXT PRIMARY KEY,runtime_id TEXT,state TEXT,revision INTEGER);
+      CREATE TABLE private_request_metadata(request_id TEXT,retired INTEGER);
       CREATE TABLE runtime_takeovers(id TEXT);
       CREATE TABLE project_repositories(project_id TEXT NOT NULL REFERENCES projects(id),repository_id TEXT NOT NULL REFERENCES repositories(id),PRIMARY KEY(project_id,repository_id));
       INSERT INTO projects(id,name,created_at,slug) VALUES('one','One','2026-01-01','ONE'),('two','Two','2026-01-01','TWO');
@@ -249,8 +251,10 @@ test("version 18 retires only undispatched takeover replacements and preserves e
       CREATE TABLE machines(id TEXT PRIMARY KEY);
       CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT);
       CREATE TABLE agent_sessions(id TEXT PRIMARY KEY);
-      CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
+      CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,protocol TEXT NOT NULL DEFAULT 'terminal',controls TEXT,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE session_commands(id TEXT PRIMARY KEY,runtime_id TEXT REFERENCES session_runtimes(id),state TEXT,payload TEXT,result TEXT,updated_at TEXT);
+      CREATE TABLE session_requests(id TEXT PRIMARY KEY,runtime_id TEXT,state TEXT,revision INTEGER);
+      CREATE TABLE private_request_metadata(request_id TEXT,retired INTEGER);
       CREATE TABLE runtime_takeovers(id TEXT PRIMARY KEY,runtime_id TEXT REFERENCES session_runtimes(id));
       INSERT INTO session_runtimes(id,state,fenced,connected,termination,takeover_at) VALUES('old','error',1,0,'unknown','old-grant'),('queued','starting',0,0,'unknown',NULL),('running','idle',0,1,'unknown',NULL),('normal','starting',0,0,'unknown',NULL);
       INSERT INTO runtime_takeovers VALUES('grant','old');
@@ -314,9 +318,9 @@ test("version 19 removes unused runtime metadata while retaining controls, ident
     w.run(
       "UPDATE machines SET connected=1,harnesses=?,harness_controls=?,capabilities=? WHERE id=?",
       JSON.stringify(["codex"]),
-      JSON.stringify({ codex: fullControls("codex-app-server") }),
+      JSON.stringify({ codex: fullControls("acp") }),
       JSON.stringify([
-        "managed-acp.v1",
+        "acp-proxy.v1",
         "command-receipts.v1",
         "session-stream.v1",
         "session-resume.v1",
@@ -377,7 +381,7 @@ test("version 19 removes unused runtime metadata while retaining controls, ident
     db = openDatabase(path);
     w = new Workspace(db);
     const current = w.executions.runtime(created.runtime.session_id);
-    expect(current).toEqual(before.runtime);
+    expect(current).toEqual({ ...before.runtime!, controls: null, migration_required: true });
     expect(current).not.toHaveProperty("protocol_version");
     expect(current).not.toHaveProperty("capabilities");
     expect(w.executions.command(created.command.id)).toEqual(before.command);
@@ -393,9 +397,7 @@ test("version 19 removes unused runtime metadata while retaining controls, ident
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     db.close();
     db = openDatabase(path);
-    expect(new Workspace(db).executions.runtime(created.runtime.session_id)).toEqual(
-      before.runtime,
-    );
+    expect(new Workspace(db).executions.runtime(created.runtime.session_id)).toEqual(current);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

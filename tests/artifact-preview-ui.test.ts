@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { artifactGuide } from "../cli/artifact-guide.ts";
 import type { ArtifactDetail, ArtifactThread } from "../shared/artifacts.ts";
 import { artifactMarkerTargets } from "../web/artifact/artifact-navigation.ts";
+import { createPreviewAssets } from "../web/artifact/preview-assets.ts";
 import { previewLinkAction } from "../web/artifact/preview-links.ts";
 
 const thread = (id: string, status: ArtifactThread["status"]) =>
@@ -98,4 +99,59 @@ test("artifact guides document page links, blocked frames, and the page utility"
     expect(utility).toContain(text);
   expect(utility).not.toMatch(/getTheme|setTheme|createDiscussion/);
   expect(() => artifactGuide("unknown")).toThrow("page-utility");
+});
+
+test("preview asset reads share in-flight requests and run at most six at once", async () => {
+  const started: string[] = [];
+  const release: (() => void)[] = [];
+  const assets = createPreviewAssets(async (path) => {
+    started.push(path);
+    await new Promise<void>((resolve) => release.push(resolve));
+    return new Blob([path]);
+  });
+  const first = assets.readAsset("a.bin");
+  expect(assets.readAsset("a.bin")).toBe(first);
+  const rest = ["b", "c", "d", "e", "f", "g", "h"].map((name) => assets.readAsset(`${name}.bin`));
+  await Bun.sleep(0);
+  expect(started).toHaveLength(6);
+  release.shift()?.();
+  expect(await (await first).text()).toBe("a.bin");
+  await Bun.sleep(0);
+  expect(started).toHaveLength(7);
+  while (release.length) release.shift()?.();
+  await Bun.sleep(0);
+  while (release.length) release.shift()?.();
+  expect(await Promise.all(rest.map(async (blob) => (await blob).text()))).toHaveLength(7);
+  expect(assets.readAsset("a.bin")).not.toBe(first);
+});
+
+test("bound preview images load eagerly from cached reads and release their object URL", async () => {
+  const assets = createPreviewAssets(async () => new Blob(["image"], { type: "image/png" }));
+  const attributes = new Map<string, string>();
+  const image = {
+    loading: "eager",
+    fetchPriority: "auto",
+    hasAttribute: (name: string) => attributes.has(name),
+    getAttribute: (name: string) => attributes.get(name) ?? null,
+    removeAttribute: (name: string) => attributes.delete(name),
+    closest: () => null,
+    dispatchEvent: () => true,
+    set src(value: string) {
+      attributes.set("src", value);
+    },
+  } as unknown as HTMLImageElement;
+  const cleanup = assets.bindImage(image, "assets/front.png");
+  await Bun.sleep(0);
+  expect(attributes.get("src")).toStartWith("blob:");
+  const first = attributes.get("src");
+  const rebound = assets.bindImage(image, "assets/other.png");
+  expect(attributes.has("src")).toBe(false);
+  await Bun.sleep(0);
+  expect(attributes.get("src")).not.toBe(first);
+  cleanup();
+  expect(attributes.has("src")).toBe(true);
+  rebound();
+  expect(attributes.has("src")).toBe(false);
+  attributes.set("src", "assets/authored.png");
+  expect(() => assets.bindImage(image, "assets/front.png")).toThrow("plain img");
 });

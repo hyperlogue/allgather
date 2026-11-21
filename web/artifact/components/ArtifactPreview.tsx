@@ -63,6 +63,24 @@ function openLink(href: string) {
   window.open(href, "_blank", "noopener,noreferrer");
 }
 
+async function readPreviewAsset(
+  path: unknown,
+  files: ArtifactFile[],
+  id: string,
+  seq: number,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const file = files.find((member) => member.path === path);
+  if (!file) throw new Error("Asset is not a published file in this version");
+  const response = await artifactApi.download(
+    id,
+    seq,
+    file.path,
+    AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+  );
+  return response.blob();
+}
+
 export function ArtifactPreview(props: ArtifactRenderedPaneProps) {
   // External resources and devices belong to this version visit. Compatibility
   // acknowledgment belongs to the browser and survives version visits.
@@ -214,7 +232,7 @@ function VersionPreview(props: ArtifactRenderedPaneProps) {
               }
             : undefined
         }
-        paths={files.data?.map((file) => file.path) ?? []}
+        files={files.data ?? []}
         documentPaths={
           files.data
             ?.filter((file) => file.renderedHash || file.mediaType.split(";")[0] === "text/html")
@@ -238,7 +256,7 @@ function VersionPreview(props: ArtifactRenderedPaneProps) {
 
 function PreviewSession(
   props: ArtifactRenderedPaneProps & {
-    paths: string[];
+    files: ArtifactFile[];
     documentPaths: string[];
     fittedPaths: string[];
     markdownFiles: ArtifactFile[];
@@ -417,6 +435,7 @@ function PreviewSession(
     let pending = 0;
     let connected = false;
     let closeStorage = () => {};
+    let assetReads: AbortController | undefined;
     artifactLocalStorage.snapshot(id);
     let check: { nonce: string; timer: ReturnType<typeof setTimeout> } | null = null;
     const clearCheck = () => {
@@ -525,7 +544,7 @@ function PreviewSession(
       if (
         !admitted.current ||
         typeof message.path !== "string" ||
-        !current.current.paths.includes(message.path)
+        !current.current.files.some((file) => file.path === message.path)
       )
         return;
       if (message.type === "r3-preview-storage-connect") {
@@ -547,6 +566,9 @@ function PreviewSession(
       if (network === "compatible") current.current.onVerification("ready");
       clearCheck();
       connection.current?.close();
+      assetReads?.abort();
+      const reads = new AbortController();
+      assetReads = reads;
       const port = event.ports[0];
       connection.current = port;
       fittedPath.current = null;
@@ -626,6 +648,7 @@ function PreviewSession(
         } else if (message.type === "r3-preview-capture") {
           receiveCapture(message);
         } else if (message.type === "r3-preview-disconnect") {
+          reads.abort();
           clearCheck();
           capture.close();
           current.current.onDevicesReset();
@@ -826,29 +849,34 @@ function PreviewSession(
           if (seen.size > 512) seen.delete(seen.values().next().value!);
           pending++;
           const props = current.current;
-          void previewBridgeCall(
-            message.method,
-            message.input,
-            {
-              artifactId: id,
-              versionSeq: seq,
-              path: message.path,
-              resourceRoot: context.resourceRoot,
-              representation: context.presentation === "media" ? "source" : "rendered",
-              state: props.detail.state,
-            },
-            props.detail,
-            artifactApi,
-            props.active !== false && navigator.userActivation?.isActive === true,
-            previewThemePreference(() => localStorage, id),
-          )
+          const operation =
+            message.method === "readAsset"
+              ? readPreviewAsset(message.input, props.files, id, seq, reads.signal)
+              : previewBridgeCall(
+                  message.method,
+                  message.input,
+                  {
+                    artifactId: id,
+                    versionSeq: seq,
+                    path: message.path,
+                    resourceRoot: context.resourceRoot,
+                    representation: context.presentation === "media" ? "source" : "rendered",
+                    state: props.detail.state,
+                  },
+                  props.detail,
+                  artifactApi,
+                  props.active !== false && navigator.userActivation?.isActive === true,
+                  previewThemePreference(() => localStorage, id),
+                );
+          void operation
             .then((value) => {
-              if (!closed) comment({ type: "r3-preview-result", id: message.id, value });
+              if (!closed && connection.current === port)
+                comment({ type: "r3-preview-result", id: message.id, value });
               if (["createThread", "comment", "submit"].includes(message.method))
                 void qc.invalidateQueries({ queryKey: ["artifact", id] });
             })
             .catch((error) => {
-              if (!closed)
+              if (!closed && connection.current === port)
                 comment({
                   type: "r3-preview-result",
                   id: message.id,
@@ -864,6 +892,7 @@ function PreviewSession(
     window.addEventListener("message", listener);
     return () => {
       closed = true;
+      assetReads?.abort();
       closeStorage();
       clearCheck();
       checkDocument.current = () => {};
@@ -959,7 +988,7 @@ function PreviewSession(
   // Entry-point setup can overlap the manifest. Publisher bytes always wait
   // for membership; an acknowledged preview waits without loading a gate.
   const frameSrc =
-    context && src === context.documentUrl && !props.paths.includes(initialPath)
+    context && src === context.documentUrl && !props.files.some((file) => file.path === initialPath)
       ? network === "compatible"
         ? ""
         : context.gateUrl

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, mkdir, open, readdir, statfs, unlink } from "node:fs/promises";
+import { type FileHandle, link, mkdir, open, readdir, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 export interface StoredBlob {
@@ -15,6 +15,33 @@ export function hashBytes(bytes: Uint8Array | string): string {
 
 function isFsError(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
+}
+
+const RANGE_BLOCK_BYTES = 256 * 1024;
+
+async function readBlock(handle: FileHandle, position: number, length: number) {
+  const block = Buffer.allocUnsafe(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await handle.read(block, offset, length - offset, position + offset);
+    if (!bytesRead) throw new Error("Stored blob is truncated");
+    offset += bytesRead;
+  }
+  return block;
+}
+
+// Block digests are trusted only after the whole file matches its content
+// address, so a range read never serves bytes the store cannot authenticate.
+async function indexBlocks(handle: FileHandle, size: number, hash: string) {
+  const digest = createHash("sha256");
+  const blocks: string[] = [];
+  for (let position = 0; position < size; position += RANGE_BLOCK_BYTES) {
+    const block = await readBlock(handle, position, Math.min(RANGE_BLOCK_BYTES, size - position));
+    digest.update(block);
+    blocks.push(hashBytes(block));
+  }
+  if (digest.digest("hex") !== hash) throw new Error("Stored blob does not match its digest");
+  return blocks;
 }
 
 // Bytes become visible before their SQL reference commits. Installation is
@@ -36,6 +63,7 @@ export class BlobSpaceError extends Error {
 
 export class BlobStore {
   reserveBytes = 2 * 1024 * 1024 * 1024;
+  private readonly rangeIndexes = new Map<string, Promise<string[]>>();
   private publications = 0;
   private publication = new AsyncLocalStorage<{ active: boolean }>();
   private cleaning: Promise<void> | null = null;
@@ -225,6 +253,76 @@ export class BlobStore {
       await handle.close();
     }
   }
+  async readRange(
+    hash: string,
+    size: number,
+    start: number,
+    end: number,
+  ): Promise<ReadableStream<Uint8Array>> {
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      start > end ||
+      end >= size
+    )
+      throw new Error("Invalid blob range");
+    const { file } = this.location(hash);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size !== size)
+        throw new Error("Stored blob has unexpected size or type");
+      let index = this.rangeIndexes.get(hash);
+      this.rangeIndexes.delete(hash);
+      if (!index) {
+        index = indexBlocks(handle, size, hash);
+        if (this.rangeIndexes.size >= 64)
+          this.rangeIndexes.delete(this.rangeIndexes.keys().next().value!);
+      }
+      this.rangeIndexes.set(hash, index);
+      let blocks: string[];
+      try {
+        blocks = await index;
+      } catch (error) {
+        if (this.rangeIndexes.get(hash) === index) this.rangeIndexes.delete(hash);
+        throw error;
+      }
+      let position = start;
+      let closed = false;
+      const close = async () => {
+        if (closed) return;
+        closed = true;
+        await handle.close();
+      };
+      return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const i = Math.floor(position / RANGE_BLOCK_BYTES);
+            const base = i * RANGE_BLOCK_BYTES;
+            const block = await readBlock(handle, base, Math.min(RANGE_BLOCK_BYTES, size - base));
+            if (hashBytes(block) !== blocks[i])
+              throw new Error("Stored blob does not match its digest");
+            const next = Math.min(base + block.length, end + 1);
+            controller.enqueue(block.subarray(position - base, next - base));
+            position = next;
+            if (position > end) {
+              await close();
+              controller.close();
+            }
+          } catch (error) {
+            await close();
+            controller.error(error);
+          }
+        },
+        cancel: close,
+      });
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
+
   async read(hash: string): Promise<Buffer> {
     const chunks: Buffer[] = [];
     for await (const chunk of this.stream(hash)) chunks.push(chunk);

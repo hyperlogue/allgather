@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/hyperlogue/r3",
-  "baseline": "b840690d1a7e328a3119cbc92597b65c763ed436",
+  "baseline": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
   "bootstrap": {
     "commit": "6178bc60f7413e3753b2284f376eae6ff5289df3",
     "sourceManifest": ".agents/skills/sync-r3-implementation/r3-source.json",
@@ -541,6 +541,312 @@
             "tests/artifact-runtime.test.ts",
             "tests/artifact-local-storage.test.ts",
             "tests/artifact-preview-ui.test.ts"
+          ],
+          [
+            "git",
+            "diff",
+            "--check"
+          ]
+        ]
+      }
+    },
+    {
+      "baseline": "b840690d1a7e328a3119cbc92597b65c763ed436",
+      "target": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
+      "selection": {
+        "ref": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
+        "reason": "Remote default branch refs/heads/main on https://github.com/hyperlogue/r3 advertised b92dbf70f570b93aff6e635cfe89abf13bf21ae7 on 2026-11-21; fetched into the isolated workspace checkout, matched, and rechecked after fetch. No branch, tag, or commit was requested, so the latest default-branch head is the intended target."
+      },
+      "commits": [
+        {
+          "commit": "8f25ecd129ee15bf6067c883c735addf41c27599",
+          "status": "skipped",
+          "reason": "Upstream moves relativeArtifactTime out of ArtifactLibraryRow so its Fieldwork example site bundle stops importing the app router. Allgather has no Fieldwork site or client router; web/artifact/components/ArtifactTitleCard.tsx already owns its own relative-time helper.",
+          "evidence": [
+            "web/artifact/components/ArtifactTitleCard.tsx"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "60f9e5775e4bd4bfdbee35b10ce6259197b6d216",
+          "status": "skipped",
+          "reason": "Merge commit for PR #2 introduces no change beyond 8f25ecd; skipped for the same reason (no Fieldwork bundle or router in Allgather).",
+          "evidence": [
+            "web/artifact/components/ArtifactTitleCard.tsx"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "daffd028b0c551109c9ad21b396517471ee319a2",
+          "status": "skipped",
+          "reason": "Upstream release version, changelog and npm package metadata do not set Allgather versions.",
+          "evidence": [
+            "package.json"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "2d15d5751657b97a81be6561c8dbe68b2a05cbcd",
+          "status": "skipped",
+          "reason": "Upstream release version correction does not set Allgather versions.",
+          "evidence": [
+            "package.json"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "67925869e7ed07994cde5f52b898e3d99ce554b4",
+          "status": "integrated",
+          "reason": "With the discussion hidden, the S shortcut sends pending comments through the navbar hand-off control; the binding exists only while that control is visible and actionable. Browser-verified: comment added, discussion hidden, Shift+S opened the hand-off command popover.",
+          "evidence": [
+            "web/artifact/components/ArtifactHeader.tsx",
+            "7a28086",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "ab4b9f907e0b07868e699e0519caca6ed33bf214",
+          "status": "integrated",
+          "reason": "An explicitly registered agent listener is labeled 'Agent ready' (Chinese: 智能体已就绪). Browser-verified after registering an explicit agent listener.",
+          "evidence": [
+            "web/artifact/locales/en.json",
+            "web/artifact/locales/zh-cn.json",
+            "e76e9cc",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "f8b9079eb4c59a31f4a457ecb8aaf6fa4b1053ad",
+          "status": "integrated",
+          "reason": "Browser tabs share one live event connection: a visible tab elected through a Web Lock holds the EventSource and relays ready/change/error over a BroadcastChannel; newcomers receive a targeted ready, hidden leaders release the lock, and browsers without locks fall back to a direct connection. Adapted to Allgather's single web/live-events.ts EventSource adapter (application and artifact pages) rather than upstream's fetch stream; per-tab data reads keep their own credentials, and bfcache release from a8480da is retained. Browser-verified one held lock across two tabs.",
+          "evidence": [
+            "web/live-events.ts",
+            "9749519",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/live-events.test.ts"
+          ]
+        },
+        {
+          "commit": "0ba8a3f215bd6d38c12df14cba7ff1e5de567406",
+          "status": "integrated",
+          "reason": "Page utility gains readAsset(path), returning a Blob of a published file in the version through the workspace's authenticated, cacheable resource request (six concurrent reads, in-flight dedupe, 180 s timeout, aborted on disconnect), and bindImage(img, path) for source-free images that load when visible. Results are delivered only to the current connection. Guide html and page-utility document both. Browser-verified readAsset, bindImage, release and missing-asset rejection.",
+          "evidence": [
+            "web/artifact/preview-assets.ts",
+            "web/artifact/preview-utility.ts",
+            "web/artifact/components/ArtifactPreview.tsx",
+            "server/preview-support.ts",
+            "shared/preview-protocol.ts",
+            "cli/artifact-guide.ts",
+            "3ed346c",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "645882edfb782665d6f0090d5962ca4bbd3c8c5b",
+          "status": "integrated",
+          "reason": "WebAssembly and startup-bundle advice: the endpoint text (after ca5419c simplified it) is integrated in artifact guide html: read WebAssembly and other whole files with r3.readAsset and keep startup JavaScript in an inline module with /r3/utility.js external.",
+          "evidence": [
+            "cli/artifact-guide.ts",
+            "3ed346c"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "66b4e598127bc31b819531762dae49710f6de77c",
+          "status": "integrated",
+          "reason": "HTML previews are served from a prepared template: the published HTML is rewritten once (import map insertion) and each response splices its context-scoped utility URL into the escaped shell source without reparsing; HEAD returns headers only and the document ETag carries the template revision. Intentional difference: Allgather prepares templates on first document request into a bounded in-memory cache keyed by blob hash instead of upstream's persistent html_previews table, publication-time preparation and startup backfill, so no schema, blob-GC or storage-usage changes are needed. Tests prove one HTMLRewriter pass across contexts and versions sharing bytes.",
+          "evidence": [
+            "server/html-preview.ts",
+            "server/preview-host.ts",
+            "34b877b",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/html-preview.test.ts"
+          ]
+        },
+        {
+          "commit": "9c47124d614d6ba8ba2535a4212c79d0bafc8131",
+          "status": "integrated",
+          "reason": "Image editor saves with Enter or Space, advertises both in aria-keyshortcuts, title and key hint, with updated Chinese strings. Browser-verified Space saving and the 'Save (Enter or Space)' title; the existing preview script's Save check follows the new shortcut.",
+          "evidence": [
+            "web/artifact/components/ImageEditor.tsx",
+            "web/artifact/locales/en.json",
+            "web/artifact/locales/zh-cn.json",
+            "e76e9cc",
+            "scripts/verify-artifact-assets.ts",
+            "scripts/verify-artifact-preview.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "ca5419cafc2766806b8358b86797d091625343eb",
+          "status": "integrated",
+          "reason": "Static HTML <img> src (relative) and srcset attributes move to data-r3-static-* during template preparation, hiding them from the preload scanner; the preview runtime then supplies cached readAsset bytes, defers loading=lazy images until visible, and rewrites only in-version srcset candidates while keeping descriptors and sizes. External, root, data and fragment URLs stay native. The upstream v21->v22 html_previews reset is unnecessary because Allgather keys templates by revision in memory. Guide html documents it. Browser-verified src, srcset and lazy images.",
+          "evidence": [
+            "server/html-preview.ts",
+            "web/artifact/preview-static-images.ts",
+            "server/preview-support.ts",
+            "cli/artifact-guide.ts",
+            "34b877b",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/html-preview.test.ts"
+          ]
+        },
+        {
+          "commit": "34c1c6915ebf295e17b9087744e9e11d5ecd2db4",
+          "status": "skipped",
+          "reason": "Upstream v2.10.0 release metadata and changelog do not set Allgather versions.",
+          "evidence": [
+            "package.json"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "86d016a3a97c53cc7a6239c5d58f1686bd9c577d",
+          "status": "integrated",
+          "reason": "version_files.resource_seq records the earliest consecutive version whose path, media type and bytes are unchanged; file listings expose resourceSeq and preview asset reads use it so browser caches survive republishing. Schema migration 41 adds the column to existing stores (with the usual pre-migration backup) without rewriting published rows. Browser-verified that version 2 reads unchanged assets through version 1 URLs.",
+          "evidence": [
+            "server/artifact-store.ts",
+            "server/storage.ts",
+            "shared/artifacts.ts",
+            "web/artifact/components/ArtifactPreview.tsx",
+            "cli/artifact-guide.ts",
+            "e68cb04",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifacts.test.ts",
+            "tests/artifact-preview-migration.test.ts"
+          ]
+        },
+        {
+          "commit": "6f7e5d19e3d80a05702e6f5fa1013c7b64c9da81",
+          "status": "integrated",
+          "reason": "File cards download published files through native <a download> links to the cookie-authenticated resource URL instead of buffering blobs in script; downloadUrl joins the artifact page client contract and unused downloading/error strings are removed. Browser-verified byte-exact download of a binary file.",
+          "evidence": [
+            "web/artifact/components/ArtifactFile.tsx",
+            "web/artifact/artifact-api.ts",
+            "web/artifact/artifact-ui-context.tsx",
+            "5d2ca33",
+            "scripts/verify-artifact-assets.ts",
+            "workspace/r3-integration/browser/b92dbf7-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
+          "status": "integrated",
+          "reason": "Byte-range resource responses stream 256 KiB blocks whose digests are indexed only after the whole blob matches its content hash (bounded index cache), verify each served block, refuse symlinks and size mismatches, and close file handles on completion or cancel.",
+          "evidence": [
+            "server/blobs.ts",
+            "server/artifact-store.ts",
+            "server/artifact-resources.ts",
+            "7149a2b"
+          ],
+          "tests": [
+            "tests/artifact-ranges.test.ts"
+          ]
+        }
+      ],
+      "changedPaths": [
+        "CHANGELOG.md",
+        "cli/artifact-help.ts",
+        "npm/package.json",
+        "package.json",
+        "scripts/shared-artifact-events-fixture.ts",
+        "scripts/test-comment-handoff.ts",
+        "scripts/test-comment-images.ts",
+        "scripts/test-file-header-actions.ts",
+        "scripts/test-preview-workspace.ts",
+        "scripts/test-shared-artifact-events.ts",
+        "server/artifact-api.test.ts",
+        "server/artifact-media.test.ts",
+        "server/artifact-resources.ts",
+        "server/artifact-schema.ts",
+        "server/artifact-storage.test.ts",
+        "server/artifact-storage.ts",
+        "server/artifacts.ts",
+        "server/blobs.test.ts",
+        "server/blobs.ts",
+        "server/html-preview.ts",
+        "server/migration.ts",
+        "server/preview-host.test.ts",
+        "server/preview-host.ts",
+        "server/preview-support.ts",
+        "server/publication.ts",
+        "shared/artifacts.ts",
+        "shared/preview-protocol.ts",
+        "shared/version.ts",
+        "web/demo/artifact-api.ts",
+        "web/src/api.ts",
+        "web/src/artifact-api.ts",
+        "web/src/artifact-hooks.ts",
+        "web/src/artifact-ui-context.tsx",
+        "web/src/components/ArtifactFile.tsx",
+        "web/src/components/ArtifactHeader.tsx",
+        "web/src/components/ArtifactLibraryRow.tsx",
+        "web/src/components/ArtifactPreview.tsx",
+        "web/src/components/ArtifactTitleCard.tsx",
+        "web/src/components/ImageEditor.tsx",
+        "web/src/locales/en.json",
+        "web/src/locales/zh-cn.json",
+        "web/src/preview-assets.ts",
+        "web/src/preview-static-images.ts",
+        "web/src/preview-utility.ts",
+        "web/src/relative-artifact-time.ts",
+        "web/src/shared-artifact-events.ts"
+      ],
+      "acceptanceTests": [
+        "tests/artifacts.test.ts",
+        "tests/artifact-runtime.test.ts"
+      ],
+      "verification": {
+        "revision": "569251384b50b7c9860602437952080f4aa5ee8b",
+        "commands": [
+          [
+            "bun",
+            "--no-env-file",
+            "run",
+            "typecheck"
+          ],
+          [
+            "bun",
+            "--no-env-file",
+            "test",
+            "tests/artifacts.test.ts",
+            "tests/artifact-runtime.test.ts",
+            "tests/artifact-preview-ui.test.ts",
+            "tests/live-events.test.ts",
+            "tests/html-preview.test.ts",
+            "tests/artifact-preview-migration.test.ts",
+            "tests/artifact-ranges.test.ts"
           ],
           [
             "git",

@@ -40,6 +40,8 @@ const query = (values: Record<string, string | number | undefined>) => {
     if (value !== undefined) params.set(key, String(value));
   return `?${params}`;
 };
+const resourcePath = (id: string, seq: number, path: string) =>
+  `${versionPath(id, seq)}/resource${query({ path })}`;
 
 // HTTP adapter for the artifact workspace.
 export const artifactApi = {
@@ -124,12 +126,13 @@ export const artifactApi = {
   viewed: (id: string) => client().json<string[]>("GET", `${artifactApiPath(id)}/viewed`),
   setViewed: (id: string, key: string, viewed: boolean) =>
     client().json("PUT", `${artifactApiPath(id)}/viewed`, { key, viewed }),
-  download: (id: string, seq: number, path: string) =>
-    client().request("GET", `${versionPath(id, seq)}/resource${query({ path })}`),
-  // Native video requests carry the browser session cookie and can seek with
-  // Range. Never put API credentials or preview capabilities in this URL.
+  download: (id: string, seq: number, path: string, signal?: AbortSignal) =>
+    client().request("GET", resourcePath(id, seq, path), undefined, signal),
+  // Native downloads and video requests carry the browser session cookie and
+  // can seek with Range. Never put API credentials or preview capabilities here.
+  downloadUrl: (id: string, seq: number, path: string) => resourcePath(id, seq, path),
   videoUrl: async (id: string, seq: number, path: string): Promise<string> =>
-    `${versionPath(id, seq)}/resource${query({ path })}`,
+    resourcePath(id, seq, path),
   createPreview: (
     id: string,
     seq: number,

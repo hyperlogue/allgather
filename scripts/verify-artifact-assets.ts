@@ -1,0 +1,256 @@
+import { strict as assert } from "node:assert";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../server/index.ts";
+import { browserPasskeyLogin, browserSession } from "./browser.ts";
+import { fixtureLoginLink } from "./fixture-auth.ts";
+
+const executable = process.env.ALLGATHER_TEST_BROWSER;
+if (!executable) throw new Error("Set ALLGATHER_TEST_BROWSER");
+const root = mkdtempSync(join(tmpdir(), "allgather-assets-browser-"));
+const downloads = join(root, "downloads");
+mkdirSync(downloads);
+const running = await startServer({
+  dataDir: join(root, "state"),
+  port: 0,
+  ownerUrl: "http://localhost:0",
+  gitSyncSeconds: 0,
+});
+const owner = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
+const dispatch = <T>(name: string, input: Record<string, unknown>) =>
+  running.workspace.dispatch(
+    name as never,
+    { operation_key: crypto.randomUUID(), ...input },
+    owner,
+  ) as Promise<T>;
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4YOT2HwAF5gJoREHQgAAAAABJRU5ErkJggg==",
+  "base64",
+);
+const file = (path: string, mediaType: string, body: string | Buffer) => ({
+  path,
+  mediaType,
+  base64: Buffer.from(body).toString("base64"),
+});
+const page = `<!doctype html><html><body>
+<img id="static" src="assets/pic.png" alt="Static">
+<img id="set" srcset="assets/pic.png 1x" alt="Set">
+<div style="height:4000px"></div>
+<img id="lazy" loading="lazy" src="assets/pic.png" alt="Lazy">
+<div id="gallery"></div>
+<script type="module">
+import r3 from "/r3/utility.js";
+window.r3 = r3;
+window.json = await (await r3.readAsset("data/model.json")).text();
+window.missing = await r3.readAsset("data/missing.bin").then(() => "", (error) => error.message);
+const image = new Image(1, 1);
+image.id = "bound";
+image.alt = "Bound";
+image.loading = "eager";
+window.release = r3.bindImage(image, "assets/pic.png");
+document.querySelector("#gallery").append(image);
+window.assetsReady = true;
+</script></body></html>`;
+let browser: Awaited<ReturnType<typeof browserSession>> | undefined;
+try {
+  const html = await dispatch<{ id: string }>("artifacts_create", {
+    kind: "html",
+    title: "Assets",
+  });
+  for (const expected_seq of [0, 1])
+    await dispatch("artifacts_publish", {
+      artifact_id: html.id,
+      expected_seq,
+      content: {
+        kind: "html",
+        files: [
+          file("index.html", "text/html", page),
+          file("assets/pic.png", "image/png", pixel),
+          file("data/model.json", "application/json", '{"ok":true}'),
+        ],
+      },
+    });
+  const files = await dispatch<{ id: string }>("artifacts_create", { kind: "files", title: "Bin" });
+  const binary = Buffer.from([0, 1, 2, 3, 254, 255]);
+  await dispatch("artifacts_publish", {
+    artifact_id: files.id,
+    expected_seq: 0,
+    content: {
+      kind: "files",
+      files: [
+        file("notes.md", "text/markdown", "# Notes"),
+        file("data.bin", "application/octet-stream", binary),
+      ],
+    },
+  });
+
+  browser = await browserSession(executable, ["--disable-site-isolation-trials"]);
+  const b = browser;
+  await b.command("Page.navigate", { url: running.settings.ownerUrl });
+  await browserPasskeyLogin(b, await fixtureLoginLink(join(root, "state")));
+  const frameContext = async (expression: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      for (const context of b.contexts.values()) {
+        if (!context.auxData?.isDefault) continue;
+        try {
+          if (await b.evaluate(expression, context.id)) return context.id;
+        } catch {}
+      }
+      await Bun.sleep(100);
+    }
+    throw new Error(`Preview document did not satisfy ${expression}`);
+  };
+  const open = async (id: string, query = "") => {
+    await b.command("Page.navigate", {
+      url: `${running.settings.ownerUrl}/artifact-workspace/${id}${query}`,
+    });
+    await b.until(`!!document.querySelector('[data-artifact-title]')`);
+    await Bun.sleep(300);
+    await b.evaluate(
+      `[...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue')?.click()`,
+    );
+  };
+
+  await open(html.id, "?version=2");
+  const context = await frameContext("window.assetsReady===true");
+  const state = (selector: string) =>
+    b.evaluate<{ src: string; current: string; width: number; deferred: boolean }>(
+      `(() => { const i=document.querySelector(${JSON.stringify(selector)}); return {src:i.getAttribute('src')??'',current:i.currentSrc,width:i.naturalWidth,deferred:i.hasAttribute('data-r3-static-src')}; })()`,
+      context,
+    );
+  for (const selector of ["#static", "#set", "#bound"]) {
+    for (let attempt = 0; attempt < 50 && (await state(selector)).width !== 1; attempt++)
+      await Bun.sleep(100);
+    const image = await state(selector);
+    assert.ok(image.current.startsWith("blob:"), `${selector} uses cached bytes`);
+    assert.equal(image.width, 1, `${selector} decodes`);
+  }
+  assert.equal((await state("#set")).src, "");
+  assert.equal((await state("#lazy")).deferred, true, "lazy image waits until visible");
+  await b.evaluate(`document.querySelector('#lazy').scrollIntoView()`, context);
+  for (let attempt = 0; attempt < 50 && (await state("#lazy")).width !== 1; attempt++)
+    await Bun.sleep(100);
+  assert.ok((await state("#lazy")).src.startsWith("blob:"), "lazy image loads when visible");
+  assert.equal(await b.evaluate("window.json", context), '{"ok":true}');
+  assert.match(await b.evaluate<string>("window.missing", context), /not a published file/);
+  await b.evaluate("window.release()", context);
+  assert.equal(
+    await b.evaluate(`document.querySelector('#bound').hasAttribute('src')`, context),
+    false,
+  );
+  const resourceRequests = await b.evaluate<string[]>(
+    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/resource?'))`,
+  );
+  assert.ok(
+    resourceRequests.length > 0 && resourceRequests.every((url) => url.includes("/versions/1/")),
+    `version 2 reads unchanged assets through version 1 URLs: ${resourceRequests}`,
+  );
+
+  await b.browserCommand("Browser.setDownloadBehavior", {
+    behavior: "allow",
+    downloadPath: downloads,
+  });
+  await open(files.id);
+  await b.until(`!!document.querySelector('a[download="data.bin"]')`);
+  const href = await b.evaluate<string>(
+    `document.querySelector('a[download="data.bin"]').getAttribute('href')`,
+  );
+  assert.match(href, /\/resource\?path=data\.bin$/);
+  await b.evaluate(`document.querySelector('a[download="data.bin"]').click()`);
+  for (let attempt = 0; attempt < 50 && !readdirSync(downloads).includes("data.bin"); attempt++)
+    await Bun.sleep(100);
+  assert.deepEqual(readFileSync(join(downloads, "data.bin")), binary);
+
+  await open(html.id);
+  await frameContext("window.assetsReady===true");
+  await b.evaluate(`document.querySelector('[aria-label="Add comment"]').click()`);
+  await b.until(`!!document.querySelector('textarea[aria-label="Comment"]')`);
+  await b.evaluate(`document.querySelector('textarea[aria-label="Comment"]').focus()`);
+  await b.command("Input.insertText", { text: "Send this with S." });
+  await b.evaluate(`document.querySelector('textarea[aria-label="Comment"]').form.requestSubmit()`);
+  await b.until(`!document.querySelector('textarea[aria-label="Comment"]')`);
+  await b.evaluate(`document.querySelector('[aria-label="Hide discussion"]').click()`);
+  await b.until(
+    `!!document.querySelector('.r3-nav-handoff:not([aria-hidden="true"]) [data-artifact-handoff]')`,
+  );
+  await b.evaluate("document.activeElement?.blur()");
+  await b.command("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "S",
+    code: "KeyS",
+    text: "S",
+    modifiers: 8,
+  });
+  await b.command("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "S",
+    code: "KeyS",
+    modifiers: 8,
+  });
+  await b.until(
+    `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify(`allgather artifact comments ${html.id}`)})`,
+  );
+
+  await running.workspace.dispatch(
+    "artifacts_listen",
+    {
+      operation_key: crypto.randomUUID(),
+      artifact_id: html.id,
+      mode: "explicit",
+      operator_kind: "agent",
+      session_id: "assets-agent",
+    },
+    { ...owner, inlet: "api" },
+  );
+  await b.evaluate(`document.querySelector('[aria-label="Show discussion"]')?.click()`);
+  await b.until(`document.body.innerText.includes('Agent ready')`);
+
+  const tab = await b.browserCommand("Target.createTarget", {
+    url: `${running.settings.ownerUrl}/`,
+  });
+  await Bun.sleep(1500);
+  const locks = await b.evaluate<{ held: number; pending: number }>(
+    `navigator.locks.query().then(s=>({held:s.held.filter(l=>l.name.startsWith('allgather-live-events')).length,pending:s.pending.filter(l=>l.name.startsWith('allgather-live-events')).length}))`,
+  );
+  assert.equal(locks.held, 1, "one tab holds the shared live event connection");
+  await b.browserCommand("Target.closeTarget", { targetId: tab.targetId });
+
+  await open(html.id);
+  await frameContext("window.assetsReady===true");
+  await b.evaluate(`document.querySelector('[aria-label="Add comment"]').click()`);
+  await b.until(`!!document.querySelector('textarea[aria-label="Comment"]')`);
+  const document = await b.command("DOM.getDocument");
+  const upload = await b.command("DOM.querySelector", {
+    nodeId: (document.root as { nodeId: number }).nodeId,
+    selector: 'input[type="file"]',
+  });
+  const imagePath = join(root, "image.png");
+  writeFileSync(imagePath, pixel);
+  await b.command("DOM.setFileInputFiles", { nodeId: upload.nodeId, files: [imagePath] });
+  await b.until(`document.querySelector('[aria-label="Edit image"]')?.disabled===false`);
+  await b.evaluate(`document.querySelector('[aria-label="Edit image"]').click()`);
+  await b.until(`!!document.querySelector('[aria-keyshortcuts="Enter Space"]')`);
+  assert.equal(
+    await b.evaluate(`document.querySelector('[aria-keyshortcuts="Enter Space"]').title`),
+    "Save (Enter or Space)",
+  );
+  await b.evaluate(
+    `document.querySelector('[aria-label="Image tools"]').closest('dialog, [role="dialog"]')?.focus()`,
+  );
+  await b.command("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: " ",
+    code: "Space",
+    text: " ",
+  });
+  await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
+  await b.until(`!document.querySelector('[aria-label="Image tools"]')`);
+  console.log(
+    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, version reuse (${resourceRequests.length} reads), native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
+  );
+} finally {
+  await browser?.close();
+  await running.stop();
+  rmSync(root, { recursive: true, force: true });
+}

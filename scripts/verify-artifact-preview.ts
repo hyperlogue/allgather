@@ -347,7 +347,7 @@ try {
   );
   assert.equal(
     await b.evaluate(
-      `document.querySelector('[aria-keyshortcuts="Enter"]')?.getAttribute('aria-label')`,
+      `document.querySelector('[aria-keyshortcuts="Enter Space"]')?.getAttribute('aria-label')`,
     ),
     "Save",
   );

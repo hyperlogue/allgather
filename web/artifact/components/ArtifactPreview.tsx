@@ -74,7 +74,7 @@ async function readPreviewAsset(
   if (!file) throw new Error("Asset is not a published file in this version");
   const response = await artifactApi.download(
     id,
-    seq,
+    file.resourceSeq ?? seq,
     file.path,
     AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
   );

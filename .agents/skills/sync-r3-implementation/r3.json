@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/hyperlogue/r3",
-  "baseline": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
+  "baseline": "eb06a4e4ebcf9e331a3641bef6b1708af76d6525",
   "bootstrap": {
     "commit": "6178bc60f7413e3753b2284f376eae6ff5289df3",
     "sourceManifest": ".agents/skills/sync-r3-implementation/r3-source.json",
@@ -847,6 +847,334 @@
             "tests/html-preview.test.ts",
             "tests/artifact-preview-migration.test.ts",
             "tests/artifact-ranges.test.ts"
+          ],
+          [
+            "git",
+            "diff",
+            "--check"
+          ]
+        ]
+      }
+    },
+    {
+      "baseline": "b92dbf70f570b93aff6e635cfe89abf13bf21ae7",
+      "target": "eb06a4e4ebcf9e331a3641bef6b1708af76d6525",
+      "selection": {
+        "ref": "eb06a4e4ebcf9e331a3641bef6b1708af76d6525",
+        "reason": "Remote default branch refs/heads/main on https://github.com/hyperlogue/r3 advertised eb06a4e4ebcf9e331a3641bef6b1708af76d6525 on 2026-12-03 (git ls-remote --symref HEAD); fetched into the isolated workspace checkout and matched. User requested sync to the latest r3 for the artifact feature. A local sibling checkout also held unpushed 9166286 (server-wide preview isolation toggle); it is not on the remote default branch and is excluded."
+      },
+      "commits": [
+        {
+          "commit": "9175185e92a96a88994725e38d44e98065c2d92b",
+          "status": "integrated",
+          "reason": "Published bytes are addressable by SHA-256 at /api/artifact-blobs/:hash (application/octet-stream attachment, sandbox CSP, immutable ETag, byte ranges) only while a retained version publishes them; rendered documents and attachments are not addressable. Allgather difference: the route is restricted to the owner browser like previews and scoped to artifacts the principal's project grants cover, under Allgather's shared blob store.",
+          "evidence": [
+            "server/asset-relay.ts",
+            "server/artifact-resources.ts",
+            "server/artifact-store.ts",
+            "server/artifact-api.ts",
+            "bfd9ee6",
+            "upstream server/asset-relay.test.ts"
+          ],
+          "tests": [
+            "tests/artifact-asset-relay.test.ts"
+          ]
+        },
+        {
+          "commit": "0a1b1cedb6439e64416520c682444858e9b270f7",
+          "status": "integrated",
+          "reason": "The workspace retains published bytes in Cache Storage keyed by digest (1 GiB budget, 30-day lifetime, cross-tab Web Lock, integrity check) and answers preview readAsset, static src/srcset and bindImage from them; logout and artifact deletion purge them by following Markdown cache announcements. Allgather addition: workspace deletion and logout now announce through the Markdown cache, which previously only forgot artifacts on denied reads. Preview asset code moved to web/artifact/asset-relay/. Browser-verified digest downloads once and version reuse with no new requests.",
+          "evidence": [
+            "web/artifact/asset-relay/published-bytes.ts",
+            "web/artifact/asset-relay/workspace.ts",
+            "web/artifact/asset-relay/preview.ts",
+            "web/api.ts",
+            "web/artifact/artifact-api.ts",
+            "bfd9ee6",
+            "workspace/r3-integration/browser/eb06a4e-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-asset-relay.test.ts",
+            "tests/artifact-preview-ui.test.ts",
+            "tests/html-preview.test.ts"
+          ]
+        },
+        {
+          "commit": "4a4a1c69f2dc971b3f6c48f8f460ae51f2864cf3",
+          "status": "integrated",
+          "reason": "Digest retention replaces per-file resource sequences: file listings drop resourceSeq and Allgather schema 42 drops version_files.resource_seq from stores that have it (adapted from upstream schema 24 into Allgather's migration sequence, with the pre-migration backup).",
+          "evidence": [
+            "server/storage.ts",
+            "server/artifact-store.ts",
+            "shared/artifacts.ts",
+            "bfd9ee6"
+          ],
+          "tests": [
+            "tests/artifact-preview-migration.test.ts"
+          ]
+        },
+        {
+          "commit": "d3a06832aaf1f19ea51bcb478ade0364b4d8f6f9",
+          "status": "integrated",
+          "reason": "A page's GET fetch() of a published file in the version, including Range requests, resolves from relayed bytes; missing files and unsatisfiable ranges go to the preview origin unchanged. Browser-verified fetch body, 206 range and 404 passthrough.",
+          "evidence": [
+            "web/artifact/asset-relay/preview.ts",
+            "bfd9ee6",
+            "workspace/r3-integration/browser/eb06a4e-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "cfbd2ca59d627bab2a64899c3e020094652b0eae",
+          "status": "integrated",
+          "reason": "The preview asks relaysAssets and waits at most one second; without confirmation, reads use the preview origin directly instead of waiting on the bridge.",
+          "evidence": [
+            "web/artifact/asset-relay/preview.ts",
+            "web/artifact/asset-relay/workspace.ts",
+            "bfd9ee6"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "be14d692183b490ca0c2567caefeecf9f162219a",
+          "status": "integrated",
+          "reason": "Template preparation defers document-relative video/audio src, poster and <source> src; retained media plays from a Blob, a preloaded or autoplay file up to 8 MiB downloads whole on first visit, larger ones stream, and r3.bindMedia covers script-created media. Allgather prepares templates in memory, so HTML_TEMPLATE_REVISION 2 replaces upstream's schema 25 template rebuild. Browser-verified static and bound media blobs and streamed <source>.",
+          "evidence": [
+            "server/asset-relay.ts",
+            "server/html-preview.ts",
+            "shared/preview-protocol.ts",
+            "cli/artifact-guide.ts",
+            "bfd9ee6",
+            "workspace/r3-integration/browser/eb06a4e-results.txt"
+          ],
+          "tests": [
+            "tests/html-preview.test.ts",
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "263bfc1e789506285fe332f00c39faead9e6533d",
+          "status": "skipped",
+          "reason": "Upstream's mobile HTML article scrolling layout was replaced two commits later by d19a3e6; only the replacement is implemented.",
+          "evidence": [
+            "upstream d19a3e6",
+            "web/artifact/preview-runtime.ts"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "d19a3e6496a763cca55f79c7f6f3030b9a0c9d0e",
+          "status": "integrated",
+          "reason": "HTML previews show a localized back-to-top button once the page or the main scroll panel has moved one screen; it scrolls that scroller to the top. Browser-verified hidden at top and shown after scrolling.",
+          "evidence": [
+            "web/artifact/preview-runtime.ts",
+            "web/artifact/preview-labels.ts",
+            "web/artifact/locales/en.json",
+            "web/artifact/locales/zh-cn.json",
+            "ceb5845",
+            "workspace/r3-integration/browser/eb06a4e-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-runtime.test.ts"
+          ]
+        },
+        {
+          "commit": "7f3b2faba725f051d6be6a21927b5eea89f264e3",
+          "status": "integrated",
+          "reason": "A publication no longer retires the artifact's fallback listener; a newer agent publication with its own listener replaces it. Every first archive notifies the selected listener and the nudge reads 'archived at vN'; a comment-less archive proceeds when the listener is offline or delivery fails (notification failed), while an archive comment still blocks on delivery, and a publication during delivery rejects the archive. Adapted to Allgather's queued notification delivery and worker records.",
+          "evidence": [
+            "server/artifact-store.ts",
+            "server/artifacts.ts",
+            "server/artifact-lifecycle.ts",
+            "server/artifact-notifications.ts",
+            "shared/artifact-prompt.ts",
+            "d83f622",
+            "upstream server/worker-connections.test.ts"
+          ],
+          "tests": [
+            "tests/managed-notifications.test.ts"
+          ]
+        },
+        {
+          "commit": "5550774db362d47a7b987ac120e989f6c70b6203",
+          "status": "integrated",
+          "reason": "Artifact writes (edit, delete, thread add/edit/delete, comment add/edit, claim/release, reanchor, archive/restore, unlisten) plus versions and files print one line; --json returns the full server object and other JSON output is compact. Allgather keeps its verb names and has no artifact project subcommand.",
+          "evidence": [
+            "cli/artifacts.ts",
+            "0c0f462"
+          ],
+          "tests": [
+            "tests/cli-artifacts.test.ts"
+          ]
+        },
+        {
+          "commit": "05f08ee12202c346449159e3f3e09674c5b4f4ae",
+          "status": "integrated",
+          "reason": "Fetched comment prompts keep one header line, show only locator evidence the target label lacks, report moved anchors and differing viewing contexts, shorten image lines, and list thread-source, show and image download commands once. Allgather's show command stays JSON; the prompt command renders this text.",
+          "evidence": [
+            "shared/artifact-prompt.ts",
+            "b0e445a",
+            "upstream shared/artifact-prompt.test.ts"
+          ],
+          "tests": [
+            "tests/artifact-prompt.test.ts"
+          ]
+        },
+        {
+          "commit": "a81734c44e4441f47579a65a4a1299a1af5547a1",
+          "status": "skipped",
+          "reason": "Moves r3 server, worker, sign-in and config operator detail into 'r3 guide operations'. Allgather's artifact guide has no such operator sections; Allgather server operation belongs to its own server CLI.",
+          "evidence": [
+            "cli/artifact-guide.ts"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "ea808d56cb3bcfbc45cf2576281d613b680a1276",
+          "status": "skipped",
+          "reason": "Upstream v2.11.0 release metadata and changelog do not set Allgather versions.",
+          "evidence": [
+            "upstream CHANGELOG.md"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "8caa40d0e851625405eab06a8b6f8a53022de7ee",
+          "status": "integrated",
+          "reason": "Starting playback does not trigger a second cache download of streamed media; the final relay never downloads on play. Browser-verified each digest downloads once.",
+          "evidence": [
+            "web/artifact/asset-relay/preview.ts",
+            "bfd9ee6",
+            "workspace/r3-integration/browser/eb06a4e-results.txt"
+          ],
+          "tests": [
+            "tests/artifact-preview-ui.test.ts"
+          ]
+        },
+        {
+          "commit": "448c8511790633a8d1bd4cb0352ceb640306281e",
+          "status": "skipped",
+          "reason": "Upstream Nix input, Node and dependency refresh for its own lock files. Allgather dependencies come from its manifests, bun.lock and bun.nix and are refreshed separately.",
+          "evidence": [
+            "package.json",
+            "bun.lock"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "3445f49cc448a6dc3153cf2094dced89f2e2785f",
+          "status": "skipped",
+          "reason": "Upstream flake nixpkgs pin applies to the upstream repository; Allgather keeps its own flake inputs.",
+          "evidence": [
+            "flake.nix"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "5857920c9f68430e02dd9a76ddde42ea16434756",
+          "status": "skipped",
+          "reason": "Upstream Bun, Biome and npm toolchain update; Allgather's toolchain versions come from its own manifests and locks.",
+          "evidence": [
+            "package.json"
+          ],
+          "tests": []
+        },
+        {
+          "commit": "eb06a4e4ebcf9e331a3641bef6b1708af76d6525",
+          "status": "skipped",
+          "reason": "Upstream v2.11.1 release metadata and changelog do not set Allgather versions.",
+          "evidence": [
+            "upstream CHANGELOG.md"
+          ],
+          "tests": []
+        }
+      ],
+      "changedPaths": [
+        "CHANGELOG.md",
+        "biome.jsonc",
+        "bun.lock",
+        "bun.nix",
+        "cli/artifact-commands.test.ts",
+        "cli/artifact-commands.ts",
+        "cli/artifact-help.ts",
+        "cli/artifact-main.test.ts",
+        "cli/legacy-ids.test.ts",
+        "flake.lock",
+        "flake.nix",
+        "npm/package.json",
+        "package.json",
+        "scripts/test-preview-workspace.ts",
+        "server/artifact-api.test.ts",
+        "server/artifact-api.ts",
+        "server/artifact-collaboration.test.ts",
+        "server/artifact-collaboration.ts",
+        "server/artifact-lifecycle.ts",
+        "server/artifact-resources.ts",
+        "server/artifact-schema.ts",
+        "server/artifact-storage.test.ts",
+        "server/artifact-storage.ts",
+        "server/artifacts.test.ts",
+        "server/artifacts.ts",
+        "server/asset-relay.test.ts",
+        "server/asset-relay.ts",
+        "server/highlight-file-types.gen.json",
+        "server/html-preview.ts",
+        "server/migration.ts",
+        "server/preview-support.ts",
+        "server/worker-connections.test.ts",
+        "server/worker-connections.ts",
+        "shared/artifact-prompt.test.ts",
+        "shared/artifact-prompt.ts",
+        "shared/artifacts.ts",
+        "shared/preview-protocol.ts",
+        "shared/version.ts",
+        "site/showcase/ComponentsDocument.tsx",
+        "toolchain/package-lock.json",
+        "toolchain/package.json",
+        "web/demo/artifact-renderer.tsx",
+        "web/src/artifact-hooks.ts",
+        "web/src/asset-relay/preview.ts",
+        "web/src/asset-relay/published-bytes.ts",
+        "web/src/asset-relay/workspace.ts",
+        "web/src/components/ArtifactPreview.tsx",
+        "web/src/locales/en.json",
+        "web/src/locales/zh-cn.json",
+        "web/src/preview-assets.ts",
+        "web/src/preview-labels.ts",
+        "web/src/preview-runtime.ts",
+        "web/src/preview-static-images.ts",
+        "web/src/preview-utility.ts"
+      ],
+      "acceptanceTests": [
+        "tests/artifacts.test.ts",
+        "tests/artifact-runtime.test.ts"
+      ],
+      "verification": {
+        "revision": "0c0f46206b856ae92040667e504973de63daa726",
+        "commands": [
+          [
+            "bun",
+            "--no-env-file",
+            "run",
+            "typecheck"
+          ],
+          [
+            "bun",
+            "--no-env-file",
+            "test",
+            "tests/artifacts.test.ts",
+            "tests/artifact-runtime.test.ts",
+            "tests/artifact-asset-relay.test.ts",
+            "tests/artifact-preview-ui.test.ts",
+            "tests/html-preview.test.ts",
+            "tests/artifact-preview-migration.test.ts",
+            "tests/managed-notifications.test.ts",
+            "tests/cli-artifacts.test.ts",
+            "tests/artifact-prompt.test.ts"
           ],
           [
             "git",

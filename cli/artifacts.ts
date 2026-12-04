@@ -2,11 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { validatePublication } from "../server/publication.ts";
-import { buildArtifactPrompt } from "../shared/artifact-prompt.ts";
+import { artifactThreadTargetLabel, buildArtifactPrompt } from "../shared/artifact-prompt.ts";
 import type {
+  Artifact,
+  ArtifactClaim,
+  ArtifactComment,
   ArtifactCommentAcknowledgment,
   ArtifactDetail,
+  ArtifactFile,
+  ArtifactLifecycleResponse,
+  ArtifactReanchorResult,
   ArtifactThread,
+  ArtifactVersion,
 } from "../shared/artifacts.ts";
 import type { ArtifactAttachment } from "../shared/attachments.ts";
 import { type Operation, operations } from "../shared/contracts.ts";
@@ -48,7 +55,11 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     console.log(f.json ? JSON.stringify({ guide: artifactGuide(id) }) : artifactGuide(id));
     return;
   }
-  const print = (v: unknown) => console.log(JSON.stringify(v, null, f.json ? undefined : 2));
+  const print = (v: unknown) => console.log(typeof v === "string" ? v : JSON.stringify(v));
+  const report = <T>(value: T, line: (value: T) => string) => {
+    print(f.json ? value : line(value));
+    return value;
+  };
   const key = text("key") ?? randomUUID(),
     phaseKey = (phase: string) =>
       createHash("sha256")
@@ -239,11 +250,18 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "versions") {
-    print((await detail()).versions);
+    report((await detail()).versions as ArtifactVersion[], (versions) =>
+      versions
+        .map(
+          (version) =>
+            `v${version.seq}${version.label ? ` · ${version.label}` : ""} · ${version.publishedAt}${version.summary ? `\n  ${version.summary}` : ""}`,
+        )
+        .join("\n"),
+    );
     return;
   }
   if (verb === "thread-delete") {
-    print(await call("artifact_threads_delete", { thread_id: id }));
+    report(await call("artifact_threads_delete", { thread_id: id }), () => `Deleted ${id}`);
     return;
   }
   if (verb === "show") {
@@ -251,7 +269,14 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "files") {
-    print(await client.call("artifacts_files", { artifact_id: id, version_seq: await version() }));
+    report(
+      await client.call<ArtifactFile[]>("artifacts_files", {
+        artifact_id: id,
+        version_seq: await version(),
+      }),
+      (files) =>
+        files.map((file) => `${file.path}\t${file.mediaType}\t${file.byteLength}`).join("\n"),
+    );
     return;
   }
   if (verb === "source") {
@@ -432,18 +457,30 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         throw new Error("Revision guards require a document target");
     }
     try {
-      print(
-        await call(
-          verb === "thread-add"
-            ? "artifact_threads_add"
-            : verb === "comment"
-              ? "artifact_comments_add"
-              : verb === "thread-edit"
-                ? "artifact_threads_edit"
-                : "artifact_comments_edit",
-          { artifact_id: id, thread_id: id, comment_id: id, input },
-        ),
+      const result = await call(
+        verb === "thread-add"
+          ? "artifact_threads_add"
+          : verb === "comment"
+            ? "artifact_comments_add"
+            : verb === "thread-edit"
+              ? "artifact_threads_edit"
+              : "artifact_comments_edit",
+        { artifact_id: id, thread_id: id, comment_id: id, input },
       );
+      if (verb === "thread-add")
+        report(
+          result as ArtifactThread,
+          (thread) => `${thread.id} · ${artifactThreadTargetLabel(thread)}`,
+        );
+      else if (verb === "thread-edit")
+        report(result as ArtifactThread, (thread) => `Updated ${thread.id} [${thread.status}]`);
+      else if (verb === "comment")
+        report(
+          result as ArtifactComment,
+          (comment) =>
+            `${comment.id} on ${comment.threadId}${input.reanchor ? " · thread re-anchored" : ""}`,
+        );
+      else report(result as ArtifactComment, (comment) => `Updated ${comment.id}`);
     } catch (error) {
       console.error(
         `Message not confirmed. Retry unchanged input: ${JSON.stringify({ key, ...((input.reanchor as object) ?? {}) })}. Preserve --expected-seq and --expected-anchor when present.`,
@@ -453,10 +490,14 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "claim" || verb === "release") {
-    print(
-      await call(verb === "claim" ? "artifact_threads_claim" : "artifact_threads_release", {
+    report(
+      (await call(verb === "claim" ? "artifact_threads_claim" : "artifact_threads_release", {
         thread_ids: p.slice(2),
-      }),
+      })) as ArtifactClaim[] | { released: string[] },
+      (result) =>
+        Array.isArray(result)
+          ? `Claimed ${result.map((claim) => claim.threadId).join(", ")} until ${result[0]?.expiresAt}`
+          : `Released ${result.released.join(", ")}`,
     );
     return;
   }
@@ -514,7 +555,19 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     }
     if (!artifactId) throw new Error("Supply an artifact ID for bulk reanchoring");
     try {
-      print(await call("artifact_threads_reanchor", { artifact_id: artifactId, input }));
+      report(
+        (await call("artifact_threads_reanchor", {
+          artifact_id: artifactId,
+          input,
+        })) as ArtifactReanchorResult,
+        (result) =>
+          result.results
+            .map(
+              (item) =>
+                `${item.threadId} anchor revision ${item.revision}${item.changed ? "" : " (unchanged)"}`,
+            )
+            .join("\n"),
+      );
     } catch (error) {
       console.error(
         `Reanchor not confirmed. Retry unchanged input: ${JSON.stringify({ key, expectedSeq: input.expectedSeq, revisions: (input.items as { threadId: string; expectedAnchorRevision: number }[])?.map(({ threadId, expectedAnchorRevision }) => ({ threadId, expectedAnchorRevision })) })}`,
@@ -524,26 +577,34 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "edit") {
-    print(
-      await call("artifacts_edit", {
+    report(
+      (await call("artifacts_edit", {
         artifact_id: id,
         input: {
           ...inputFile(),
           ...(f.title ? { title: f.title } : {}),
           ...(f.meta ? { meta: metadata(f) } : {}),
         },
-      }),
+      })) as Artifact,
+      (artifact) => `Updated ${artifact.id} · ${artifact.title ?? "Untitled"}`,
     );
     return;
   }
   if (["archive", "restore", "delete", "listen", "unlisten", "submit", "watchers"].includes(verb)) {
-    print(
-      await call(`artifacts_${verb}` as Operation, {
-        artifact_id: id,
-        comment: body(),
-        mode: text("mode") ?? "explicit",
-      }),
-    );
+    const result = await call(`artifacts_${verb}` as Operation, {
+      artifact_id: id,
+      comment: body(),
+      mode: text("mode") ?? "explicit",
+    });
+    if (verb === "archive" || verb === "restore")
+      report(
+        result as ArtifactLifecycleResponse,
+        ({ event, replayed, notification }) =>
+          `${event.event === "archived" ? "Archived" : "Restored"} ${event.artifactId}${replayed ? " (already committed)" : ""} · notification ${notification.state}${event.comment ? ` · comment ${event.comment.id}` : ""}`,
+      );
+    else if (verb === "delete") report(result, () => `Deleted ${id}`);
+    else if (verb === "unlisten") report(result, () => `Stopped listening to ${id}`);
+    else print(result);
     return;
   }
   if (verb === "stat") {

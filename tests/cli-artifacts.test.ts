@@ -124,7 +124,7 @@ test(
         )
       ).id,
     ).toBe(id);
-    expect((await ok("versions", id)).length).toBe(1);
+    expect((await ok("versions", id, "--json")).length).toBe(1);
     expect(
       (await ok("list", "--meta", "topic=review")).items.map((v: { id: string }) => v.id),
     ).toEqual([id]);
@@ -150,7 +150,7 @@ test(
     expect((await invoke(["download", id, "--path", "note.txt", "--output", saved])).code).toBe(1);
     expect(readFileSync(saved)).toEqual(download.out);
     const empty = await ok("create", "--kind", "files");
-    expect(await ok("versions", empty.id)).toEqual([]);
+    expect(await ok("versions", empty.id, "--json")).toEqual([]);
     const rejected = await invoke([
       "create",
       "--kind",
@@ -197,6 +197,7 @@ test(
     const id = created.id;
     const thread = await ok(
       "thread-add",
+      "--json",
       id,
       "--body",
       "Review this",
@@ -244,6 +245,7 @@ test(
     await ok("publish", id, "--root", capture, "--expected-seq", "1", "--key", "publish-next");
     const moved = await ok(
       "reanchor",
+      "--json",
       thread.id,
       "--file",
       "note.txt",
@@ -277,6 +279,7 @@ test(
     ).toBe(1);
     const reply = await ok(
       "comment",
+      "--json",
       thread.id,
       "--body",
       "Fixed",
@@ -295,7 +298,7 @@ test(
     );
     expect(reply.body).toBe("Fixed");
     expect((await ok("show", id)).threads[0].anchor.revision).toBe(2);
-    await ok(
+    const historical = await invoke([
       "comment",
       thread.id,
       "--body",
@@ -306,7 +309,8 @@ test(
       "1",
       "--view",
       "source",
-    );
+    ]);
+    expect(historical.out.toString()).toMatch(new RegExp(`^comment_[^ ]+ on ${thread.id}\\n$`));
     expect((await ok("show", id)).threads[0].anchor.revision).toBe(2);
     const batch = await invoke(
       ["reanchor", "--artifact", id, "--version", "2", "--input", "-"],
@@ -319,8 +323,8 @@ test(
       ]),
     );
     expect(batch.code).toBe(0);
-    expect(batch.json().results[0].revision).toBe(3);
-    await ok("thread-edit", thread.id, "--body", "Updated", "--clear-attachments");
+    expect(batch.out.toString()).toBe(`${thread.id} anchor revision 3\n`);
+    await ok("thread-edit", thread.id, "--body", "Updated", "--clear-attachments", "--json");
     expect((await ok("show", id)).threads[0].comments[0].attachments).toEqual([]);
     expect(
       (
@@ -342,10 +346,14 @@ test(
       ),
     ).toMatchObject({ operator_id: "operator-owner", operator_kind: "user", session_id: null });
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);
-    await ok("archive", id);
+    const archived = await invoke(["archive", id]);
+    expect(archived.code).toBe(0);
+    expect(archived.out.toString()).toBe(`Archived ${id} · notification none\n`);
     expect((await invoke(["watch", id, "--timeout", "0.001"])).code).toBe(0);
-    await ok("restore", id);
-    await ok("thread-delete", thread.id);
+    expect((await ok("restore", id, "--json")).event.event).toBe("restored");
+    expect((await invoke(["thread-delete", thread.id])).out.toString()).toBe(
+      `Deleted ${thread.id}\n`,
+    );
     expect((await ok("show", id)).threads).toEqual([]);
   }),
   20000,
@@ -361,6 +369,7 @@ test(
     expect((await invoke(["patch", diff.json().id])).out.toString()).toBe(patchText);
     await ok(
       "thread-add",
+      "--json",
       diff.json().id,
       "--body",
       "New line",
@@ -382,6 +391,7 @@ test(
     const html = await ok("create", "--kind", "html", "--root", capture);
     await ok(
       "thread-add",
+      "--json",
       html.id,
       "--body",
       "Heading",
@@ -409,6 +419,7 @@ test(
     );
     const media = await ok(
       "thread-add",
+      "--json",
       mediaArtifact.id,
       "--body",
       "Image",
@@ -423,10 +434,10 @@ test(
       png,
     );
     expect(media.target.locator.frame.mediaType).toBe("image/png");
-    const edit = await ok("comment-edit", media.comments[0].id, "--attach", png);
+    const edit = await ok("comment-edit", media.comments[0].id, "--attach", png, "--json");
     expect(edit.attachments).toHaveLength(1);
     expect(
-      (await ok("comment-edit", media.comments[0].id, "--clear-attachments")).attachments,
+      (await ok("comment-edit", media.comments[0].id, "--clear-attachments", "--json")).attachments,
     ).toEqual([]);
     const mine = await ok(
       "create",

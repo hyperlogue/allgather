@@ -175,6 +175,34 @@ try {
   );
   await b.evaluate("window.releaseMedia()", context);
   assert.equal(await media("#boundClip"), "");
+  const backToTop = async () => {
+    const { root } = await b.command("DOM.getDocument", { depth: -1, pierce: true });
+    type Node = {
+      attributes?: string[];
+      children?: Node[];
+      shadowRoots?: Node[];
+      contentDocument?: Node;
+    };
+    const find = (node: Node): string[] | undefined => {
+      if (node.attributes?.includes("Back to top")) return node.attributes;
+      for (const child of [
+        ...(node.children ?? []),
+        ...(node.shadowRoots ?? []),
+        ...(node.contentDocument ? [node.contentDocument] : []),
+      ]) {
+        const found = find(child);
+        if (found) return found;
+      }
+    };
+    return find(root as Node);
+  };
+  await b.evaluate("scrollTo(0, 0)", context);
+  await Bun.sleep(300);
+  assert.ok((await backToTop())?.includes("hidden"), "back to top waits for a scrolled page");
+  await b.evaluate("scrollTo(0, innerHeight * 2)", context);
+  for (let attempt = 0; attempt < 20 && (await backToTop())?.includes("hidden"); attempt++)
+    await Bun.sleep(100);
+  assert.ok(!(await backToTop())?.includes("hidden"), "back to top appears after a screen");
   const blobRequests = await b.evaluate<string[]>(
     `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/api/artifact-blobs/'))`,
   );
@@ -292,7 +320,7 @@ try {
   await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.until(`!document.querySelector('[aria-label="Image tools"]')`);
   console.log(
-    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, fetch() and Range relay, static and bound media from retained bytes, streamed unretained <source>, digest downloads once (${blobRequests.length}) and reused across versions with no new requests, native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
+    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, fetch() and Range relay, static and bound media from retained bytes, streamed unretained <source>, back-to-top after one screen, digest downloads once (${blobRequests.length}) and reused across versions with no new requests, native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
   );
 } finally {
   await browser?.close();

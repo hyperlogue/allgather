@@ -34,6 +34,7 @@ export interface PreviewPageContext {
 
 export interface PreviewDisplay {
   labels?: {
+    backToTop?: string;
     openComment: string;
     quoteInNote: string;
     addComment: string;

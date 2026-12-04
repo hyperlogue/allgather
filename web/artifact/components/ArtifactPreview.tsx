@@ -460,7 +460,7 @@ function PreviewSession(
       const fitContent =
         props.detail.kind === "files" && props.fittedPaths.includes(currentPath.current);
       const value: PreviewDisplay = {
-        labels: previewLabels(),
+        labels: previewLabels(props.detail.kind),
         theme: theme.current,
         noteHasText: props.noteHasText,
         composerVisible: props.composerVisible,
@@ -912,7 +912,7 @@ function PreviewSession(
     const send = (value: Record<string, unknown>) =>
       connection.current?.postMessage({ contextId: context.id, ...value });
     const display: PreviewDisplay = {
-      labels: previewLabels(locale),
+      labels: previewLabels(props.detail.kind, locale),
       theme: dark ? "dark" : "light",
       noteHasText: props.noteHasText,
       composerVisible: props.composerVisible,

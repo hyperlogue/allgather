@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { config, dataDirectory } from "../server/config.ts";
+import { artifactHostLabel, config, dataDirectory } from "../server/config.ts";
 import { readServerConfig, serverConfigCommand } from "../server/server-config.ts";
 import { migrateClientConfig } from "../shared/local-config.ts";
 
@@ -10,6 +10,7 @@ test("server configuration precedence is flags, environment, saved values, then 
   const saved = {
     port: 4400,
     ownerUrl: "https://private.example",
+    artifactUrl: "https://*.artifacts.example",
     mcpUrl: "https://mcp.example",
     mcpTrustedProxies: ["127.0.0.1/32"],
     managedSessions: false,
@@ -38,6 +39,60 @@ test("server configuration precedence is flags, environment, saved values, then 
   ).toBe("/fixture/env");
 });
 
+test("artifact previews require a wildcard origin on a second domain", () => {
+  expect(config({}, {}, {}).artifactUrl).toBe("http://*.artifact.localhost:4390");
+  expect(config({ ownerUrl: "http://127.0.0.1:4500" }, {}, {}).artifactUrl).toBe(
+    "http://*.artifact.localhost:4500",
+  );
+  const owner = { ownerUrl: "https://app.example.com" };
+  expect(() => config(owner, {}, {})).toThrow("ALLGATHER_ARTIFACT_URL");
+  expect(
+    config(owner, {}, { ALLGATHER_ARTIFACT_URL: "https://*.usercontent.example/" }).artifactUrl,
+  ).toBe("https://*.usercontent.example");
+  for (const artifactUrl of [
+    "https://usercontent.example",
+    "https://*.usercontent.example/path",
+    "https://a.*.usercontent.example",
+    "http://*.usercontent.example",
+    "https://*.example.com",
+    "https://*.app.example.com",
+    "https://*.content.app.example.com",
+    "https://*.-bad.example",
+    "https://*.usercontent.example:99999",
+  ])
+    expect(() => config({ ...owner, artifactUrl }, {}, {})).toThrow("Artifact URL");
+  expect(() =>
+    config(
+      {
+        ...owner,
+        artifactUrl: "https://*.mcp.example",
+        mcpUrl: "https://mcp.example",
+        mcpTrustedProxies: ["127.0.0.1/32"],
+      },
+      {},
+      {},
+    ),
+  ).toThrow("MCP hostname");
+  expect(config({ ...owner, artifactUrl: "https://*.art.example.com" }, {}, {}).artifactUrl).toBe(
+    "https://*.art.example.com",
+  );
+  const pattern = "https://*.usercontent.example";
+  expect(artifactHostLabel(pattern, "ABC123.usercontent.example")).toBe("abc123");
+  expect(artifactHostLabel(pattern, "abc.usercontent.example:443")).toBe("abc");
+  for (const host of [
+    "usercontent.example",
+    "a.b.usercontent.example",
+    "abc.usercontent.example:8443",
+    "abc.usercontent.example.evil.invalid",
+    "app.example.com",
+  ])
+    expect([host, artifactHostLabel(pattern, host)]).toEqual([host, null]);
+  expect(artifactHostLabel("http://*.artifact.localhost:4390", "a1.artifact.localhost:4390")).toBe(
+    "a1",
+  );
+  expect(artifactHostLabel("http://*.artifact.localhost:4390", "a1.artifact.localhost")).toBeNull();
+});
+
 test("server config writes validate complete changes atomically and never replace invalid files", () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-config-")),
     path = join(root, "server.json");
@@ -48,6 +103,8 @@ test("server config writes validate complete changes atomically and never replac
       "set",
       "ownerUrl",
       "https://owner.example",
+      "artifactUrl",
+      "https://*.artifacts.example",
       "mcpUrl",
       "https://mcp.example",
       "mcpTrustedProxies",
@@ -69,6 +126,9 @@ test("server config writes validate complete changes atomically and never replac
       ["set", "managedSessions", "maybe"],
       ["set", "ownerKey", "secret"],
       ["set", "ownerUrl", "http://remote.example"],
+      ["set", "artifactUrl", "https://artifacts.example"],
+      ["set", "artifactUrl", "https://*.owner.example"],
+      ["unset", "artifactUrl"],
       ["set", "privateNetworks", "no"],
       ["unset", "mcpTrustedProxies"],
     ]) {
@@ -104,7 +164,10 @@ test("legacy client selection migrates without replacing newer client or server 
     writeFileSync(client, JSON.stringify({ url: "https://new.example" }));
     expect(readServerConfig(server)).toBeNull();
     expect(JSON.parse(readFileSync(client, "utf8"))).toEqual({ url: "https://new.example" });
-    serverConfigCommand(["set", "ownerUrl", "https://owner.example"], server);
+    serverConfigCommand(
+      ["set", "ownerUrl", "https://owner.example", "artifactUrl", "https://*.artifacts.example"],
+      server,
+    );
     const before = readFileSync(server, "utf8");
     migrateClientConfig(root);
     expect(readFileSync(server, "utf8")).toBe(before);

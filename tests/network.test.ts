@@ -37,6 +37,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
     hostname: "127.0.0.1",
     port: 0,
     ownerUrl: "https://owner.example",
+    artifactUrl: "https://*.artifacts.example",
     mcpHostname: "127.0.0.1",
     mcpPort: 0,
     mcpUrl: "https://mcp.example",

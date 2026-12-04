@@ -12,6 +12,7 @@ const fields = {
   hostname: z.string().min(1),
   port,
   ownerUrl: z.string().min(1),
+  artifactUrl: z.string().min(1),
   mcpUrl: z.string().min(1).nullable(),
   mcpPort: port,
   mcpHostname: z.string().min(1),

@@ -9,6 +9,7 @@ export interface Config {
   hostname: string;
   port: number;
   ownerUrl: string;
+  artifactUrl: string;
   mcpUrl: string | null;
   mcpPort: number | null;
   mcpHostname: string;
@@ -39,6 +40,56 @@ function origin(value: string, name: string) {
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.protocol !== "https:")
     throw new Error(`${name} requires HTTPS outside loopback`);
   return url.origin;
+}
+const localName = (host: string) => host === "localhost" || host.endsWith(".localhost");
+const related = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+
+export function artifactHostPattern(value: string) {
+  const match = /^(https?):\/\/\*\.([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?\/?$/.exec(value);
+  if (!match)
+    throw new Error(
+      "Artifact URL must be a wildcard origin such as https://*.artifacts.example.com",
+    );
+  const [, scheme, base, port] = match;
+  if (scheme === "http" && !localName(base))
+    throw new Error("Artifact URL requires HTTPS outside *.localhost");
+  if (base.split(".").some((label) => label.startsWith("-") || label.endsWith("-")))
+    throw new Error("Artifact URL has an invalid hostname");
+  if (port !== undefined) portNumber(Number(port), "Artifact URL port");
+  return { scheme, base, port, origin: `${scheme}://*.${base}${port ? `:${port}` : ""}` };
+}
+export function artifactHostLabel(pattern: string, host: string): string | null {
+  const { base, port, scheme } = artifactHostPattern(pattern);
+  const standard = scheme === "https" ? "443" : "80";
+  const match = /^([a-z0-9-]+)\.(.+?)(?::(\d+))?$/.exec(host.toLowerCase());
+  if (!match || match[2] !== base) return null;
+  return (match[3] ?? standard) === (port ?? standard) ? match[1] : null;
+}
+function artifactUrl(value: string | undefined, owner: string, mcp: string | null) {
+  const ownerUrl = new URL(owner);
+  if (value === undefined) {
+    if (
+      ownerUrl.protocol !== "http:" ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(ownerUrl.hostname)
+    )
+      throw new Error(
+        "Set ALLGATHER_ARTIFACT_URL (artifactUrl) to a wildcard HTTPS origin on a second domain, such as https://*.artifacts.example.com. Artifact previews are served only from their own origins.",
+      );
+    return `http://*.artifact.localhost${ownerUrl.port ? `:${ownerUrl.port}` : ""}`;
+  }
+  const pattern = artifactHostPattern(value);
+  for (const [name, url] of [
+    ["owner", owner],
+    ["MCP", mcp],
+  ] as const) {
+    if (!url) continue;
+    const host = new URL(url).hostname;
+    if (host === "localhost" ? pattern.base === host : related(pattern.base, host))
+      throw new Error(
+        `Artifact URL must use a domain that neither contains nor is contained by the ${name} hostname`,
+      );
+  }
+  return pattern.origin;
 }
 const ranges = (value: string | undefined, defaults: string[]) =>
   value === undefined
@@ -98,6 +149,11 @@ export function config(
     overrides.mcpHostname ?? env.ALLGATHER_MCP_BIND ?? saved.mcpHostname ?? "127.0.0.1";
   if (mcpUrl && mcpUrl === ownerUrl && new URL(mcpUrl).port !== "0")
     throw new Error("Owner and public MCP origins must differ");
+  const artifacts = artifactUrl(
+    overrides.artifactUrl ?? env.ALLGATHER_ARTIFACT_URL ?? saved.artifactUrl,
+    ownerUrl,
+    mcpUrl,
+  );
   if (
     mcpUrl &&
     !["localhost", "127.0.0.1", "::1"].includes(mcpHostname) &&
@@ -152,6 +208,7 @@ export function config(
     hostname,
     port,
     ownerUrl,
+    artifactUrl: artifacts,
     mcpUrl,
     mcpPort,
     mcpHostname,

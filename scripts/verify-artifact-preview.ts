@@ -208,9 +208,9 @@ try {
     `document.querySelector('[data-preview-link-href]')?.textContent==='https://example.invalid/leak?d=secret'`,
   );
   const screenshot = await b.command("Page.captureScreenshot", { format: "png" });
-  mkdirSync("workspace/r3-integration/browser", { recursive: true });
+  mkdirSync("workspace/browser", { recursive: true });
   writeFileSync(
-    "workspace/r3-integration/browser/link-confirm.png",
+    "workspace/browser/link-confirm.png",
     Buffer.from(String(screenshot.data), "base64"),
   );
   assert.deepEqual(await b.evaluate("window.opened"), []);

@@ -172,11 +172,8 @@ try {
   );
   assert.equal(imageTools.at(-1), "Crop");
   const screenshot = await b.command("Page.captureScreenshot", { format: "png" });
-  mkdirSync("workspace/r3-integration/browser", { recursive: true });
-  writeFileSync(
-    "workspace/r3-integration/browser/parity.png",
-    Buffer.from(String(screenshot.data), "base64"),
-  );
+  mkdirSync("workspace/browser", { recursive: true });
+  writeFileSync("workspace/browser/parity.png", Buffer.from(String(screenshot.data), "base64"));
   await running.workspace.dispatch(
     "artifacts_delete",
     { artifact_id: first, operation_key: crypto.randomUUID() },

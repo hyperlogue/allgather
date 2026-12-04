@@ -4,9 +4,6 @@ Code is the only source of truth for product behavior and architecture. Read the
 affected implementation, schemas, migrations, and executable tests before changing
 behavior. Express intent through clear names, structure, types, and checks.
 
-For R3 feature integration or resuming an integration, use
-[`.agents/skills/sync-r3-implementation/SKILL.md`](.agents/skills/sync-r3-implementation/SKILL.md).
-
 Avoid adding explanatory comments, docstrings, or documentation to the repository.
 Keep plans, ADRs, design notes, reviews, and other prose in the gitignored
 `workspace/` directory. Archived material there is historical context, not an

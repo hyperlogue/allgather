@@ -26,6 +26,7 @@ export function createArtifactUtility(
     if (!message || message.contextId !== config.contextId) return;
     if (message.type === "r3-preview-display") {
       const next = message.display?.commenting === true;
+      document.documentElement.classList.toggle("allgather-comment-mode", next);
       document.documentElement.classList.toggle("r3-comment-mode", next);
       if (next === commentMode) return;
       commentMode = next;
@@ -61,13 +62,13 @@ export function createArtifactUtility(
         return;
       }
       if (pending.size >= 32) {
-        reject(new Error("Too many pending r3 requests"));
+        reject(new Error("Too many pending AllGather requests"));
         return;
       }
       const id = crypto.randomUUID();
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error("r3 did not respond; open this page from the artifact workspace"));
+        reject(new Error("AllGather did not respond; open this page from the artifact workspace"));
       }, timeout);
       pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       connection.send({ type: "r3-preview-call", id, method, input });

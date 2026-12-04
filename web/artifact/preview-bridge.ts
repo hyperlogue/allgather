@@ -143,17 +143,18 @@ export async function previewBridgeCall(
       })),
     }));
   if (!["createThread", "comment", "submit", "setTheme"].includes(method))
-    throw new Error("Unsupported r3 preview operation");
+    throw new Error("Unsupported AllGather preview operation");
   // Browser user activation propagates from the preview to its parent. Loading
   // a page or receiving an agent comment cannot silently start another handoff.
-  if (!userActivated) throw new Error("Use a button or another user action to send through r3");
+  if (!userActivated)
+    throw new Error("Use a button or another user action to send through AllGather");
   if (method === "setTheme") {
     if (value !== "light" && value !== "dark") throw new Error("Theme must be light or dark");
     return theme.set(value);
   }
   if (method === "submit") return api.submit(context.artifactId);
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Invalid r3 message");
+    throw new Error("Invalid AllGather message");
   let input = value as Record<string, unknown>;
   // Older published documents address replies with discussionId. Normalize
   // only that spelling; ambiguous scope and extra fields still fail validation.

@@ -269,7 +269,7 @@ export function previewPolicy(
   if (!external)
     headers.set(
       "Connection-Allowlist",
-      `("${scope.origin}/v/*" "${scope.origin}/r3/*"); webrtc=block; redirects=block`,
+      `("${scope.origin}/v/*" "${scope.origin}/r3/*" "${scope.origin}/allgather/*"); webrtc=block; redirects=block`,
     );
   return headers;
 }

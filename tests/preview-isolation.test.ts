@@ -301,8 +301,16 @@ test("published documents keep a real origin under the artifact policy", async (
     expect(
       await (await record("source", f.send(`${context.origin}/v/1/notes.md`, { cookie }))).text(),
     ).toBe("# Notes");
-    const utility = await record("utility", f.send(`${context.origin}/r3/utility.js`, { cookie }));
+    const utility = await record(
+      "utility",
+      f.send(`${context.origin}/allgather/utility.js`, { cookie }),
+    );
     expect(utility.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    const module = await utility.text();
+    expect(module).toContain("export { allgather, allgather as r3 }; export default allgather;");
+    expect(
+      await (await record("legacy", f.send(`${context.origin}/r3/utility.js`, { cookie }))).text(),
+    ).toBe(module);
     await record("gate", f.send(context.gateUrl, { dest: "iframe", cookie }));
     await record("check", f.send(`${context.origin}/r3/check`, { cookie }));
     await record("head", f.send(context.documentUrl, { dest: "iframe", cookie, method: "HEAD" }));
@@ -331,7 +339,7 @@ test("published documents keep a real origin under the artifact policy", async (
       expect(policy).not.toMatch(/allow-(top-navigation|popups|modals)/);
       expect([label, response.headers.get("connection-allowlist")]).toEqual([
         label,
-        `("${context.origin}/v/*" "${context.origin}/r3/*"); webrtc=block; redirects=block`,
+        `("${context.origin}/v/*" "${context.origin}/r3/*" "${context.origin}/allgather/*"); webrtc=block; redirects=block`,
       ]);
       expect(response.headers.get("cross-origin-resource-policy")).toBe("same-origin");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");

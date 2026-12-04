@@ -91,12 +91,13 @@ test("artifact guides document native page loading, blocked frames, and the page
   ])
     expect(html).toContain(text);
   for (const text of [
-    'import r3 from "/r3/utility.js"',
+    'import allgather from "/allgather/utility.js"',
+    "/r3/utility.js or style .r3-comment-mode keep working",
     "createThread",
     "submit()",
     "isCommentMode()",
     "onCommentModeChange",
-    "r3-comment-mode",
+    "allgather-comment-mode",
     "artifact comments ID",
   ])
     expect(utility).toContain(text);

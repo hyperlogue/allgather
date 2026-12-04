@@ -223,7 +223,7 @@ export class PreviewHost {
         }),
       };
     }
-    if (path === "/r3/utility.js") {
+    if (path === "/allgather/utility.js" || path === "/r3/utility.js") {
       const script = this.support.utility(this.contexts.scope(grant, 0, ""));
       const etag = `W/"${createHash("sha256").update(script).digest("hex")}"`;
       const reused = matchesEntityTag(request, etag);

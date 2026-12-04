@@ -727,7 +727,7 @@ function PreviewSession(
                 comment({
                   type: "r3-preview-result",
                   id: message.id,
-                  error: error instanceof Error ? error.message : "r3 request failed",
+                  error: error instanceof Error ? error.message : "AllGather request failed",
                 });
             })
             .finally(() => {

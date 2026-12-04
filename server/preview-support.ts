@@ -41,5 +41,6 @@ const getUserMedia = (${createPreviewMedia.toString()})(config, connection, ${pr
 const utility = (${createArtifactUtility.toString()})(config, connection, (${createPreviewAssets.toString()})(config.resourceRoot), getUserMedia);
 Object.defineProperty(globalThis, "__r3ArtifactUtility", {value: utility});
 (${installPreviewRuntime.toString()})(config, ${normalizeRenderedText.toString()}, connection, ${observeTextSelection.toString()}, ${composerKeyAction.toString()}); })();`,
-  utility: () => "const r3 = globalThis.__r3ArtifactUtility; export { r3 }; export default r3;",
+  utility: () =>
+    "const allgather = globalThis.__r3ArtifactUtility; export { allgather, allgather as r3 }; export default allgather;",
 };

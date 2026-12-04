@@ -47,7 +47,7 @@ try {
 <h1 id="open-heading">Open heading</h1><p id="resolved-paragraph">Resolved paragraph</p>
 <a id="external" href="https://example.invalid/leak?d=secret">External</a>
 <a id="internal" href="/artifact-workspace/${target}">Internal</a>
-<script type="module">import r3 from "/r3/utility.js";window.modes=[];r3.onCommentModeChange((mode)=>window.modes.push(mode));window.r3=r3;window.previewReady=true;</script>
+<script type="module">import allgather, { r3 } from "/allgather/utility.js";import legacy from "/r3/utility.js";window.sameUtility=allgather===r3&&legacy===allgather;window.modes=[];allgather.onCommentModeChange((mode)=>window.modes.push(mode));window.r3=allgather;window.previewReady=true;</script>
 </body></html>`;
   const source = await publish("html", "Preview links", "index.html", page);
   const rendered = (selector: string) => ({
@@ -166,17 +166,18 @@ try {
 
   assert.deepEqual(
     await b.evaluate(
-      "[r3.isCommentMode(),document.documentElement.classList.contains('r3-comment-mode'),window.modes]",
+      "[r3.isCommentMode(),document.documentElement.classList.contains('allgather-comment-mode')&&document.documentElement.classList.contains('r3-comment-mode'),window.modes]",
       context,
     ),
     [false, false, []],
   );
+  assert.equal(await b.evaluate("window.sameUtility", context), true);
   await b.evaluate(`document.querySelector('[aria-label="Comment mode"]').click()`);
   await until(
     async () =>
       JSON.stringify(
         await b.evaluate(
-          "[r3.isCommentMode(),document.documentElement.classList.contains('r3-comment-mode'),window.modes]",
+          "[r3.isCommentMode(),document.documentElement.classList.contains('allgather-comment-mode')&&document.documentElement.classList.contains('r3-comment-mode'),window.modes]",
           context,
         ),
       ) === JSON.stringify([true, true, [true]]),

@@ -25,7 +25,7 @@ export function installPreviewLayout(
   };
   const schedule = () => {
     if (!enabled) return;
-    // Browsers can suspend animation frames in offscreen opaque documents.
+    // Browsers can suspend animation frames in offscreen framed documents.
     // The first height must arrive before a saved position can scroll here.
     if (lastHeight === 0) measure();
     else if (!frame) frame = requestAnimationFrame(measure);

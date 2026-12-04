@@ -1,87 +1,96 @@
-import { deferStaticSources } from "./asset-relay.ts";
-
-export const HTML_TEMPLATE_REVISION = "allgather-html-template-2";
+export const HTML_TEMPLATE_REVISION = "allgather-html-template-3";
 
 export interface HtmlTemplate {
-  beforeUrl: Uint8Array<ArrayBuffer>;
-  afterUrl: Uint8Array<ArrayBuffer>;
+  before: Uint8Array<ArrayBuffer>;
+  after: Uint8Array<ArrayBuffer>;
 }
 
-export async function prepareHtmlTemplate(bytes: Uint8Array): Promise<HtmlTemplate> {
-  // The marker exists only during preparation. Its offset in the escaped
-  // source lets each response splice in its scoped URL without parsing HTML.
-  const marker = crypto.randomUUID();
-  const map = `<script type="importmap">${JSON.stringify({ imports: { "/r3/utility.js": marker } })}</script>`;
+// Published HTML is served as authored. The only addition is the review
+// runtime, placed where it runs before any publisher script.
+export async function prepareHtmlTemplate(
+  bytes: Uint8Array,
+  placement: "first" | "last" = "first",
+): Promise<HtmlTemplate> {
+  const marker = `<!--${crypto.randomUUID()}-->`;
   let injected = false;
-  const source = await deferStaticSources(
-    new HTMLRewriter().on("*", {
+  const rewriter = new HTMLRewriter();
+  if (placement === "last")
+    rewriter.on("body", {
+      element(body) {
+        if (injected) return;
+        injected = true;
+        body.append(marker, { html: true });
+      },
+    });
+  else
+    rewriter.on("*", {
       element(element) {
         if (injected || element.tagName === "html") return;
         injected = true;
-        element.before(map, { html: true });
+        if (element.tagName === "head") element.prepend(marker, { html: true });
+        else element.before(marker, { html: true });
       },
-    }),
-  )
+    });
+  const source = await rewriter
     .onDocument({
       end(end) {
-        if (!injected) end.append(map, { html: true });
+        if (!injected) end.append(marker, { html: true });
       },
     })
     .transform(new Response(new Uint8Array(bytes)))
     .text();
-  const escaped = JSON.stringify(source).replaceAll("<", "\\u003c");
-  const start = escaped.indexOf(marker);
-  if (start < 0 || escaped.indexOf(marker, start + marker.length) !== -1)
-    throw new Error("Invalid import map insertion point");
+  const start = source.indexOf(marker);
+  if (start < 0 || source.indexOf(marker, start + marker.length) !== -1)
+    throw new Error("Invalid runtime insertion point");
   const encoder = new TextEncoder();
   return {
-    beforeUrl: encoder.encode(escaped.slice(0, start)),
-    afterUrl: encoder.encode(escaped.slice(start + marker.length)),
+    before: encoder.encode(source.slice(0, start)),
+    after: encoder.encode(source.slice(start + marker.length)),
   };
 }
 
-// The URL sits in the import map's JSON string, itself inside the shell's JSON string.
-export const templateUrl = (url: string) =>
-  JSON.stringify(JSON.stringify(url).slice(1, -1)).slice(1, -1).replaceAll("<", "\\u003c");
-
-// Prepared templates depend only on the published bytes, so each HTML blob is
-// rewritten once per process and every preview scope splices its own URL.
+// Prepared templates depend only on the published bytes, so each document is
+// rewritten once per process and every response splices its own runtime.
 export class HtmlTemplates {
   private readonly entries = new Map<string, Promise<HtmlTemplate>>();
   private readonly sizes = new Map<string, number>();
   private bytes = 0;
   constructor(private readonly maxBytes = 64 * 1024 * 1024) {}
 
-  get(hash: string, read: () => Promise<Uint8Array>): Promise<HtmlTemplate> {
-    const cached = this.entries.get(hash);
+  get(
+    key: string,
+    read: () => Promise<Uint8Array>,
+    placement: "first" | "last" = "first",
+  ): Promise<HtmlTemplate> {
+    const cached = this.entries.get(key);
     if (cached) {
-      this.entries.delete(hash);
-      this.entries.set(hash, cached);
+      this.entries.delete(key);
+      this.entries.set(key, cached);
       return cached;
     }
-    const pending = read().then(prepareHtmlTemplate);
-    this.entries.set(hash, pending);
+    const pending = read().then((bytes) => prepareHtmlTemplate(bytes, placement));
+    this.entries.set(key, pending);
     pending.then(
       (template) => {
-        if (this.entries.get(hash) !== pending) return;
-        const size = template.beforeUrl.byteLength + template.afterUrl.byteLength;
+        if (this.entries.get(key) !== pending) return;
+        const size = template.before.byteLength + template.after.byteLength;
         if (size > this.maxBytes / 4) {
-          this.entries.delete(hash);
+          this.entries.delete(key);
           return;
         }
-        this.sizes.set(hash, size);
+        this.sizes.set(key, size);
         this.bytes += size;
-        for (const key of this.entries.keys()) {
+        for (const entry of this.entries.keys()) {
           if (this.bytes <= this.maxBytes) break;
-          const evicted = this.sizes.get(key);
+          const evicted = this.sizes.get(entry);
           if (evicted === undefined) continue;
-          this.entries.delete(key);
-          this.sizes.delete(key);
+          this.entries.delete(entry);
+          this.sizes.delete(entry);
           this.bytes -= evicted;
         }
       },
       () => {
-        if (this.entries.get(hash) === pending) this.entries.delete(hash);
+        if (this.entries.get(key) === pending) this.entries.delete(key);
       },
     );
     return pending;

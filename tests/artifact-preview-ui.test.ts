@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { artifactGuide } from "../cli/artifact-guide.ts";
 import type { ArtifactDetail, ArtifactThread } from "../shared/artifacts.ts";
 import { artifactMarkerTargets } from "../web/artifact/artifact-navigation.ts";
-import { installAssetRelay } from "../web/artifact/asset-relay/preview.ts";
-import { relayedAssetCall } from "../web/artifact/asset-relay/workspace.ts";
+import { createPreviewAssets } from "../web/artifact/preview-assets.ts";
 import { previewLinkAction } from "../web/artifact/preview-links.ts";
 
 const thread = (id: string, status: ArtifactThread["status"]) =>
@@ -78,12 +77,15 @@ test("non-web or malformed links are ignored", () => {
     expect(previewLinkAction(href, false, app)).toBeNull();
 });
 
-test("artifact guides document page links, blocked frames, and the page utility", () => {
+test("artifact guides document native page loading, blocked frames, and the page utility", () => {
   const html = artifactGuide("html"),
     utility = artifactGuide("page-utility");
   for (const text of [
-    "image.crossOrigin to anonymous",
-    "Worker do not load",
+    "image.crossOrigin set to anonymous",
+    "an origin of its own",
+    "HTTP cache",
+    "service workers do not register",
+    "<iframe src>, <object> and <embed> do not load",
     "confirm the full address",
     "guide page-utility",
   ])
@@ -102,135 +104,62 @@ test("artifact guides document page links, blocked frames, and the page utility"
   expect(() => artifactGuide("unknown")).toThrow("page-utility");
 });
 
-const root = "https://preview.example/ctx/files/";
-const relay = (call: (method: string, input: unknown) => Promise<unknown>) =>
-  installAssetRelay(root, call as <T>(method: string, input: unknown) => Promise<T>, false);
+const root = "https://a1.usercontent.example/v/3/";
 
-test("preview asset reads share in-flight requests and run at most six at once", async () => {
-  const started: string[] = [];
-  const release: (() => void)[] = [];
-  const assets = relay(async (method, input) => {
-    if (method === "relaysAssets") return true;
-    const path = String(input);
-    started.push(path);
-    await new Promise<void>((resolve) => release.push(resolve));
-    return new Blob([path]);
-  });
-  await Bun.sleep(0);
-  const first = assets.readAsset("a.bin");
-  expect(assets.readAsset("a.bin")).toBe(first);
-  const rest = ["b", "c", "d", "e", "f", "g", "h"].map((name) => assets.readAsset(`${name}.bin`));
-  await Bun.sleep(0);
-  expect(started).toHaveLength(6);
-  release.shift()?.();
-  expect(await (await first).text()).toBe("a.bin");
-  await Bun.sleep(0);
-  expect(started).toHaveLength(7);
-  while (release.length) release.shift()?.();
-  await Bun.sleep(0);
-  while (release.length) release.shift()?.();
-  expect(await Promise.all(rest.map(async (blob) => (await blob).text()))).toHaveLength(7);
-  expect(assets.readAsset("a.bin")).not.toBe(first);
-});
-
-test("bound preview images load eagerly from cached reads and release their object URL", async () => {
-  const assets = relay(async (method) =>
-    method === "relaysAssets" ? true : new Blob(["image"], { type: "image/png" }),
-  );
-  const attributes = new Map<string, string>();
-  const image = {
-    loading: "eager",
-    fetchPriority: "auto",
-    hasAttribute: (name: string) => attributes.has(name),
-    getAttribute: (name: string) => attributes.get(name) ?? null,
-    removeAttribute: (name: string) => attributes.delete(name),
-    closest: () => null,
-    dispatchEvent: () => true,
-    set src(value: string) {
-      attributes.set("src", value);
-    },
-  } as unknown as HTMLImageElement;
-  const cleanup = assets.bindImage(image, "assets/front.png");
-  await Bun.sleep(0);
-  expect(attributes.get("src")).toStartWith("blob:");
-  const first = attributes.get("src");
-  const rebound = assets.bindImage(image, "assets/other.png");
-  expect(attributes.has("src")).toBe(false);
-  await Bun.sleep(0);
-  expect(attributes.get("src")).not.toBe(first);
-  cleanup();
-  expect(attributes.has("src")).toBe(true);
-  rebound();
-  expect(attributes.has("src")).toBe(false);
-  attributes.set("src", "assets/authored.png");
-  expect(() => assets.bindImage(image, "assets/front.png")).toThrow("plain img");
-});
-
-test("a preview whose workspace does not relay reads published files from its own origin", async () => {
+test("page assets are ordinary same-origin addresses under the version", async () => {
   const requested: string[] = [];
   const direct = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     requested.push(String(input));
-    return new Response("origin bytes");
+    return new Response("origin bytes", { status: requested.length === 1 ? 200 : 404 });
   }) as typeof fetch;
   try {
-    const calls: string[] = [];
-    const assets = relay(async (method) => {
-      calls.push(method);
-      if (method === "relaysAssets") return false;
-      throw new Error("not relayed");
-    });
+    const assets = createPreviewAssets(root);
     expect(await (await assets.readAsset("models/a b.bin")).text()).toBe("origin bytes");
-    expect(requested).toEqual([`${root}models/a%20b.bin`]);
-    expect(calls).toEqual(["relaysAssets"]);
-    const attributes = new Map<string, string>();
-    const media = {
-      autoplay: false,
-      preload: "auto",
-      hasAttribute: (name: string) => attributes.has(name),
-      getAttribute: (name: string) => attributes.get(name) ?? null,
-      removeAttribute: (name: string) => attributes.delete(name),
-      load: () => {},
-      set src(value: string) {
-        attributes.set("src", value);
-      },
-    } as unknown as HTMLMediaElement;
-    const release = assets.bindMedia(media, "clips/intro.mp4");
-    await Bun.sleep(0);
-    expect(attributes.get("src")).toBe(`${root}clips/intro.mp4`);
+    await expect(assets.readAsset("missing.bin")).rejects.toThrow("not a published file");
+    expect(requested).toEqual([`${root}models/a%20b.bin`, `${root}missing.bin`]);
+    const element = <T extends object>(extra: T) => {
+      const attributes = new Map<string, string>();
+      return {
+        attributes,
+        node: {
+          ...extra,
+          hasAttribute: (name: string) => attributes.has(name),
+          getAttribute: (name: string) => attributes.get(name) ?? null,
+          removeAttribute: (name: string) => attributes.delete(name),
+          closest: () => null,
+          set src(value: string) {
+            attributes.set("src", value);
+          },
+        },
+      };
+    };
+    const image = element({ loading: "auto", fetchPriority: "auto" });
+    const first = assets.bindImage(image.node as unknown as HTMLImageElement, "assets/front.png");
+    expect(image.attributes.get("src")).toBe(`${root}assets/front.png`);
+    expect(image.node.loading).toBe("lazy");
+    const rebound = assets.bindImage(image.node as unknown as HTMLImageElement, "assets/b.png");
+    expect(image.attributes.get("src")).toBe(`${root}assets/b.png`);
+    first();
+    expect(image.attributes.has("src")).toBe(true);
+    rebound();
+    expect(image.attributes.has("src")).toBe(false);
+    image.attributes.set("src", "assets/authored.png");
+    expect(() =>
+      assets.bindImage(image.node as unknown as HTMLImageElement, "assets/front.png"),
+    ).toThrow("plain img");
+    let loads = 0;
+    const media = element({ load: () => loads++ });
+    const release = assets.bindMedia(media.node as unknown as HTMLMediaElement, "clips/intro.mp4");
+    expect(media.attributes.get("src")).toBe(`${root}clips/intro.mp4`);
     release();
-    expect(attributes.has("src")).toBe(false);
-    attributes.set("src", "authored.mp4");
-    expect(() => assets.bindMedia(media, "clips/intro.mp4")).toThrow("without src");
+    expect(media.attributes.has("src")).toBe(false);
+    expect(loads).toBe(1);
+    media.attributes.set("src", "authored.mp4");
+    expect(() =>
+      assets.bindMedia(media.node as unknown as HTMLMediaElement, "clips/intro.mp4"),
+    ).toThrow("without src");
   } finally {
     globalThis.fetch = direct;
   }
-});
-
-test("the workspace relays only this version's published files and streams unretained media", async () => {
-  const files = [
-    {
-      path: "clips/long.mp4",
-      mediaType: "video/mp4",
-      hash: "a".repeat(64),
-      byteLength: 64 * 1024 * 1024,
-      renderedHash: null,
-      rendererRevision: null,
-    },
-  ];
-  const signal = new AbortController().signal;
-  expect(relayedAssetCall("getContext", null, "artifact_a", files, signal)).toBeUndefined();
-  expect(await relayedAssetCall("relaysAssets", null, "artifact_a", files, signal)).toBe(true);
-  await expect(
-    relayedAssetCall("readAsset", "missing.bin", "artifact_a", files, signal)!,
-  ).rejects.toThrow("not a published file");
-  expect(
-    await relayedAssetCall(
-      "readMedia",
-      { path: "clips/long.mp4", eager: true },
-      "artifact_a",
-      files,
-      signal,
-    ),
-  ).toBeNull();
 });

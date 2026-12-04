@@ -773,18 +773,6 @@ export class ArtifactStore {
     );
   }
 
-  publishedBlob(hash: string, scope: { sql: string; args: (string | number)[] }): StoredResource {
-    const length = this.db
-      .query<{ byte_length: number }, (string | number)[]>(
-        `SELECT byte_length FROM blobs WHERE hash = ? AND EXISTS (
-          SELECT 1 FROM version_files f JOIN artifacts a ON a.id = f.artifact_id
-          WHERE f.blob_hash = blobs.hash AND ${scope.sql})`,
-      )
-      .get(hash, ...scope.args);
-    if (!length) throw new ArtifactError("No published file has this digest", 404);
-    return this.stored(hash, length.byte_length, "application/octet-stream");
-  }
-
   private stored(hash: string, byteLength: number, mediaType: string): StoredResource {
     return {
       hash,

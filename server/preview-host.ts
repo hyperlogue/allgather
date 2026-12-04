@@ -1,36 +1,59 @@
 import { createHash } from "node:crypto";
-import { ArtifactError, requireArtifactPath } from "../shared/artifact-validation.ts";
+import {
+  ArtifactError,
+  requireArtifactPath,
+  requireSequence,
+} from "../shared/artifact-validation.ts";
 import { type ArtifactPreviewContext, artifactMediaKind } from "../shared/artifacts.ts";
 import { matchesEntityTag } from "./artifact-http.ts";
 import { artifactResourceResponse } from "./artifact-resources.ts";
 import type { ArtifactStore } from "./artifact-store.ts";
 import { acceptsGzip, gzipBody } from "./compress.ts";
-import { HTML_TEMPLATE_REVISION, HtmlTemplates, templateUrl } from "./html-preview.ts";
+import { HTML_TEMPLATE_REVISION, HtmlTemplates } from "./html-preview.ts";
 import {
   PreviewContexts,
+  type PreviewGrant,
+  type PreviewOrigins,
   type PreviewScope,
-  previewDocumentUrl,
+  previewFileUrl,
   previewPolicy,
-  previewRoot,
 } from "./preview-contexts.ts";
 import { previewGateDocument } from "./preview-gate.ts";
 
 export interface PreviewSupport {
-  runtime(scope: PreviewScope): string;
+  runtime(): string;
+  config(scope: PreviewScope): string;
   utility(scope: PreviewScope): string;
 }
 
-// The host owns only immutable published resources and r3 preview support.
+const UNAUTHORIZED_SCRIPT =
+  'parent.postMessage({type:"r3-preview-unauthorized",contextId:window.name},"*")';
+const UNAUTHORIZED_POLICY = `default-src 'none'; script-src 'sha256-${createHash("sha256").update(UNAUTHORIZED_SCRIPT).digest("base64")}'`;
+const closedHeaders = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cross-origin-resource-policy": "same-origin",
+};
+const frameRequest = (request: Request) =>
+  ["iframe", "frame"].includes(request.headers.get("sec-fetch-dest") ?? "");
+
+// Each artifact has its own origin. This host serves that origin's published
+// bytes and review support, authorized by a cookie the application granted.
 // It has no application routes, upstream fetch, repo, filesystem path, or shell.
 export class PreviewHost {
-  readonly contexts: PreviewContexts;
+  private readonly contexts: PreviewContexts;
   private readonly templates = new HtmlTemplates();
+  private script: { source: string; path: string } | null = null;
   constructor(
     private readonly artifacts: ArtifactStore,
     private readonly support: PreviewSupport,
     now?: () => number,
   ) {
     this.contexts = new PreviewContexts(artifacts, now);
+  }
+  configure(origins: PreviewOrigins): void {
+    this.contexts.configure(origins);
   }
   create(
     artifactId: string,
@@ -41,12 +64,6 @@ export class PreviewHost {
   ): ArtifactPreviewContext {
     return this.contexts.create(artifactId, seq, path, applicationOrigin, network);
   }
-  renew(id: string): ArtifactPreviewContext {
-    return this.contexts.renew(id);
-  }
-  revoke(id: string): void {
-    this.contexts.revoke(id);
-  }
   revokeArtifact(id: string): void {
     this.contexts.revokeArtifact(id);
   }
@@ -54,40 +71,72 @@ export class PreviewHost {
     this.contexts.close();
   }
 
-  async fetch(request: Request, applicationOrigins?: ReadonlySet<string>): Promise<Response> {
-    let scope: PreviewScope;
-    try {
-      scope = this.contexts.forRequest(request, applicationOrigins);
-      // Only the Host-guarded application listener supplies configured origins.
-      // Normalize a known reverse proxy's rewritten Host after scope validation;
-      // never derive a trusted origin from arbitrary forwarded request headers.
-      if (request.headers.get("host") !== new URL(scope.origin).host) {
-        const headers = new Headers(request.headers);
-        headers.set("host", new URL(scope.origin).host);
-        request = new Request(request, { headers });
-      }
-    } catch {
-      return new Response("Preview context expired or unavailable", {
-        status: 404,
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-          "cache-control": "no-store",
-          "content-security-policy": "default-src 'none'; sandbox",
-          "x-content-type-options": "nosniff",
+  private denied(request: Request, error: unknown): Response {
+    const status = error instanceof ArtifactError ? error.status : 500;
+    const message = error instanceof ArtifactError ? error.message : "Preview request failed";
+    if (status === 401 && frameRequest(request))
+      return new Response(
+        `<!doctype html><meta charset="utf-8"><title>AllGather preview</title><p>${message}</p><script>${UNAUTHORIZED_SCRIPT}</script>`,
+        {
+          status,
+          headers: {
+            ...closedHeaders,
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy": UNAUTHORIZED_POLICY,
+          },
         },
-      });
+      );
+    return new Response(message, {
+      status,
+      headers: {
+        ...closedHeaders,
+        "content-type": "text/plain; charset=utf-8",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return new Response(null, { status: 405, headers: { ...closedHeaders, allow: "GET, HEAD" } });
+    const destination = request.headers.get("sec-fetch-dest");
+    if (destination === "document")
+      return this.denied(
+        request,
+        new ArtifactError("Open this artifact from AllGather to render it.", 403),
+      );
+    if (request.headers.get("service-worker") === "script" || destination === "serviceworker")
+      return this.denied(
+        request,
+        new ArtifactError("Service workers are unavailable in artifact previews", 403),
+      );
+    const url = new URL(request.url);
+    if (url.pathname === "/r3/enter") {
+      try {
+        if (!frameRequest(request) && destination !== null)
+          throw new ArtifactError("Preview sessions start in the workspace frame", 403);
+        const { next, cookie } = this.contexts.enter(request);
+        return new Response(null, {
+          status: 302,
+          headers: { ...closedHeaders, location: next, "set-cookie": cookie },
+        });
+      } catch (error) {
+        return this.denied(request, error);
+      }
     }
-    const policy = previewPolicy(scope);
-    // Resource errors need the same credential-free CORS contract as successful
-    // reads, so a missing published asset stays a visible 404. Gate HTML never
-    // enters this namespace and must remain unreadable to opaque fetches.
-    if (new URL(request.url).pathname.startsWith(`${new URL(previewRoot(scope)).pathname}/files/`))
-      policy.set("access-control-allow-origin", "*");
+    let grant: PreviewGrant;
     try {
-      const response = await this.respond(request, scope);
-      for (const [name, value] of policy) response.headers.set(name, value);
-      // Generated documents/scripts have weak validators and no byte ranges.
-      // Keep native resources on their existing exact-byte/range contract.
+      grant = this.contexts.forRequest(request);
+      const site = request.headers.get("sec-fetch-site");
+      if (site && site !== "same-origin" && !frameRequest(request))
+        throw new ArtifactError("Published files are readable only from their own origin", 403);
+    } catch (error) {
+      return this.denied(request, error);
+    }
+    const base = this.contexts.scope(grant, 0, "");
+    try {
+      const { scope, response } = await this.respond(request, url, grant);
+      for (const [name, value] of previewPolicy(scope ?? base)) response.headers.set(name, value);
       if (
         !response.headers.has("accept-ranges") &&
         /^text\/(html|javascript)\b/.test(response.headers.get("content-type") ?? "")
@@ -105,28 +154,42 @@ export class PreviewHost {
       }
       return response;
     } catch (error) {
-      policy.set("content-type", "text/plain; charset=utf-8");
-      policy.set("cache-control", "no-store");
+      const headers = previewPolicy(base);
+      headers.set("content-type", "text/plain; charset=utf-8");
+      headers.set("cache-control", "no-store");
       return new Response(
         error instanceof ArtifactError ? error.message : "Preview request failed",
-        { status: error instanceof ArtifactError ? error.status : 500, headers: policy },
+        { status: error instanceof ArtifactError ? error.status : 500, headers },
       );
     }
   }
 
-  private runtimeScript(scope: PreviewScope, attributes = ""): string {
-    // Script text is trusted, but literal HTML delimiters in its strings/comments
-    // must not close the element or enter the HTML tokenizer's escaped states.
-    const source = this.support
-      .runtime(scope)
-      .replace(/<\/script/gi, (match) => `<\\/${match.slice(2)}`)
-      .replaceAll("<!--", "<\\!--");
-    return `<script${attributes}>${source}</script>`;
+  private runtime(): { source: string; path: string } {
+    if (!this.script) {
+      const source = this.support.runtime();
+      this.script = {
+        source,
+        path: `/r3/runtime-${createHash("sha256").update(source).digest("hex").slice(0, 32)}.js`,
+      };
+    }
+    return this.script;
   }
 
-  private async respond(request: Request, scope: PreviewScope): Promise<Response> {
-    const root = previewRoot(scope);
-    const path = new URL(request.url).pathname.slice(new URL(root).pathname.length);
+  private runtimeScript(scope: PreviewScope, attributes = ""): string {
+    const config = this.support
+      .config(scope)
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;");
+    return `<script src="${this.runtime().path}" data-r3="${config}"${attributes}></script>`;
+  }
+
+  private async respond(
+    request: Request,
+    url: URL,
+    grant: PreviewGrant,
+  ): Promise<{ scope?: PreviewScope; response: Response }> {
+    const path = url.pathname;
     const plain = (body: string | null, status = 200, headers: HeadersInit = {}) =>
       new Response(request.method === "HEAD" ? null : body, {
         status,
@@ -136,154 +199,133 @@ export class PreviewHost {
           ...headers,
         },
       });
-    if (request.method !== "GET" && request.method !== "HEAD")
-      return plain(null, 405, { allow: "GET, HEAD" });
+    const versioned = (prefix: string) => {
+      const match = new RegExp(`^${prefix}/(\\d{1,9})(?:/(.*))?$`).exec(path);
+      if (!match) return null;
+      let filePath = "";
+      try {
+        filePath = decodeURIComponent(match[2] ?? "");
+      } catch {
+        throw new ArtifactError("Published resource not found", 404);
+      }
+      return { seq: requireSequence(Number(match[1])), filePath };
+    };
     // The blocked check really responds. Success means the browser ignored the
     // allowlist; a 404 or an intentionally broken address is not a policy proof.
-    if (path === "/r3/check" || path === "/outside/check")
-      return plain(null, 204, { "access-control-allow-origin": "*" });
-    if (path === "/r3/gate") {
-      return plain(previewGateDocument(scope), 200, {
-        "content-type": "text/html; charset=utf-8",
-      });
+    if (path === "/r3/check" || path === "/outside/check") return { response: plain(null, 204) };
+    if (path.startsWith("/r3/runtime-")) {
+      const runtime = this.runtime();
+      if (path !== runtime.path) return { response: plain("Published resource not found", 404) };
+      return {
+        response: plain(runtime.source, 200, {
+          "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "private, max-age=31536000, immutable",
+        }),
+      };
     }
-    // The capability authorizes bytes; the trusted workspace gates execution on
-    // browser checks and consent. Bare navigation must not bypass that flow.
-    if (request.headers.get("sec-fetch-dest") === "document")
-      return plain("Open this artifact from AllGather to render it.", 403);
-    // Service workers could substitute their own document responses and remove
-    // the server's policy. No publisher script may register as a service worker.
-    if (
-      request.headers.get("service-worker") === "script" ||
-      request.headers.get("sec-fetch-dest") === "serviceworker"
-    )
-      return plain("Service workers are unavailable in artifact previews", 403);
-    if (path === "/r3/runtime.js" || path === "/r3/utility.js") {
-      const script = path.endsWith("runtime.js")
-        ? this.support.runtime(scope)
-        : this.support.utility(scope);
-      const etag = `W/"${createHash("sha256")
-        .update(JSON.stringify([script, [...previewPolicy(scope)]]))
-        .digest("hex")}"`;
+    if (path === "/r3/utility.js") {
+      const script = this.support.utility(this.contexts.scope(grant, 0, ""));
+      const etag = `W/"${createHash("sha256").update(script).digest("hex")}"`;
       const reused = matchesEntityTag(request, etag);
-      return plain(reused ? null : script, reused ? 304 : 200, {
-        "content-type": "text/javascript; charset=utf-8",
-        "access-control-allow-origin": "*",
-        "cache-control": "private, no-cache",
-        vary: "Sec-Fetch-Dest",
-        etag,
-      });
+      return {
+        response: plain(reused ? null : script, reused ? 304 : 200, {
+          "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "private, no-cache",
+          etag,
+        }),
+      };
     }
-    if (path === "/r3/markdown") {
-      const filePath = requireArtifactPath(new URL(request.url).searchParams.get("path"));
-      const file = this.artifacts.file(scope.artifactId, scope.versionSeq, filePath);
-      if (!file.renderedHash) return plain("Retained Markdown document not found", 404);
-      const resource = this.artifacts.resource(scope.artifactId, scope.versionSeq, filePath, true);
-      return new Response(
-        request.method === "HEAD" ? null : new Uint8Array(await resource.read()),
-        {
-          headers: {
-            "content-type": "text/plain; charset=utf-8",
-            "cache-control": "no-store",
-            "access-control-allow-origin": "*",
-            "content-disposition": "attachment",
-          },
-        },
-      );
+    const gate = versioned("/r3/gate");
+    if (gate) {
+      this.artifacts.version(grant.artifactId, gate.seq);
+      const scope = this.contexts.scope(grant, gate.seq, "");
+      return {
+        scope,
+        response: plain(previewGateDocument(scope), 200, {
+          "content-type": "text/html; charset=utf-8",
+        }),
+      };
     }
-    if (path === "/r3/media" && scope.presentation === "media") {
-      const file = this.artifacts.file(scope.artifactId, scope.versionSeq, scope.entryPath);
+    const mediaDocument = versioned("/r3/media");
+    if (mediaDocument) {
+      const filePath = requireArtifactPath(mediaDocument.filePath);
+      const file = this.artifacts.file(grant.artifactId, mediaDocument.seq, filePath);
       const kind = artifactMediaKind(file.mediaType);
-      if (!kind) return plain("Media resource not found", 404);
+      if (!kind) return { response: plain("Media resource not found", 404) };
+      const scope = this.contexts.scope(grant, mediaDocument.seq, filePath, true);
       const tag = kind === "image" ? "img" : kind;
-      // SVG bytes are an image resource on the isolated origin, never inline
+      // SVG bytes are an image resource on the artifact origin, never inline
       // markup or an application-origin blob document.
-      const src = previewDocumentUrl(scope, scope.entryPath)
+      const src = previewFileUrl(scope, filePath)
         .replaceAll("&", "&amp;")
         .replaceAll('"', "&quot;");
       const layout =
         kind === "video"
           ? "html{overflow:hidden}video{display:block;width:100%;height:auto}"
           : "body{min-height:100vh;display:grid;place-items:center}img{max-width:100%;max-height:100vh}audio{width:min(90%,40rem)}";
-      return plain(
-        `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Media preview</title><style>body{margin:0;background:#171717}${layout}</style><${tag} src="${src}" ${kind === "image" ? 'alt="Published image"' : 'controls preload="metadata"'}${kind === "video" ? " muted" : ""}></${tag}>${this.runtimeScript(scope)}</html>`,
-        200,
-        { "content-type": "text/html; charset=utf-8" },
-      );
+      return {
+        scope,
+        response: plain(
+          `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Media preview</title><style>body{margin:0;background:#171717}${layout}</style><${tag} src="${src}" ${kind === "image" ? 'alt="Published image"' : 'controls preload="metadata"'}${kind === "video" ? " muted" : ""}></${tag}>${this.runtimeScript(scope)}</html>`,
+          200,
+          { "content-type": "text/html; charset=utf-8" },
+        ),
+      };
     }
-    if (!path.startsWith("/files/")) return plain("Published resource not found", 404);
+    const published = versioned("/v");
+    if (!published) return { response: plain("Published resource not found", 404) };
     let filePath: string;
     try {
-      filePath = requireArtifactPath(decodeURIComponent(path.slice("/files/".length)));
+      filePath = requireArtifactPath(published.filePath);
     } catch {
-      return plain("Published resource not found", 404);
+      return { response: plain("Published resource not found", 404) };
     }
-    const file = this.artifacts.file(scope.artifactId, scope.versionSeq, filePath);
-    const destination = request.headers.get("sec-fetch-dest");
-    const document =
-      destination === "document" || destination === "iframe" || destination === "frame";
-    const html = document && (!!file.renderedHash || file.mediaType.split(";")[0] === "text/html");
-    // A retained document is immutable, but its executable response includes
-    // context-scoped support and policy. Revalidate after authorization, before
-    // reading or rewriting any published bytes.
-    const etag = html
-      ? `W/"${createHash("sha256")
-          .update(
-            JSON.stringify([
-              HTML_TEMPLATE_REVISION,
-              file.renderedHash ?? file.hash,
-              !!file.renderedHash,
-              scope.id,
-              this.support.runtime(scope),
-              this.support.utility(scope),
-              [...previewPolicy(scope)],
-            ]),
-          )
-          .digest("hex")}"`
-      : null;
-    const documentHeaders = {
+    const file = this.artifacts.file(grant.artifactId, published.seq, filePath);
+    const scope = this.contexts.scope(grant, published.seq, filePath);
+    const html =
+      frameRequest(request) &&
+      (!!file.renderedHash || file.mediaType.split(";")[0] === "text/html");
+    if (!html) {
+      const response = await artifactResourceResponse(
+        this.artifacts,
+        request,
+        grant.artifactId,
+        published.seq,
+        filePath,
+        { inline: true },
+      );
+      response.headers.set("vary", "Sec-Fetch-Dest");
+      return { scope, response };
+    }
+    const rendered = !!file.renderedHash;
+    const script = this.runtimeScript(scope, rendered ? " data-r3-markdown" : "");
+    const etag = `W/"${createHash("sha256")
+      .update(
+        JSON.stringify([
+          HTML_TEMPLATE_REVISION,
+          file.renderedHash ?? file.hash,
+          script,
+          [...previewPolicy(scope)],
+        ]),
+      )
+      .digest("hex")}"`;
+    const headers = {
       "cache-control": "private, no-cache",
       "content-type": "text/html; charset=utf-8",
       vary: "Sec-Fetch-Dest",
-      etag: etag ?? "",
+      etag,
     };
-    if (etag && matchesEntityTag(request, etag))
-      return new Response(null, { status: 304, headers: documentHeaders });
-    if (html && file.renderedHash) {
-      // Markdown bytes arrive from the trusted parent cache after its gate. This
-      // empty shell keeps the native document URL and real response policy.
-      return plain(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${this.runtimeScript(scope, " data-r3-markdown data-r3-markdown-shell")}</body></html>`,
-        200,
-        documentHeaders,
-      );
-    }
-    if (html) {
-      if (request.method === "HEAD") return new Response(null, { headers: documentHeaders });
-      const template = await this.templates.get(file.hash, () =>
-        this.artifacts.resource(scope.artifactId, scope.versionSeq, filePath).read(),
-      );
-      return new Response(
-        new Blob([
-          '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script type="application/json" id="r3-document-source">',
-          template.beforeUrl,
-          templateUrl(`${root}/r3/utility.js`),
-          template.afterUrl,
-          `</script>${this.runtimeScript(scope, " data-r3-html-shell")}</head><body></body></html>`,
-        ]),
-        { headers: documentHeaders },
-      );
-    }
-    const response = await artifactResourceResponse(
-      this.artifacts,
-      request,
-      scope.artifactId,
-      scope.versionSeq,
-      filePath,
-      { inline: true },
+    if (matchesEntityTag(request, etag))
+      return { scope, response: new Response(null, { status: 304, headers }) };
+    if (request.method === "HEAD") return { scope, response: new Response(null, { headers }) };
+    const template = await this.templates.get(
+      `${rendered ? "rendered" : "html"}:${file.renderedHash ?? file.hash}`,
+      () => this.artifacts.resource(grant.artifactId, published.seq, filePath, rendered).read(),
+      rendered ? "last" : "first",
     );
-    response.headers.set("vary", "Sec-Fetch-Dest");
-    response.headers.set("access-control-allow-origin", "*");
-    return response;
+    return {
+      scope,
+      response: new Response(new Blob([template.before, script, template.after]), { headers }),
+    };
   }
 }

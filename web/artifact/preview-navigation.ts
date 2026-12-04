@@ -52,9 +52,16 @@ export function installPreviewNavigation(
     if (destination.origin !== root.origin || !destination.pathname.startsWith(root.pathname)) {
       if (destination.protocol !== "http:" && destination.protocol !== "https:") return;
       event.preventDefault();
+      const address =
+        destination.origin === root.origin
+          ? new URL(
+              destination.pathname + destination.search + destination.hash,
+              config.applicationOrigin,
+            )
+          : destination;
       connection.send({
         type: "r3-preview-open-link",
-        href: destination.href,
+        href: address.href,
         newTab: event.ctrlKey || event.metaKey || event.shiftKey || target.target === "_blank",
       });
       return;

@@ -1,19 +1,18 @@
 import type { ArtifactPreviewNetwork } from "../shared/artifacts.ts";
-import { type PreviewScope, previewRoot } from "./preview-contexts.ts";
+import type { PreviewScope } from "./preview-contexts.ts";
 
 // Serialized as r3-owned code, never combined with publisher-provided strings.
 // Keep this function closed over only its explicit parameters and browser APIs.
 function checkPreviewBrowser({
   applicationOrigin,
-  contextId,
   root,
   network,
 }: {
   applicationOrigin: string;
-  contextId: string;
   root: string;
   network: ArtifactPreviewNetwork;
 }) {
+  const contextId = window.name;
   const report = (
     state: "ready" | "unsupported" | "error",
     message: string,
@@ -49,7 +48,7 @@ function checkPreviewBrowser({
   };
   void (async () => {
     try {
-      if (!isSecureContext || globalThis.origin !== "null") {
+      if (!isSecureContext || globalThis.origin !== root) {
         report("unsupported", "Open AllGather over HTTPS or localhost to use rendered previews.");
         return;
       }
@@ -98,8 +97,7 @@ function checkPreviewBrowser({
 export function previewGateDocument(scope: PreviewScope): string {
   const params = JSON.stringify({
     applicationOrigin: scope.applicationOrigin,
-    contextId: scope.id,
-    root: previewRoot(scope),
+    root: scope.origin,
     network: scope.network,
   }).replaceAll("<", "\\u003c");
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AllGather preview</title><style>body{font:16px system-ui,sans-serif;margin:0;padding:2rem;color:#525252;background:#fafafa}p{max-width:38rem;line-height:1.6}</style><body><p>Checking preview isolation…</p><script>(${checkPreviewBrowser.toString()})(${params})</script></body></html>`;

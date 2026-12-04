@@ -88,7 +88,7 @@ export function previewCaptureConstraints(value: unknown): MediaStreamConstraint
 }
 
 export async function previewIceComplete(peer: RTCPeerConnection): Promise<void> {
-  // Also serialized into the opaque preview; keep this helper closure-free.
+  // Also serialized into the artifact preview; keep this helper closure-free.
   if (peer.iceGatheringState === "complete") return;
   await new Promise<void>((resolve, reject) => {
     const done = () => {

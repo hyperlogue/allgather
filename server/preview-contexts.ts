@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import { isIP } from "node:net";
 import { ArtifactError, requireArtifactPath } from "../shared/artifact-validation.ts";
 import {
   type ArtifactPreviewContext,
@@ -7,76 +6,89 @@ import {
   artifactMediaKind,
 } from "../shared/artifacts.ts";
 import type { ArtifactStore } from "./artifact-store.ts";
+import { artifactHostPattern } from "./config.ts";
 
-const CONTEXT_TTL = 60 * 60 * 1000;
-const MAX_CONTEXTS = 512;
-const resumeKey = (id: string) => `r${createHash("sha256").update(id).digest("hex").slice(0, 32)}`;
-export const PREVIEW_PREFIX = "/__r3_preview/";
+const TICKET_TTL = 60 * 1000;
+const GRANT_TTL = 12 * 60 * 60 * 1000;
+const MAX_TICKETS = 512;
+const MAX_GRANTS = 512;
+export const PREVIEW_COOKIE = "__Host-allgather_artifact";
 
-function localOrigin(url: URL): boolean {
-  return (
-    url.hostname === "localhost" ||
-    url.hostname.endsWith(".localhost") ||
-    url.hostname === "[::1]" ||
-    (isIP(url.hostname) === 4 && url.hostname.startsWith("127."))
-  );
+export interface PreviewOrigins {
+  artifactUrl: string;
+  applicationOrigin: string;
 }
-function secureOrigin(value: string): URL {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new ArtifactError("Invalid preview or application origin");
-  }
-  const local = localOrigin(url);
-  if (
-    (url.protocol !== "https:" && !(url.protocol === "http:" && local)) ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  )
-    throw new ArtifactError(
-      "Preview hosting requires an HTTPS origin or an HTTP loopback origin, without credentials or a URL path",
-    );
-  return url;
-}
-
 export interface PreviewScope {
-  readonly id: string;
   readonly artifactId: string;
   readonly versionSeq: number;
   readonly origin: string;
   readonly applicationOrigin: string;
   readonly entryPath: string;
   readonly presentation: "document" | "media";
-  readonly network: ArtifactPreviewNetwork;
-  readonly expiresAt: number;
+  readonly network: "blocked" | "external";
+}
+interface Ticket {
+  artifactId: string;
+  versionSeq: number;
+  external: boolean;
+  origin: string;
+  applicationOrigin: string;
+  expiresAt: number;
+}
+export interface PreviewGrant {
+  readonly token: string;
+  readonly artifactId: string;
+  readonly origin: string;
+  readonly applicationOrigin: string;
+  externalVersion: number | null;
+  expiresAt: number;
 }
 
-export function previewDocumentUrl(
-  scope: Pick<PreviewScope, "origin" | "id">,
-  path: string,
-): string {
-  requireArtifactPath(path);
-  return `${previewRoot(scope)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+const token = () => randomBytes(32).toString("base64url");
+const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+export const artifactLabel = (artifactId: string) =>
+  createHash("sha256").update(artifactId).digest("hex").slice(0, 32);
+export function artifactOrigin(artifactUrl: string, artifactId: string): string {
+  const { scheme, base, port } = artifactHostPattern(artifactUrl);
+  return `${scheme}://${artifactLabel(artifactId)}.${base}${port ? `:${port}` : ""}`;
+}
+export function loopbackArtifactUrl(applicationOrigin: string): string {
+  const url = new URL(applicationOrigin);
+  if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+    throw new ArtifactError("Artifact previews need a configured artifact URL");
+  return `http://*.artifact.localhost${url.port ? `:${url.port}` : ""}`;
+}
+export const previewFileUrl = (scope: Pick<PreviewScope, "origin" | "versionSeq">, path: string) =>
+  `${scope.origin}/v/${scope.versionSeq}/${encodePath(requireArtifactPath(path))}`;
+
+function cookieToken(request: Request): string | null {
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const [name, ...value] = part.trim().split("=");
+    if (name === PREVIEW_COOKIE) return value.join("=") || null;
+  }
+  return null;
+}
+function requestHost(request: Request): string {
+  const host = request.headers.get("host") ?? new URL(request.url).host;
+  if (/[\s\\/@?#]/.test(host)) throw new ArtifactError("Preview unavailable", 404);
+  return host.toLowerCase();
 }
 
-export function previewRoot(scope: Pick<PreviewScope, "origin" | "id">): string {
-  return `${scope.origin}${PREVIEW_PREFIX}${scope.id}`;
-}
-
-// Random path capabilities identify a single immutable publication. Browser
-// isolation comes from the opaque sandbox, not URL paths or shared storage.
 export class PreviewContexts {
-  private readonly contexts = new Map<string, PreviewScope>();
-  private readonly alternatives = new Map<string, string>();
-  private readonly resumable = new Map<string, string>();
+  private readonly tickets = new Map<string, Ticket>();
+  private readonly grants = new Map<string, PreviewGrant>();
+  private origins: PreviewOrigins | null = null;
   constructor(
     private readonly artifacts: ArtifactStore,
     private readonly now: () => number = Date.now,
   ) {}
+
+  configure(origins: PreviewOrigins): void {
+    artifactHostPattern(origins.artifactUrl);
+    this.origins = origins;
+    this.close();
+  }
 
   create(
     artifactId: string,
@@ -85,10 +97,15 @@ export class PreviewContexts {
     applicationOrigin: string,
     network: unknown = "blocked",
   ): ArtifactPreviewContext {
-    const app = secureOrigin(applicationOrigin);
-    const version = this.artifacts.version(artifactId, versionSeq);
     if (network !== "blocked" && network !== "compatible" && network !== "external")
       throw new ArtifactError("Preview network must be blocked, compatible, or external");
+    const origins = this.origins ?? {
+      artifactUrl: loopbackArtifactUrl(applicationOrigin),
+      applicationOrigin,
+    };
+    if (origins.applicationOrigin !== applicationOrigin)
+      throw new ArtifactError("Previews open only from the configured application origin", 403);
+    const version = this.artifacts.version(artifactId, versionSeq);
     if (network === "external" && version.kind !== "html")
       throw new ArtifactError("Only HTML artifacts can allow external connections");
     if (version.kind === "diff")
@@ -98,153 +115,132 @@ export class PreviewContexts {
     if (!media && !file.renderedHash && file.mediaType.split(";")[0] !== "text/html")
       throw new ArtifactError("This publication has no rendered document at that path");
     this.expire();
-    if (this.contexts.size >= MAX_CONTEXTS)
-      throw new ArtifactError("Too many open preview contexts", 413);
-    const id = `p${randomBytes(24).toString("hex")}`;
-    const origin = app.origin;
-    const scope: PreviewScope = Object.freeze({
-      id,
+    if (this.tickets.size >= MAX_TICKETS)
+      throw new ArtifactError("Too many pending preview requests", 429);
+    const origin = artifactOrigin(origins.artifactUrl, artifactId);
+    const ticket = token();
+    this.tickets.set(ticket, {
       artifactId,
       versionSeq,
-      entryPath: path,
-      presentation: media ? "media" : "document",
-      network,
+      external: network === "external",
       origin,
-      applicationOrigin: app.origin,
-      expiresAt: this.now() + CONTEXT_TTL,
+      applicationOrigin,
+      expiresAt: this.now() + TICKET_TTL,
     });
-    this.contexts.set(id, scope);
-    this.resumable.set(resumeKey(id), id);
-    return this.describe(scope);
-  }
-
-  // Call only after application authentication. A hint cannot name a resource
-  // capability and cannot renew a different publication, origin, path or policy.
-  resume(keys: string[], artifactId: string, seq: number, path: string, applicationOrigin: string) {
-    this.expire();
-    const result: ArtifactPreviewContext[] = [];
-    for (const key of keys) {
-      const id = this.resumable.get(key);
-      const scope = id ? this.contexts.get(id) : undefined;
-      if (
-        scope &&
-        scope.artifactId === artifactId &&
-        scope.versionSeq === seq &&
-        scope.entryPath === path &&
-        scope.applicationOrigin === applicationOrigin &&
-        scope.presentation === "document" &&
-        scope.network !== "external"
-      )
-        result.push(this.renew(scope.id));
-    }
-    return result;
-  }
-
-  // The HTML request cannot read localStorage consent. Prepare both restrictive
-  // modes; the first preview request retires the unused alternative. External
-  // access is never prepared by navigation. Existing expiry/capacity bounds apply.
-  prepare(artifactId: string, seq: number, path: string, applicationOrigin: string) {
-    const blocked = this.create(artifactId, seq, path, applicationOrigin, "blocked");
-    try {
-      const compatible = this.create(artifactId, seq, path, applicationOrigin, "compatible");
-      this.alternatives.set(blocked.id, compatible.id);
-      this.alternatives.set(compatible.id, blocked.id);
-      return { applicationOrigin, blocked, compatible };
-    } catch (error) {
-      this.revoke(blocked.id);
-      throw error;
-    }
-  }
-
-  private describe(scope: PreviewScope): ArtifactPreviewContext {
+    const scope = { origin, versionSeq };
     return {
-      id: scope.id,
-      resumeKey: resumeKey(scope.id),
-      artifactId: scope.artifactId,
-      versionSeq: scope.versionSeq,
-      origin: scope.origin,
-      resourceRoot: `${previewRoot(scope)}/files/`,
-      documentUrl:
-        scope.presentation === "media"
-          ? `${previewRoot(scope)}/r3/media`
-          : previewDocumentUrl(scope, scope.entryPath),
-      gateUrl: `${previewRoot(scope)}/r3/gate`,
-      utilityUrl: `${previewRoot(scope)}/r3/utility.js`,
-      presentation: scope.presentation,
-      network: scope.network,
-      expiresAt: new Date(scope.expiresAt).toISOString(),
+      id: randomBytes(16).toString("hex"),
+      artifactId,
+      versionSeq,
+      origin,
+      resourceRoot: `${origin}/v/${versionSeq}/`,
+      documentUrl: media
+        ? `${origin}/r3/media/${versionSeq}/${encodePath(path)}`
+        : previewFileUrl(scope, path),
+      gateUrl: `${origin}/r3/gate/${versionSeq}`,
+      enterUrl: `${origin}/r3/enter?ticket=${ticket}&next=`,
+      presentation: media ? "media" : "document",
+      network: network as ArtifactPreviewNetwork,
+    };
+  }
+
+  enter(request: Request): { grant: PreviewGrant; next: string; cookie: string } {
+    const url = new URL(request.url);
+    const ticket = this.tickets.get(url.searchParams.get("ticket") ?? "");
+    this.tickets.delete(url.searchParams.get("ticket") ?? "");
+    if (!ticket || ticket.expiresAt <= this.now())
+      throw new ArtifactError("Preview ticket expired or already used", 401);
+    if (requestHost(request) !== new URL(ticket.origin).host)
+      throw new ArtifactError("Preview unavailable", 404);
+    const next = url.searchParams.get("next") ?? "";
+    let target: URL;
+    try {
+      target = new URL(next, `${ticket.origin}/`);
+    } catch {
+      throw new ArtifactError("Invalid preview destination");
+    }
+    if (
+      !next.startsWith("/") ||
+      target.origin !== ticket.origin ||
+      !/^\/(?:v|r3\/gate|r3\/media)\//.test(target.pathname)
+    )
+      throw new ArtifactError("Invalid preview destination");
+    this.artifacts.version(ticket.artifactId, ticket.versionSeq);
+    this.expire();
+    const held = this.grants.get(cookieToken(request) ?? "");
+    let grant =
+      held && held.artifactId === ticket.artifactId && held.origin === ticket.origin ? held : null;
+    if (!grant) {
+      if (this.grants.size >= MAX_GRANTS) {
+        const oldest = [...this.grants.values()].sort((a, b) => a.expiresAt - b.expiresAt)[0];
+        if (oldest) this.grants.delete(oldest.token);
+      }
+      grant = {
+        token: token(),
+        artifactId: ticket.artifactId,
+        origin: ticket.origin,
+        applicationOrigin: ticket.applicationOrigin,
+        externalVersion: null,
+        expiresAt: 0,
+      };
+      this.grants.set(grant.token, grant);
+    }
+    grant.expiresAt = this.now() + GRANT_TTL;
+    grant.externalVersion = ticket.external ? ticket.versionSeq : null;
+    return {
+      grant,
+      next: target.pathname + target.search + target.hash,
+      cookie: `${PREVIEW_COOKIE}=${grant.token}; Path=/; Max-Age=${GRANT_TTL / 1000}; Secure; HttpOnly; SameSite=None; Partitioned`,
+    };
+  }
+
+  forRequest(request: Request): PreviewGrant {
+    const grant = this.grants.get(cookieToken(request) ?? "");
+    if (!grant || grant.expiresAt <= this.now()) {
+      if (grant) this.grants.delete(grant.token);
+      throw new ArtifactError("Preview session expired or unavailable", 401);
+    }
+    if (requestHost(request) !== new URL(grant.origin).host)
+      throw new ArtifactError("Preview session expired or unavailable", 401);
+    grant.expiresAt = this.now() + GRANT_TTL;
+    return grant;
+  }
+
+  scope(grant: PreviewGrant, versionSeq: number, entryPath: string, media = false): PreviewScope {
+    return {
+      artifactId: grant.artifactId,
+      versionSeq,
+      origin: grant.origin,
+      applicationOrigin: grant.applicationOrigin,
+      entryPath,
+      presentation: media ? "media" : "document",
+      network: grant.externalVersion === versionSeq ? "external" : "blocked",
     };
   }
 
   private expire(): void {
-    for (const scope of this.contexts.values())
-      if (scope.expiresAt <= this.now()) this.revoke(scope.id);
-  }
-
-  private get(id: string): PreviewScope {
-    const scope = this.contexts.get(id);
-    if (!scope || scope.expiresAt <= this.now()) {
-      this.revoke(id);
-      throw new ArtifactError("Preview context expired or unavailable", 404);
-    }
-    try {
-      this.artifacts.version(scope.artifactId, scope.versionSeq);
-    } catch (error) {
-      this.revoke(id);
-      throw error;
-    }
-    return scope;
-  }
-
-  forRequest(request: Request, applicationOrigins?: ReadonlySet<string>): PreviewScope {
-    const host = request.headers.get("host");
-    if (!host || /[\s\\/@?#]/.test(host))
-      throw new ArtifactError("Preview context unavailable", 404);
-    const id = new URL(request.url).pathname.match(/^\/__r3_preview\/(p[0-9a-f]{48})(?:\/|$)/)?.[1];
-    if (!id) throw new ArtifactError("Preview context unavailable", 404);
-    const scope = this.get(id);
-    let origin: URL;
-    try {
-      origin = new URL(`${new URL(scope.origin).protocol}//${host}`);
-    } catch {
-      throw new ArtifactError("Preview context unavailable", 404);
-    }
-    if (
-      scope.origin !== origin.origin &&
-      !(scope.origin === scope.applicationOrigin && applicationOrigins?.has(scope.origin))
-    )
-      throw new ArtifactError("Preview context unavailable", 404);
-    const alternative = this.alternatives.get(scope.id);
-    if (alternative) this.revoke(alternative);
-    return scope;
-  }
-
-  renew(id: string): ArtifactPreviewContext {
-    const scope = Object.freeze({ ...this.get(id), expiresAt: this.now() + CONTEXT_TTL });
-    this.contexts.set(id, scope);
-    return this.describe(scope);
-  }
-  revoke(id: string): void {
-    this.resumable.delete(resumeKey(id));
-    const alternative = this.alternatives.get(id);
-    if (alternative) this.alternatives.delete(alternative);
-    this.alternatives.delete(id);
-    this.contexts.delete(id);
+    const now = this.now();
+    for (const [id, ticket] of this.tickets) if (ticket.expiresAt <= now) this.tickets.delete(id);
+    for (const grant of this.grants.values())
+      if (grant.expiresAt <= now) this.grants.delete(grant.token);
   }
   revokeArtifact(id: string): void {
-    for (const scope of this.contexts.values()) if (scope.artifactId === id) this.revoke(scope.id);
+    for (const [key, ticket] of this.tickets)
+      if (ticket.artifactId === id) this.tickets.delete(key);
+    for (const grant of this.grants.values())
+      if (grant.artifactId === id) this.grants.delete(grant.token);
   }
   close(): void {
-    this.contexts.clear();
-    this.alternatives.clear();
-    this.resumable.clear();
+    this.tickets.clear();
+    this.grants.clear();
   }
 }
 
-export function previewPolicy(scope: PreviewScope): Headers {
-  const root = previewRoot(scope);
+export function previewPolicy(
+  scope: Pick<PreviewScope, "origin" | "applicationOrigin" | "network">,
+): Headers {
   const external = scope.network === "external";
-  const resources = external ? `${root}/ http: https:` : `${root}/`;
+  const resources = external ? "'self' http: https:" : "'self'";
   const headers = new Headers({
     "Content-Security-Policy": [
       "default-src 'none'",
@@ -253,29 +249,27 @@ export function previewPolicy(scope: PreviewScope): Headers {
       `img-src ${resources} blob: data:`,
       `font-src ${resources} blob: data:`,
       `media-src ${resources} blob: data:`,
-      // Let the real allowlist, rather than CSP, enforce the gate's denied probe.
-      `connect-src ${scope.origin}${external ? " http: https: ws: wss:" : ""}`,
-      "worker-src 'none'",
+      `connect-src 'self'${external ? " http: https: ws: wss:" : ""}`,
+      "worker-src 'self' blob:",
       "frame-src 'none'",
       "object-src 'none'",
-      `base-uri ${root}/files/`,
+      "base-uri 'self'",
       "form-action 'none'",
       `frame-ancestors ${scope.applicationOrigin}`,
-      "sandbox allow-scripts allow-downloads",
+      "sandbox allow-scripts allow-same-origin allow-downloads allow-forms",
       ...(external ? [] : ["webrtc 'block'"]),
     ].join("; "),
     "Permissions-Policy": "camera=(), microphone=(), display-capture=()",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Origin-Agent-Cluster": "?1",
     "X-DNS-Prefetch-Control": "off",
   });
-  // Never grant an exception by changing an existing context. A new, explicitly
-  // requested HTML context owns its policy for its entire lifetime.
   if (!external)
     headers.set(
       "Connection-Allowlist",
-      `("${root}/files/*" "${root}/r3/*"); webrtc=block; redirects=block`,
+      `("${scope.origin}/v/*" "${scope.origin}/r3/*"); webrtc=block; redirects=block`,
     );
   return headers;
 }

@@ -11,6 +11,7 @@ import { ClientAccess } from "./client-access.ts";
 import { mcpResponse } from "./mcp.ts";
 import { McpPairings, pairingHtml } from "./mcp-pairing.ts";
 import { isPublicRoute, listenerRejection } from "./network.ts";
+import { loopbackArtifactUrl } from "./preview-contexts.ts";
 import { RateLimits } from "./rate-limits.ts";
 import { TowerEnrollment } from "./tower-enrollment.ts";
 import type { Workspace } from "./workspace.ts";
@@ -27,17 +28,8 @@ export class Updates {
     };
   }
 }
-const applicationPolicy = (ancestors: string) =>
-  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self'; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
-const securityHeaders = (path: string): Record<string, string> => ({
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-  "X-Frame-Options": "DENY",
-  "Content-Security-Policy": applicationPolicy("'none'"),
-  "Cache-Control": "no-store",
-  "Cross-Origin-Resource-Policy": "same-origin",
-  ...(path.startsWith("/oauth/") ? {} : { "Cross-Origin-Opener-Policy": "same-origin" }),
-});
+const applicationPolicy = (ancestors: string, artifacts: string) =>
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' ${artifacts}; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
 export function createApp(
   workspace: Workspace,
   auth: Auth,
@@ -47,9 +39,26 @@ export function createApp(
     backup?: () => ReadableStream<Uint8Array>;
     peer?: (r: Request) => string;
     surface?: "private" | "public";
+    artifactUrl?: () => string;
   } = {},
 ) {
   const app = new Hono();
+  const artifactFrames = () => {
+    try {
+      return (options.artifactUrl ?? (() => loopbackArtifactUrl(auth.baseUrl)))();
+    } catch {
+      return "";
+    }
+  };
+  const securityHeaders = (path: string): Record<string, string> => ({
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": applicationPolicy("'none'", artifactFrames()),
+    "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    ...(path.startsWith("/oauth/") ? {} : { "Cross-Origin-Opener-Policy": "same-origin" }),
+  });
   const enrollment = new TowerEnrollment(workspace, auth.baseUrl);
   const pairings = new McpPairings(workspace.db, auth);
   const cliPairings = new CliPairings(workspace.db, auth);
@@ -609,7 +618,7 @@ export function createApp(
     const page = await (options.assets?.(c.req.raw) ?? c.text("Not found", 404));
     const headers = new Headers(page.headers);
     headers.set("X-Frame-Options", "SAMEORIGIN");
-    headers.set("Content-Security-Policy", applicationPolicy("'self'"));
+    headers.set("Content-Security-Policy", applicationPolicy("'self'", artifactFrames()));
     return new Response(page.body, { status: page.status, headers });
   });
   app.all("*", (c) => options.assets?.(c.req.raw) ?? new Response("Not found", { status: 404 }));

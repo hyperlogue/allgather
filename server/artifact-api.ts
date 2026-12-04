@@ -19,7 +19,6 @@ import { artifactJson, artifactJsonResponse } from "./artifact-http.ts";
 import { artifactResourceResponse } from "./artifact-resources.ts";
 import { parseArtifactSearch } from "./artifact-search.ts";
 import { artifactSourceResponse } from "./artifact-source.ts";
-import { artifactBlobPath, artifactBlobResponse } from "./asset-relay.ts";
 import type { Auth } from "./auth.ts";
 import { listThemes, themeStyle } from "./highlight.ts";
 import { renderStoredPatch, storedPatchContext } from "./patch-content.ts";
@@ -56,12 +55,7 @@ export function artifactApi(
         w.access.require(w.access.artifact(id));
       }
       if (c.req.path === "/api/library-summary") w.access.require(w.access.global());
-      if (
-        (c.req.path.startsWith("/api/previews/") ||
-          c.req.path.endsWith("/previews") ||
-          c.req.path.startsWith("/api/artifact-blobs/")) &&
-        p.inlet !== "browser"
-      )
+      if (c.req.path.endsWith("/previews") && p.inlet !== "browser")
         throw new AppError("forbidden", "Interactive previews require the owner browser", 403);
       await next();
     });
@@ -280,9 +274,6 @@ export function artifactApi(
       c.req.query("theme"),
     ),
   );
-  get(artifactBlobPath(":hash"), (c) =>
-    artifactBlobResponse(c, service.store, () => w.access.projectSql("a.project_id")),
-  );
   get("/api/artifacts/:id/versions/:seq/resource", (c) =>
     artifactResourceResponse(
       service.store,
@@ -334,15 +325,6 @@ export function artifactApi(
       ),
       201,
     );
-  });
-  api.patch("/api/previews/:id", (c) => {
-    principal(c);
-    return json(service.previews.renew(param(c, "id")));
-  });
-  api.delete("/api/previews/:id", (c) => {
-    principal(c);
-    service.previews.revoke(param(c, "id"));
-    return json({ ok: true });
   });
   get("/api/artifacts/:id/attachments/:image", async (c) => {
     const { attachment, bytes } = await service.store.attachments.read(

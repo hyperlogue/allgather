@@ -1,4 +1,4 @@
-// Shared by the workspace and the opaque preview. Serialized into the preview
+// Shared by the workspace and the artifact preview. Serialized into the preview
 // runtime: keep dependencies inside the function or pass them explicitly.
 export function observeTextSelection(
   select: (range: Range, touch: boolean) => boolean,

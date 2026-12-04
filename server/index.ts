@@ -14,7 +14,7 @@ import { createApp, Updates } from "./app.ts";
 import { loadAssets, watchAssets } from "./assets.ts";
 import { Auth } from "./auth.ts";
 import { backupWorkspace } from "./backup.ts";
-import { type Config, config } from "./config.ts";
+import { artifactHostLabel, type Config, config } from "./config.ts";
 import { startLocalControl } from "./control.ts";
 import { Gateways } from "./gateways.ts";
 import { NativeGit } from "./native-git.ts";
@@ -109,14 +109,19 @@ export async function startServer(overrides: Partial<Config> = {}) {
       idleTimeout: 60,
       maxRequestBodySize: 200 * 1024 * 1024,
       fetch(request, server) {
-        const rejected = listenerRejection(request, settings.ownerUrl, "private");
+        const host = request.headers.get("host") ?? new URL(request.url).host;
+        const artifactHost = artifactHostLabel(settings.artifactUrl, host) !== null;
+        const rejected = listenerRejection(
+          request,
+          artifactHost ? `http://${host}` : settings.ownerUrl,
+          "private",
+        );
         if (rejected) return rejected;
         const peer = ownerNetwork.client(server.requestIP(request)?.address ?? "", request.headers);
         if (!ownerNetwork.allowsPrivate(peer))
           return new Response("Private network required", { status: 403 });
         peers.set(request, peer!);
-        if (new URL(request.url).pathname.startsWith("/__r3_preview/"))
-          return workspace.artifacts!.previews.fetch(request, new Set([settings.ownerUrl]));
+        if (artifactHost) return workspace.artifacts!.previews.fetch(request);
         if (new URL(request.url).pathname === "/tower") {
           const data = tower?.authenticate(request);
           if (!data) return new Response("Machine authentication required", { status: 401 });
@@ -146,7 +151,12 @@ export async function startServer(overrides: Partial<Config> = {}) {
       const url = new URL(settings.ownerUrl);
       url.port = String(settings.port);
       settings.ownerUrl = url.origin;
+      settings.artifactUrl = settings.artifactUrl.replace(/:0$/, `:${settings.port}`);
     }
+    workspace.artifacts?.previews.configure({
+      artifactUrl: settings.artifactUrl,
+      applicationOrigin: settings.ownerUrl,
+    });
     try {
       if (settings.mcpUrl && settings.mcpPort !== null) {
         mcpServer = Bun.serve({
@@ -180,6 +190,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         assets,
         peer: (r) => peers.get(r) ?? "unknown",
         backup: () => backupWorkspace(workspace),
+        artifactUrl: () => settings.artifactUrl,
       });
       if (mcpServer)
         publicApp = createApp(workspace, auth, updates, {

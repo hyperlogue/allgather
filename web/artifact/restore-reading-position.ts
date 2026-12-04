@@ -1,6 +1,6 @@
 import type { ReadingPosition } from "./reading-position.ts";
 
-// Also serialized into the opaque preview. Wait for asynchronous layout, while
+// Also serialized into the artifact preview. Wait for asynchronous layout, while
 // allowing an explicit jump or the reader's next gesture to take over.
 export function restoreReadingPosition(
   view: Window | HTMLElement,

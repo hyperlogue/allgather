@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArtifactApiError } from "../../../shared/artifact-client.ts";
 import {
   type ArtifactFile,
   type ArtifactPreviewContext,
@@ -17,13 +16,10 @@ import type {
 } from "../../../shared/preview-protocol.ts";
 import { useDarkTheme } from "../../theme.ts";
 import { artifactApi } from "../artifact-api.ts";
-import { artifactLocalStorage } from "../artifact-local-storage.ts";
 import type { ArtifactRenderedPaneProps } from "../artifact-page.tsx";
 import { useArtifactUI } from "../artifact-ui-context.tsx";
-import { relayedAssetCall } from "../asset-relay/workspace.ts";
 import { t, useLocale } from "../i18n.ts";
 import { keysSuspended } from "../keys.ts";
-import { markdownCache } from "../markdown-cache.ts";
 import { previewBridgeCall, previewLocator, previewSelectionPosition } from "../preview-bridge.ts";
 import { PreviewCapture } from "../preview-capture.ts";
 import { previewLabels } from "../preview-labels.ts";
@@ -33,7 +29,6 @@ import {
   previewCompatibility,
   useCompatibilityConsent,
 } from "../preview-protection.ts";
-import { previewSessions } from "../preview-sessions.ts";
 import { previewThemePreference } from "../preview-theme.ts";
 import { observePreviewViewport, scrollPreviewQuote } from "../preview-viewport.ts";
 import { isReadingPosition, readingKey, readingPositions } from "../reading-position.ts";
@@ -44,21 +39,13 @@ import { ArtifactPreviewLinkConfirm } from "./ArtifactPreviewLinkConfirm.tsx";
 import { ArtifactPreviewNetworkControl } from "./ArtifactPreviewNetworkControl.tsx";
 import { ArtifactPreviewSecuritySource } from "./ArtifactPreviewSecurity.tsx";
 import { Notification } from "./Notifications.tsx";
-import { PassiveMarkdown } from "./PassiveMarkdown.tsx";
 import { PreviewScreenshot } from "./PreviewScreenshot.tsx";
 
 const NO_DEVICES: PreviewDevicePermissions = { camera: false, microphone: false };
 
-function forgetDeniedMarkdown(error: unknown, artifactId?: string) {
-  if (!(error instanceof ArtifactApiError)) return;
-  if (error.status === 401 || error.status === 403) {
-    artifactLocalStorage.suspend();
-    void markdownCache.suspend();
-  } else if (artifactId && (error.status === 404 || error.status === 410)) {
-    artifactLocalStorage.forget(artifactId);
-    void markdownCache.forget(artifactId);
-  }
-}
+const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-downloads allow-forms";
+const FRAME_PERMISSIONS =
+  "fullscreen; clipboard-write; autoplay; gamepad; screen-wake-lock; camera 'none'; microphone 'none'; display-capture 'none'";
 
 function openLink(href: string) {
   window.open(href, "_blank", "noopener,noreferrer");
@@ -72,6 +59,7 @@ export function ArtifactPreview(props: ArtifactRenderedPaneProps) {
 
 function VersionPreview(props: ArtifactRenderedPaneProps) {
   const [attempt, retry] = useState(0);
+  const reauthorized = useRef(0);
   const compatibilityAccepted = useCompatibilityConsent();
   const [external, setExternal] = useState(false);
   const network: ArtifactPreviewNetwork = external
@@ -191,7 +179,13 @@ function VersionPreview(props: ArtifactRenderedPaneProps) {
         key={`${media ? props.path : "document"}:${network}:${attempt}`}
         {...props}
         network={network}
-        retainContext={() => currentNetwork.current === network}
+        onReauthorize={() => {
+          const now = Date.now();
+          if (now - reauthorized.current < 30_000) return false;
+          reauthorized.current = now;
+          retry((value) => value + 1);
+          return true;
+        }}
         devices={devices}
         capture={capture}
         capturing={captureState.phase === "requesting" || captureState.phase === "sharing"}
@@ -226,7 +220,6 @@ function VersionPreview(props: ArtifactRenderedPaneProps) {
             ?.filter((file) => file.renderedHash || artifactMediaKind(file.mediaType) === "video")
             .map((file) => file.path) ?? []
         }
-        markdownFiles={files.data?.filter((file) => file.renderedHash) ?? []}
         onRetry={() => {
           setVerification("checking");
           setCompatibilityRequired(false);
@@ -242,7 +235,6 @@ function PreviewSession(
     files: ArtifactFile[];
     documentPaths: string[];
     fittedPaths: string[];
-    markdownFiles: ArtifactFile[];
     network: ArtifactPreviewNetwork;
     devices: PreviewDevicePermissions;
     capture: PreviewCapture;
@@ -250,7 +242,7 @@ function PreviewSession(
     onDevicesReset: () => void;
     onVerification: (state: PreviewVerification) => void;
     onNetworkUnsupported: () => void;
-    retainContext: () => boolean;
+    onReauthorize: () => boolean;
     onReviewCompatibility?: () => void;
     onRetry: () => void;
   },
@@ -263,6 +255,7 @@ function PreviewSession(
   const [initialPath] = useState(props.path);
   const [context, setContext] = useState<ArtifactPreviewContext | null>(null);
   const [src, setSrc] = useState("");
+  const [entry, setEntry] = useState("");
   const [documentEpoch, resetDocument] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -274,7 +267,7 @@ function PreviewSession(
   const iframe = useRef<HTMLIFrameElement>(null);
   const currentPath = useRef(initialPath);
   // Admission comes from the gate or the owner's remembered compatibility
-  // choice. The document bridge still validates its frame, opaque origin/path.
+  // choice. The document bridge still validates its frame, origin and path.
   const admitted = useRef(false);
   const connection = useRef<MessagePort | null>(null);
   const checkDocument = useRef(() => {});
@@ -296,7 +289,7 @@ function PreviewSession(
         contextId: context.id,
         type: "r3-preview-dismiss-locate",
       });
-    // Preview events do not bubble through the opaque frame. The runtime owns
+    // Preview events do not bubble out of the artifact's frame. The runtime owns
     // its input; this listener handles returning to the workspace or scrolling
     // the outer Markdown pane. Comparison highlighting remains explicit.
     const events = ["pointerdown", "wheel", "keydown"] as const;
@@ -306,37 +299,8 @@ function PreviewSession(
       for (const event of events) window.removeEventListener(event, dismiss, true);
     };
   }, [context, ready]);
-  const markdown = props.markdownFiles.find((file) => file.path === props.path);
-  const renderedHash = markdown?.renderedHash;
-  const rendererRevision = markdown?.rendererRevision ?? "unknown";
-  const cacheKey = JSON.stringify([id, seq, props.path, renderedHash, rendererRevision]);
-  const [cached, setCached] = useState<{ key: string; html: string; height?: number } | null>(null);
-  const cachedDocument = cached?.key === cacheKey ? cached : null;
-  useEffect(() => {
-    if (!renderedHash) return;
-    let closed = false;
-    const unsubscribe = markdownCache.subscribe((artifactId) => {
-      if (artifactId === null || artifactId === id) {
-        closed = true;
-        setCached(null);
-      }
-    });
-    void markdownCache
-      .read({ artifactId: id, versionSeq: seq, path: props.path, renderedHash, rendererRevision })
-      .then((html) => {
-        if (!closed && html !== null) setCached({ key: cacheKey, html });
-      });
-    return () => {
-      closed = true;
-      unsubscribe();
-    };
-  }, [id, seq, props.path, renderedHash, rendererRevision, cacheKey]);
-
   useEffect(() => {
     let closed = false;
-    let grant: ArtifactPreviewContext | null = null;
-    let renewing = false;
-    let timer: ReturnType<typeof setInterval>;
     setContext(null);
     setSrc("");
     setError("");
@@ -345,81 +309,37 @@ function PreviewSession(
     setDocumentHeight(null);
     current.current.onVerification("checking");
     admitted.current = false;
-    const renew = async () => {
-      if (!grant || closed || renewing) return;
-      renewing = true;
-      try {
-        grant = await artifactApi.renewPreview(grant.id);
-      } catch (error) {
-        if (closed) return;
-        // A missing context can mean expiry or restart, not artifact deletion.
-        forgetDeniedMarkdown(error);
-        capture.close();
-        current.current.onDevicesReset();
-        if (error instanceof ArtifactApiError && error.status === 404) {
-          // Remount through normal setup so the current document gets a fresh
-          // context and repeats admission before connecting its new bridge.
-          closed = true;
-          clearInterval(timer);
-          current.current.onRetry();
-          return;
-        }
-        current.current.onVerification("error");
-        setError(error instanceof Error ? error.message : t("preview.previewExpired"));
-        setSrc("");
-      } finally {
-        renewing = false;
-      }
-    };
-    void previewSessions
-      .acquire(id, seq, initialPath, network)
+    void artifactApi
+      .createPreview(id, seq, initialPath, network)
       .then((value) => {
-        grant = value;
-        if (closed) {
-          previewSessions.release(value, current.current.retainContext());
-          return;
-        }
+        if (closed) return;
         if (network === "compatible") {
-          if (!previewCompatibility.accepted() || !isSecureContext) {
-            previewSessions.release(value, false);
-            grant = null;
+          if (!previewCompatibility.accepted() || !isSecureContext)
             throw new Error(t("preview.previewCompatibilityIsUnavailableRetryToVerify"));
-          }
           admitted.current = true;
         }
+        const first = new URL(network === "compatible" ? value.documentUrl : value.gateUrl);
+        const enter = value.enterUrl + encodeURIComponent(first.pathname + first.search);
         setContext(value);
-        setSrc(network === "compatible" ? value.documentUrl : value.gateUrl);
-        timer = setInterval(() => {
-          void renew();
-        }, 10 * 60_000);
+        setEntry(enter);
+        setSrc(enter);
       })
       .catch((error) => {
-        forgetDeniedMarkdown(error, id);
         if (!closed) {
           current.current.onVerification("error");
           setError(error instanceof Error ? error.message : t("preview.previewUnavailable"));
         }
       });
-    const resume = () => {
-      if (document.visibilityState === "visible") void renew();
-    };
-    document.addEventListener("visibilitychange", resume);
     return () => {
       closed = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", resume);
-      if (grant) previewSessions.release(grant, current.current.retainContext());
     };
-  }, [id, seq, initialPath, network, capture]);
+  }, [id, seq, initialPath, network]);
 
   useEffect(() => {
     if (!context) return;
     let closed = false;
     let pending = 0;
     let connected = false;
-    let closeStorage = () => {};
-    let assetReads: AbortController | undefined;
-    artifactLocalStorage.snapshot(id);
     let check: { nonce: string; timer: ReturnType<typeof setTimeout> } | null = null;
     const clearCheck = () => {
       if (check) clearTimeout(check.timer);
@@ -450,7 +370,10 @@ function PreviewSession(
       };
       // Only the currently displayed document receives the challenge. Its
       // response must return on the already-bound port before consent survives.
-      iframe.current?.contentWindow?.postMessage({ type: "r3-preview-document-check", nonce }, "*");
+      iframe.current?.contentWindow?.postMessage(
+        { type: "r3-preview-document-check", nonce },
+        context.origin,
+      );
     };
     const seen = new Set<string>();
     const send = (value: Record<string, unknown>) =>
@@ -489,9 +412,20 @@ function PreviewSession(
       send({ type: "r3-preview-display", display: value });
     };
     const listener = (event: MessageEvent) => {
-      if (event.source !== iframe.current?.contentWindow || event.origin !== "null") return;
+      if (event.source !== iframe.current?.contentWindow || event.origin !== context.origin) return;
       const message = event.data;
       if (!message || typeof message !== "object" || message.contextId !== context.id) return;
+      if (message.type === "r3-preview-unauthorized") {
+        capture.close();
+        current.current.onDevicesReset();
+        connection.current?.close();
+        connection.current = null;
+        if (current.current.onReauthorize()) return;
+        current.current.onVerification("error");
+        setError(t("preview.previewSessionUnavailable"));
+        setSrc("");
+        return;
+      }
       if (message.type === "r3-preview-gate") {
         // After the trusted gate finishes, publisher code knows the context id.
         // It must never forge a failure to downgrade policy or solicit consent.
@@ -519,46 +453,22 @@ function PreviewSession(
         }
         return;
       }
-      if (
-        !["r3-preview-connect", "r3-preview-storage-connect"].includes(message.type) ||
-        event.ports.length !== 1
-      )
-        return;
+      if (message.type !== "r3-preview-connect" || event.ports.length !== 1) return;
       if (
         !admitted.current ||
         typeof message.path !== "string" ||
         !current.current.files.some((file) => file.path === message.path)
       )
         return;
-      if (message.type === "r3-preview-storage-connect") {
-        closeStorage();
-        const port = event.ports[0];
-        const storage = artifactLocalStorage.bind(id, (values, acknowledged) =>
-          port.postMessage({ values, acknowledged }),
-        );
-        port.onmessage = ({ data }) => {
-          if (!closed) storage.write(data);
-        };
-        closeStorage = () => {
-          storage.close();
-          port.close();
-        };
-        port.postMessage({ values: storage.snapshot() });
-        return;
-      }
       if (network === "compatible") current.current.onVerification("ready");
       clearCheck();
       connection.current?.close();
-      assetReads?.abort();
-      const reads = new AbortController();
-      assetReads = reads;
       const port = event.ports[0];
       connection.current = port;
       fittedPath.current = null;
       setDocumentHeight(null);
       const path = message.path;
       let documentOpened = false;
-      let markdownRequested = false;
       const independentScroll = () =>
         !current.current.independentReading &&
         context.presentation === "document" &&
@@ -584,54 +494,11 @@ function PreviewSession(
         if (!message || message.contextId !== context.id || message.path !== path) return;
         const comment = (value: Record<string, unknown>) =>
           port.postMessage({ contextId: context.id, ...value });
-        if (message.type === "r3-preview-markdown-needed") {
-          const file = current.current.markdownFiles.find((file) => file.path === path);
-          if (!file?.renderedHash || markdownRequested) return;
-          markdownRequested = true;
-          void markdownCache
-            .load(
-              {
-                artifactId: id,
-                versionSeq: seq,
-                path,
-                renderedHash: file.renderedHash,
-                rendererRevision: file.rendererRevision ?? "unknown",
-              },
-              async () => {
-                const url = new URL("../r3/markdown", context.resourceRoot);
-                url.searchParams.set("path", path);
-                const response = await fetch(url, {
-                  credentials: "omit",
-                  redirect: "error",
-                  referrerPolicy: "no-referrer",
-                  cache: "no-store",
-                });
-                if (!response.ok)
-                  throw new Error(t("preview.renderedMarkdownIsUnavailableRetryToReconnect"));
-                return response.text();
-              },
-            )
-            .then((html) => {
-              if (!closed && connection.current === port)
-                comment({ type: "r3-preview-markdown", html });
-            })
-            .catch((error) => {
-              if (!closed && connection.current === port) {
-                current.current.onVerification("error");
-                setError(
-                  error instanceof Error
-                    ? error.message
-                    : t("preview.renderedMarkdownIsUnavailable"),
-                );
-                setSrc("");
-              }
-            });
-        } else if (message.type === "r3-preview-document-checked") {
+        if (message.type === "r3-preview-document-checked") {
           if (message.nonce === check?.nonce) clearCheck();
         } else if (message.type === "r3-preview-capture") {
           receiveCapture(message);
         } else if (message.type === "r3-preview-disconnect") {
-          reads.abort();
           clearCheck();
           capture.close();
           current.current.onDevicesReset();
@@ -832,24 +699,22 @@ function PreviewSession(
           if (seen.size > 512) seen.delete(seen.values().next().value!);
           pending++;
           const props = current.current;
-          const operation: Promise<unknown> =
-            relayedAssetCall(message.method, message.input, id, props.files, reads.signal) ??
-            previewBridgeCall(
-              message.method,
-              message.input,
-              {
-                artifactId: id,
-                versionSeq: seq,
-                path: message.path,
-                resourceRoot: context.resourceRoot,
-                representation: context.presentation === "media" ? "source" : "rendered",
-                state: props.detail.state,
-              },
-              props.detail,
-              artifactApi,
-              props.active !== false && navigator.userActivation?.isActive === true,
-              previewThemePreference(() => localStorage, id),
-            );
+          const operation: Promise<unknown> = previewBridgeCall(
+            message.method,
+            message.input,
+            {
+              artifactId: id,
+              versionSeq: seq,
+              path: message.path,
+              resourceRoot: context.resourceRoot,
+              representation: context.presentation === "media" ? "source" : "rendered",
+              state: props.detail.state,
+            },
+            props.detail,
+            artifactApi,
+            props.active !== false && navigator.userActivation?.isActive === true,
+            previewThemePreference(() => localStorage, id),
+          );
           void operation
             .then((value) => {
               if (!closed && connection.current === port)
@@ -874,8 +739,6 @@ function PreviewSession(
     window.addEventListener("message", listener);
     return () => {
       closed = true;
-      assetReads?.abort();
-      closeStorage();
       clearCheck();
       checkDocument.current = () => {};
       connection.current?.close();
@@ -969,15 +832,14 @@ function PreviewSession(
       : undefined;
   // Entry-point setup can overlap the manifest. Publisher bytes always wait
   // for membership; an acknowledged preview waits without loading a gate.
+  const opensDocument =
+    !!context && (src === context.documentUrl || (network === "compatible" && src === entry));
   const frameSrc =
-    context && src === context.documentUrl && !props.files.some((file) => file.path === initialPath)
+    context && opensDocument && !props.files.some((file) => file.path === initialPath)
       ? network === "compatible"
         ? ""
         : context.gateUrl
       : src;
-  const fitMarkdown = props.detail.kind === "files" && !!renderedHash;
-  const reading = !error && !!cachedDocument && (!ready || (fitMarkdown && height === undefined));
-  const visibleHeight = height ?? (fitMarkdown ? cachedDocument?.height : undefined);
 
   // A cold Markdown Locate must wait until the frame has its measured height;
   // scrolling its provisional viewport would be lost as that viewport grows.
@@ -1000,7 +862,6 @@ function PreviewSession(
     <div
       aria-busy={
         !error &&
-        !(reading && cachedDocument?.height !== undefined) &&
         (!ready ||
           (props.detail.kind === "files" &&
             props.fittedPaths.includes(props.path) &&
@@ -1008,8 +869,8 @@ function PreviewSession(
       }
       className={cn(
         "relative flex flex-col bg-white dark:bg-neutral-950",
-        visibleHeight === undefined && "flex-1",
-        visibleHeight === undefined &&
+        height === undefined && "flex-1",
+        height === undefined &&
           (props.detail.kind === "files" && props.fittedPaths.includes(props.path)
             ? "min-h-dvh"
             : props.independentReading
@@ -1045,26 +906,9 @@ function PreviewSession(
             </Button>
           )}
         </div>
-      ) : !ready && !reading ? (
+      ) : !ready ? (
         <ArtifactLoading className="absolute inset-0 z-10" />
       ) : null}
-      {reading && cachedDocument && (
-        <PassiveMarkdown
-          key={cacheKey}
-          html={cachedDocument.html}
-          theme={dark ? "dark" : "light"}
-          fitContent={fitMarkdown}
-          height={visibleHeight}
-          scrollKey={
-            !fitMarkdown && !props.jump ? readingKey(id, seq, props.path, "rendered:#") : null
-          }
-          onHeight={(height) =>
-            setCached((value) =>
-              value?.key === cacheKey && value.height !== height ? { ...value, height } : value,
-            )
-          }
-        />
-      )}
       {pendingLink && (
         <ArtifactPreviewLinkConfirm
           href={pendingLink}
@@ -1091,26 +935,25 @@ function PreviewSession(
           key={`${frameSrc}:${documentEpoch}`}
           ref={iframe}
           src={frameSrc}
+          name={context?.id}
           title={`${props.previewLabel ?? props.detail.title ?? t("common.artifact")} preview`}
-          sandbox="allow-scripts allow-downloads"
-          {...{ credentialless: "" }}
-          allow="camera 'none'; microphone 'none'; display-capture 'none'"
+          sandbox={FRAME_SANDBOX}
+          allow={FRAME_PERMISSIONS}
           referrerPolicy="no-referrer"
           aria-hidden={!ready || props.active === false}
           inert={!ready || props.active === false}
           // Verify the current port after every load. A count of gate/document
           // loads is unreliable when a page redirects before finishing loading.
           onLoad={() => checkDocument.current()}
-          style={{ height: visibleHeight }}
+          style={{ height: height }}
           className={cn(
             "w-full border-0 bg-white",
-            visibleHeight === undefined
+            height === undefined
               ? props.independentReading
                 ? "min-h-0 flex-1"
                 : "min-h-80 flex-1"
               : "flex-none",
-            (!ready || reading) && "invisible",
-            reading && "absolute inset-0",
+            !ready && "invisible",
           )}
         />
       )}

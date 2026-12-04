@@ -1,13 +1,13 @@
 import type { ArtifactUtility, PreviewBootstrap } from "../../shared/preview-protocol.ts";
-import type { installAssetRelay } from "./asset-relay/preview.ts";
+import type { createPreviewAssets } from "./preview-assets.ts";
 import type { PreviewConnection } from "./preview-channel.ts";
 
-// Serialized into the isolated origin as an ES module. Keep runtime dependencies
+// Serialized into the artifact origin as an ES module. Keep runtime dependencies
 // inside this function; the compiled binary needs no source tree or bundler.
 export function createArtifactUtility(
   config: PreviewBootstrap,
   connection: PreviewConnection,
-  assets: (call: Parameters<typeof installAssetRelay>[1]) => ReturnType<typeof installAssetRelay>,
+  assets: ReturnType<typeof createPreviewAssets>,
   getUserMedia: ArtifactUtility["getUserMedia"] = () =>
     Promise.reject(new Error("Device capture is unavailable")),
 ): ArtifactUtility {
@@ -81,7 +81,7 @@ export function createArtifactUtility(
     pending.clear();
   });
   const utility = {
-    ...assets((method, input) => call(method, input, 180_000)),
+    ...assets,
     getUserMedia,
     getTheme: () => call("getTheme"),
     setTheme: (theme) => call("setTheme", theme),

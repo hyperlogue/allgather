@@ -74,7 +74,26 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       403,
     );
     expect((await request("private", "/api/session")).status).toBe(200);
-    for (const path of ["/api/session", "/tower", "/__r3_preview/item", "/"]) {
+    const artifactHost = { host: "abc.artifacts.example" };
+    for (const path of ["/", "/api/session", "/v/1/index.html", "/artifact-workspace/item"]) {
+      const content = await request("private", path, { headers: artifactHost });
+      expect([path, content.status]).toEqual([path, 401]);
+      expect(await content.text()).toBe("Preview session expired or unavailable");
+    }
+    expect(
+      (await request("private", "/v/1/index.html", { headers: artifactHost }, "198.51.100.2"))
+        .status,
+    ).toBe(403);
+    expect(
+      (await request("private", "/v/1/x", { headers: { ...artifactHost, "cf-ray": "" } })).status,
+    ).toBe(403);
+    for (const host of ["artifacts.example", "a.b.artifacts.example", "abc.artifacts.example:81"])
+      expect((await request("private", "/v/1/x", { headers: { host } })).status).toBe(403);
+    expect((await request("public", "/v/1/x", { headers: artifactHost })).status).toBe(403);
+    expect((await request("private", "/")).headers.get("content-security-policy")).toContain(
+      "frame-src 'self' https://*.artifacts.example;",
+    );
+    for (const path of ["/api/session", "/tower", "/"]) {
       for (const name of ["Tailscale-Funnel-Request", "Cf-Connecting-Ip", "Cf-Ray"])
         expect((await request("private", path, { headers: { [name]: "" } })).status).toBe(403);
       for (const host of [
@@ -110,7 +129,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       "/tower",
       "/oauth/register-cli",
       "/artifact-workspace/item",
-      "/__r3_preview/item",
+      "/v/1/index.html",
       "/health",
     ]) {
       for (const method of ["GET", "POST"])

@@ -25,8 +25,6 @@ import type {
 } from "../../shared/artifacts.ts";
 import { type AttachmentInput, attachmentPath } from "../../shared/attachments.ts";
 import { applicationFetch } from "./application-fetch.ts";
-import { artifactLocalStorage } from "./artifact-local-storage.ts";
-import { markdownCache } from "./markdown-cache.ts";
 
 export const HUMAN_ACTOR: ArtifactActor = { role: "human", sessionId: null };
 const client = () =>
@@ -69,12 +67,7 @@ export const artifactApi = {
     ),
   edit: (id: string, body: EditArtifactBody) =>
     client().json<Artifact>("PATCH", artifactApiPath(id), body),
-  delete: async (id: string) => {
-    const result = await client().json<{ ok: boolean }>("DELETE", artifactApiPath(id));
-    artifactLocalStorage.forget(id);
-    void markdownCache.forget(id);
-    return result;
-  },
+  delete: (id: string) => client().json<{ ok: boolean }>("DELETE", artifactApiPath(id)),
   addThread: (
     id: string,
     body: string,
@@ -145,7 +138,4 @@ export const artifactApi = {
       path,
       network,
     }),
-  renewPreview: (id: string) =>
-    client().json<ArtifactPreviewContext>("PATCH", `/api/previews/${encodeURIComponent(id)}`),
-  revokePreview: (id: string) => client().json("DELETE", `/api/previews/${encodeURIComponent(id)}`),
 };

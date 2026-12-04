@@ -474,3 +474,81 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
     f.close();
   }
 });
+
+test("an archive without a comment notifies the retained listener of the archived version", async () => {
+  const f = await fixture();
+  try {
+    const { id } = await f.artifactCall<{ id: string }>("artifacts_create", {
+      kind: "html",
+      title: "Quiet archive",
+    });
+    const content = {
+      kind: "html",
+      files: [
+        {
+          path: "index.html",
+          mediaType: "text/html",
+          base64: Buffer.from("<p>v</p>").toString("base64"),
+        },
+      ],
+    };
+    await f.artifactCall(
+      "artifacts_publish",
+      {
+        artifact_id: id,
+        expected_seq: 0,
+        content,
+        session_id: f.r.session_id,
+        operator_kind: "agent",
+      },
+      f.agent,
+    );
+    const fallback = f.w.artifacts!.notifications.selected(id)?.subscription;
+    expect(fallback?.mode).toBe("fallback");
+    await f.artifactCall("artifacts_publish", { artifact_id: id, expected_seq: 1, content });
+    expect(f.w.artifacts!.notifications.selected(id)?.subscription.id).toBe(fallback!.id);
+
+    const archiving = f.artifactCall<{ notification: { state: string } }>("artifacts_archive", {
+      artifact_id: id,
+      operation_key: "archive-quiet",
+    });
+    const n = f.w.one<{ command_id: string; body: string; envelope: string }>(
+      "SELECT command_id,body,envelope FROM artifact_notifications WHERE artifact_id=? AND event='archived'",
+      id,
+    )!;
+    expect(n.body.split("\n")[0]).toBe(`[allgather] ${id} — archived at v2`);
+    expect(JSON.parse(n.envelope)).toMatchObject({ versionSeq: 2, comment: null });
+    f.accepted(n.command_id);
+    expect((await archiving).notification.state).toBe("sent");
+    expect(f.w.artifacts!.store.get(id).state).toBe("archived");
+    expect(f.w.artifacts!.notifications.selected(id)).toBeFalsy();
+  } finally {
+    f.close();
+  }
+});
+
+test("an archive without a comment proceeds when the listener cannot be reached", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.artifact();
+    const commented = await f.artifact();
+    f.connection.socket.close();
+    const archived = await f.artifactCall<{ notification: { state: string; error: string } }>(
+      "artifacts_archive",
+      { artifact_id: id, operation_key: "archive-offline" },
+    );
+    expect(archived.notification).toMatchObject({ state: "failed" });
+    expect(archived.notification.error).toContain("offline");
+    expect(f.w.artifacts!.store.get(id).state).toBe("archived");
+    await expect(
+      f.artifactCall("artifacts_archive", {
+        artifact_id: commented,
+        comment: "Needs the agent",
+        operation_key: "archive-offline-comment",
+      }),
+    ).rejects.toThrow("offline");
+    expect(f.w.artifacts!.store.get(commented).state).toBe("active");
+  } finally {
+    f.close();
+  }
+});

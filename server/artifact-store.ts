@@ -36,7 +36,6 @@ import {
   prepareFiles,
   type ValidatedPublication,
 } from "./publication.ts";
-import type { WorkerRecords } from "./worker-records.ts";
 
 // Async preparation supplies one synchronous metadata commit to the application.
 export type ArtifactCommit = <T>(work: () => T) => T;
@@ -141,7 +140,6 @@ export class ArtifactStore {
     private readonly renderDocument: DocumentRenderer,
     private readonly clock: () => string = nowIso,
     private readonly isWatching: (id: string) => boolean = () => false,
-    private readonly workerRecords?: WorkerRecords,
     private readonly generateArtifactId: () => string = () => `artifact_${artifactIdSuffix()}`,
     private readonly access?: {
       artifact(id: string): boolean;
@@ -727,7 +725,6 @@ export class ArtifactStore {
               "UPDATE artifact_versions SET published_at = ? WHERE artifact_id = ? AND seq = ?",
             )
             .run(time, id, seq);
-          this.workerRecords?.retire(id, "fallback");
           return this.version(id, seq);
         })
         .immediate(),

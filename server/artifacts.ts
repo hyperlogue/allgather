@@ -46,7 +46,6 @@ export class Artifacts {
       renderArtifactDocument,
       clock,
       (id) => !!this.watches?.current(id) || !!this.notifications?.selected(id),
-      this.workers,
       undefined,
       {
         artifact: (id) => !w.access.restricted || w.access.artifact(id),
@@ -202,17 +201,34 @@ export class Artifacts {
             operationKey: a.operation_key,
             ...(a.comment ? { comment: { body: a.comment } } : {}),
           });
-        const notification = prepared.notification
-          ? await this.notifications.deliverArchive(
-              id,
-              {
-                id: prepared.notification.lifecycleEventId,
-                comment: prepared.notification.comment,
-              },
-              p,
-              a,
+        const latest = () => this.store.get(id).latestVersion?.seq;
+        const archivedSeq = latest();
+        let notification: unknown = { state: "none" };
+        if (prepared.notification) {
+          const lifecycle = {
+            id: prepared.notification.lifecycleEventId,
+            comment: prepared.notification.comment,
+          };
+          try {
+            notification = await this.notifications.deliverArchive(id, lifecycle, p, a);
+          } catch (error) {
+            if (
+              lifecycle.comment ||
+              !(error instanceof AppError) ||
+              !["notification_offline", "notification_failed", "notification_access"].includes(
+                error.code,
+              )
             )
-          : { state: "none" };
+              throw error;
+            notification = { state: "failed", error: error.message };
+          }
+          if (latest() !== archivedSeq)
+            throw new AppError(
+              "version_changed",
+              "A new version was published during delivery. Retry the archive.",
+              409,
+            );
+        }
         value = commit(() => ({ ...prepared.commit(), notification }));
       } else if (
         [

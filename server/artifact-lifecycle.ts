@@ -125,8 +125,11 @@ export class ArtifactLifecycle {
         .slice(0, 32)}`;
     return {
       notification:
-        !previous && message
-          ? { lifecycleEventId: eventId, comment: { id: `comment_${eventId}`, body: message } }
+        !previous && event === "archived"
+          ? {
+              lifecycleEventId: eventId,
+              comment: message ? { id: `comment_${eventId}`, body: message } : null,
+            }
           : null,
       commit: () =>
         this.db

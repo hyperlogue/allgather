@@ -562,6 +562,9 @@ export class ArtifactNotifications {
         artifactId: id,
         title: artifact.title,
         event,
+        ...(event === "archived" && artifact.latestVersion
+          ? { versionSeq: artifact.latestVersion.seq }
+          : {}),
         lifecycleEventId: lifecycle?.id ?? null,
         comment: lifecycle?.comment
           ? { id: lifecycle.comment.id, body: lifecycle.comment.body }

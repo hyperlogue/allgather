@@ -11,7 +11,7 @@ import { type Operation, operations, type Principal } from "../shared/contracts.
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 
-test("version 40 stores gain resource versions without rewriting published files", async () => {
+test("version 41 stores drop resource versions without rewriting published files", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-resource-migration-"));
   const path = join(root, "state.sqlite");
   let db = openDatabase(path);
@@ -36,23 +36,31 @@ test("version 40 stores gain resource versions without rewriting published files
       await call("artifacts_publish", { artifact_id: artifact.id, expected_seq: seq, content });
     db.close();
     const raw = new Database(path);
-    raw.exec("ALTER TABLE version_files DROP COLUMN resource_seq");
-    raw.exec("PRAGMA user_version=40");
+    raw.exec(
+      "ALTER TABLE version_files ADD COLUMN resource_seq INTEGER CHECK (resource_seq BETWEEN 1 AND version_seq)",
+    );
+    raw.exec("PRAGMA user_version=41");
     raw.close();
     db = openDatabase(path);
-    expect(readdirSync(root).filter((name) => name.includes(".before-v40-"))).toHaveLength(1);
+    expect(readdirSync(root).filter((name) => name.includes(".before-v41-"))).toHaveLength(1);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     call = caller(workspace(db));
-    const seqs = async (version_seq: number) =>
+    expect(
+      db
+        .query("SELECT 1 FROM pragma_table_info('version_files') WHERE name = 'resource_seq'")
+        .get(),
+    ).toBeNull();
+    const files = async (version_seq: number) =>
       (
-        await call<{ resourceSeq: number }[]>("artifacts_files", {
+        await call<{ path: string; hash: string }[]>("artifacts_files", {
           artifact_id: artifact.id,
           version_seq,
         })
-      ).map((file) => file.resourceSeq);
-    expect([await seqs(1), await seqs(2)]).toEqual([[1], [2]]);
+      ).map(({ path, hash }) => ({ path, hash }));
+    const [first, second] = [await files(1), await files(2)];
+    expect(second).toEqual(first);
     await call("artifacts_publish", { artifact_id: artifact.id, expected_seq: 2, content });
-    expect(await seqs(3)).toEqual([2]);
+    expect(await files(3)).toEqual(first);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {
     db.close();

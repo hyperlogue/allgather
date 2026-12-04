@@ -1,12 +1,11 @@
-export const HTML_TEMPLATE_REVISION = "allgather-html-template-1";
+import { deferStaticSources } from "./asset-relay.ts";
+
+export const HTML_TEMPLATE_REVISION = "allgather-html-template-2";
 
 export interface HtmlTemplate {
   beforeUrl: Uint8Array<ArrayBuffer>;
   afterUrl: Uint8Array<ArrayBuffer>;
 }
-
-const localImage = (value: string | null) =>
-  value !== null && !/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(value.trim());
 
 export async function prepareHtmlTemplate(bytes: Uint8Array): Promise<HtmlTemplate> {
   // The marker exists only during preparation. Its offset in the escaped
@@ -14,31 +13,15 @@ export async function prepareHtmlTemplate(bytes: Uint8Array): Promise<HtmlTempla
   const marker = crypto.randomUUID();
   const map = `<script type="importmap">${JSON.stringify({ imports: { "/r3/utility.js": marker } })}</script>`;
   let injected = false;
-  const source = await new HTMLRewriter()
-    .on("*", {
+  const source = await deferStaticSources(
+    new HTMLRewriter().on("*", {
       element(element) {
         if (injected || element.tagName === "html") return;
         injected = true;
         element.before(map, { html: true });
       },
-    })
-    .on("img", {
-      element(image) {
-        const src = image.getAttribute("src");
-        const srcset = image.getAttribute("srcset");
-        if (!srcset && !localImage(src)) return;
-        // Keep authored candidates from the preload scanner until the preview
-        // supplies cached bytes. Attribute entities stay encoded for the parser.
-        for (const [name, value] of [
-          ["src", src],
-          ["srcset", srcset],
-        ] as const) {
-          if (value === null) continue;
-          image.setAttribute(`data-r3-static-${name}`, value);
-          image.removeAttribute(name);
-        }
-      },
-    })
+    }),
+  )
     .onDocument({
       end(end) {
         if (!injected) end.append(map, { html: true });

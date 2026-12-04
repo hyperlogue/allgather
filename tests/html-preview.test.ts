@@ -55,6 +55,23 @@ test("published local image sources move to cached static attributes", async () 
   expect(source).toContain('<img id="g" data-r3-static-src="g.png">');
 });
 
+test("published local media sources and posters move to cached static attributes", async () => {
+  const html = [
+    '<video id="v" src="clips/a.mp4" poster="poster.png" controls></video>',
+    '<video id="w" src="https://example.com/b.mp4" poster="/p.png"></video>',
+    '<audio id="a"><source id="s" src="sound.ogg" type="audio/ogg"><source id="t" src="data:audio/ogg;base64,AA=="></audio>',
+    '<div><source id="u" src="loose.ogg"></div>',
+  ].join("");
+  const source = splice(await prepareHtmlTemplate(Buffer.from(html)), "u") as string;
+  expect(source).toContain(
+    '<video id="v" controls data-r3-static-src="clips/a.mp4" data-r3-static-poster="poster.png">',
+  );
+  expect(source).toContain('<video id="w" src="https://example.com/b.mp4" poster="/p.png">');
+  expect(source).toContain('<source id="s" type="audio/ogg" data-r3-static-src="sound.ogg">');
+  expect(source).toContain('<source id="t" src="data:audio/ogg;base64,AA==">');
+  expect(source).toContain('<source id="u" src="loose.ogg">');
+});
+
 test("templates are prepared once per blob and failed preparations retry", async () => {
   const templates = new HtmlTemplates();
   let reads = 0;

@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { artifactGuide } from "../cli/artifact-guide.ts";
 import type { ArtifactDetail, ArtifactThread } from "../shared/artifacts.ts";
 import { artifactMarkerTargets } from "../web/artifact/artifact-navigation.ts";
-import { createPreviewAssets } from "../web/artifact/preview-assets.ts";
+import { installAssetRelay } from "../web/artifact/asset-relay/preview.ts";
+import { relayedAssetCall } from "../web/artifact/asset-relay/workspace.ts";
 import { previewLinkAction } from "../web/artifact/preview-links.ts";
 
 const thread = (id: string, status: ArtifactThread["status"]) =>
@@ -101,14 +102,21 @@ test("artifact guides document page links, blocked frames, and the page utility"
   expect(() => artifactGuide("unknown")).toThrow("page-utility");
 });
 
+const root = "https://preview.example/ctx/files/";
+const relay = (call: (method: string, input: unknown) => Promise<unknown>) =>
+  installAssetRelay(root, call as <T>(method: string, input: unknown) => Promise<T>, false);
+
 test("preview asset reads share in-flight requests and run at most six at once", async () => {
   const started: string[] = [];
   const release: (() => void)[] = [];
-  const assets = createPreviewAssets(async (path) => {
+  const assets = relay(async (method, input) => {
+    if (method === "relaysAssets") return true;
+    const path = String(input);
     started.push(path);
     await new Promise<void>((resolve) => release.push(resolve));
     return new Blob([path]);
   });
+  await Bun.sleep(0);
   const first = assets.readAsset("a.bin");
   expect(assets.readAsset("a.bin")).toBe(first);
   const rest = ["b", "c", "d", "e", "f", "g", "h"].map((name) => assets.readAsset(`${name}.bin`));
@@ -126,7 +134,9 @@ test("preview asset reads share in-flight requests and run at most six at once",
 });
 
 test("bound preview images load eagerly from cached reads and release their object URL", async () => {
-  const assets = createPreviewAssets(async () => new Blob(["image"], { type: "image/png" }));
+  const assets = relay(async (method) =>
+    method === "relaysAssets" ? true : new Blob(["image"], { type: "image/png" }),
+  );
   const attributes = new Map<string, string>();
   const image = {
     loading: "eager",
@@ -154,4 +164,73 @@ test("bound preview images load eagerly from cached reads and release their obje
   expect(attributes.has("src")).toBe(false);
   attributes.set("src", "assets/authored.png");
   expect(() => assets.bindImage(image, "assets/front.png")).toThrow("plain img");
+});
+
+test("a preview whose workspace does not relay reads published files from its own origin", async () => {
+  const requested: string[] = [];
+  const direct = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requested.push(String(input));
+    return new Response("origin bytes");
+  }) as typeof fetch;
+  try {
+    const calls: string[] = [];
+    const assets = relay(async (method) => {
+      calls.push(method);
+      if (method === "relaysAssets") return false;
+      throw new Error("not relayed");
+    });
+    expect(await (await assets.readAsset("models/a b.bin")).text()).toBe("origin bytes");
+    expect(requested).toEqual([`${root}models/a%20b.bin`]);
+    expect(calls).toEqual(["relaysAssets"]);
+    const attributes = new Map<string, string>();
+    const media = {
+      autoplay: false,
+      preload: "auto",
+      hasAttribute: (name: string) => attributes.has(name),
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      removeAttribute: (name: string) => attributes.delete(name),
+      load: () => {},
+      set src(value: string) {
+        attributes.set("src", value);
+      },
+    } as unknown as HTMLMediaElement;
+    const release = assets.bindMedia(media, "clips/intro.mp4");
+    await Bun.sleep(0);
+    expect(attributes.get("src")).toBe(`${root}clips/intro.mp4`);
+    release();
+    expect(attributes.has("src")).toBe(false);
+    attributes.set("src", "authored.mp4");
+    expect(() => assets.bindMedia(media, "clips/intro.mp4")).toThrow("without src");
+  } finally {
+    globalThis.fetch = direct;
+  }
+});
+
+test("the workspace relays only this version's published files and streams unretained media", async () => {
+  const files = [
+    {
+      path: "clips/long.mp4",
+      mediaType: "video/mp4",
+      hash: "a".repeat(64),
+      byteLength: 64 * 1024 * 1024,
+      renderedHash: null,
+      rendererRevision: null,
+    },
+  ];
+  const signal = new AbortController().signal;
+  expect(relayedAssetCall("getContext", null, "artifact_a", files, signal)).toBeUndefined();
+  expect(await relayedAssetCall("relaysAssets", null, "artifact_a", files, signal)).toBe(true);
+  await expect(
+    relayedAssetCall("readAsset", "missing.bin", "artifact_a", files, signal)!,
+  ).rejects.toThrow("not a published file");
+  expect(
+    await relayedAssetCall(
+      "readMedia",
+      { path: "clips/long.mp4", eager: true },
+      "artifact_a",
+      files,
+      signal,
+    ),
+  ).toBeNull();
 });

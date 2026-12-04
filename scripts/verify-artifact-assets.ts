@@ -39,11 +39,22 @@ const page = `<!doctype html><html><body>
 <div style="height:4000px"></div>
 <img id="lazy" loading="lazy" src="assets/pic.png" alt="Lazy">
 <div id="gallery"></div>
+<video id="clip" src="media/clip.webm" preload="auto" muted></video>
+<audio id="sound" preload="none"><source src="media/sound.ogg" type="audio/ogg"></audio>
 <script type="module">
 import r3 from "/r3/utility.js";
 window.r3 = r3;
 window.json = await (await r3.readAsset("data/model.json")).text();
 window.missing = await r3.readAsset("data/missing.bin").then(() => "", (error) => error.message);
+window.fetched = await (await fetch("data/model.json")).text();
+const ranged = await fetch("data/model.json", { headers: { range: "bytes=1-4" } });
+window.ranged = [ranged.status, await ranged.text()];
+window.fetchMissing = (await fetch("data/missing.bin")).status;
+const bound = document.createElement("video");
+bound.id = "boundClip";
+bound.preload = "auto";
+window.releaseMedia = r3.bindMedia(bound, "media/clip.webm");
+document.body.append(bound);
 const image = new Image(1, 1);
 image.id = "bound";
 image.alt = "Bound";
@@ -68,6 +79,8 @@ try {
           file("index.html", "text/html", page),
           file("assets/pic.png", "image/png", pixel),
           file("data/model.json", "application/json", '{"ok":true}'),
+          file("media/clip.webm", "video/webm", Buffer.from("clip bytes")),
+          file("media/sound.ogg", "audio/ogg", Buffer.from("sound bytes")),
         ],
       },
     });
@@ -139,13 +152,45 @@ try {
     await b.evaluate(`document.querySelector('#bound').hasAttribute('src')`, context),
     false,
   );
-  const resourceRequests = await b.evaluate<string[]>(
-    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/resource?'))`,
+  assert.equal(await b.evaluate("window.fetched", context), '{"ok":true}');
+  assert.deepEqual(await b.evaluate("window.ranged", context), [206, '"ok"']);
+  assert.equal(await b.evaluate("window.fetchMissing", context), 404);
+  const media = (selector: string) =>
+    b.evaluate<string>(
+      `document.querySelector(${JSON.stringify(selector)}).getAttribute('src') ?? ''`,
+      context,
+    );
+  for (let attempt = 0; attempt < 50 && !(await media("#clip")).startsWith("blob:"); attempt++)
+    await Bun.sleep(100);
+  assert.ok((await media("#clip")).startsWith("blob:"), "preloaded static video plays from bytes");
+  for (let attempt = 0; attempt < 50 && !(await media("#boundClip")).startsWith("blob:"); attempt++)
+    await Bun.sleep(100);
+  assert.ok((await media("#boundClip")).startsWith("blob:"), "bindMedia plays retained bytes");
+  for (let attempt = 0; attempt < 50 && !(await media("#sound source")); attempt++)
+    await Bun.sleep(100);
+  assert.equal(
+    await media("#sound source"),
+    "media/sound.ogg",
+    "an unretained source child streams from the preview origin",
   );
-  assert.ok(
-    resourceRequests.length > 0 && resourceRequests.every((url) => url.includes("/versions/1/")),
-    `version 2 reads unchanged assets through version 1 URLs: ${resourceRequests}`,
+  await b.evaluate("window.releaseMedia()", context);
+  assert.equal(await media("#boundClip"), "");
+  const blobRequests = await b.evaluate<string[]>(
+    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/api/artifact-blobs/'))`,
   );
+  assert.ok(blobRequests.length >= 3, `published bytes arrive by digest: ${blobRequests}`);
+  assert.equal(new Set(blobRequests).size, blobRequests.length, "each digest downloads once");
+  await open(html.id, "?version=1");
+  const first = await frameContext("window.assetsReady===true");
+  assert.equal(await b.evaluate("window.json", first), '{"ok":true}');
+  const repeated = await b.evaluate<string[]>(
+    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/api/artifact-blobs/'))`,
+  );
+  assert.equal(repeated.length, 0, `version 1 reuses retained bytes: ${repeated}`);
+  const retained = await b.evaluate<number>(
+    `caches.open('allgather-published-bytes-1').then(c=>c.keys()).then(k=>k.length)`,
+  );
+  assert.ok(retained >= 4, "workspace Cache Storage retains bytes and its index");
 
   await b.browserCommand("Browser.setDownloadBehavior", {
     behavior: "allow",
@@ -247,7 +292,7 @@ try {
   await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.until(`!document.querySelector('[aria-label="Image tools"]')`);
   console.log(
-    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, version reuse (${resourceRequests.length} reads), native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
+    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, fetch() and Range relay, static and bound media from retained bytes, streamed unretained <source>, digest downloads once (${blobRequests.length}) and reused across versions with no new requests, native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
   );
 } finally {
   await browser?.close();

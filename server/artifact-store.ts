@@ -26,6 +26,7 @@ import type {
 import { ArtifactAttachments } from "./artifact-attachments.ts";
 import { nowIso } from "./artifact-clock.ts";
 import { ArtifactProjects } from "./artifact-projects.ts";
+import type { StoredResource } from "./artifact-resources.ts";
 import { BlobSpaceError, type BlobStore, hashBytes, type StoredBlob } from "./blobs.ts";
 import {
   completePublication,
@@ -76,7 +77,7 @@ type VersionRow = {
   published_at: string;
 };
 
-const FILE_COLUMNS = `SELECT f.path, coalesce(f.resource_seq, f.version_seq) AS resourceSeq, f.media_type AS mediaType,
+const FILE_COLUMNS = `SELECT f.path, f.media_type AS mediaType,
   f.blob_hash AS hash, b.byte_length AS byteLength, f.rendered_blob_hash AS renderedHash,
   f.renderer_revision AS rendererRevision FROM version_files f JOIN blobs b ON b.hash = f.blob_hash
   WHERE f.artifact_id = ? AND f.version_seq = ?`;
@@ -708,11 +709,8 @@ export class ArtifactStore {
             }
             this.db
               .query(`INSERT INTO version_files
-          (artifact_id, version_seq, artifact_kind, path, media_type, blob_hash, rendered_blob_hash, renderer_revision, resource_seq)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (
-            SELECT coalesce(resource_seq, version_seq) FROM version_files
-            WHERE artifact_id = ?1 AND version_seq = ?2 - 1 AND path = ?4 AND media_type = ?5 AND blob_hash = ?6
-          ))`)
+          (artifact_id, version_seq, artifact_kind, path, media_type, blob_hash, rendered_blob_hash, renderer_revision)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
               .run(
                 id,
                 seq,
@@ -771,13 +769,32 @@ export class ArtifactStore {
       .query<{ byte_length: number }, [string]>("SELECT byte_length FROM blobs WHERE hash = ?")
       .get(hash);
     if (!length) throw new Error("Published resource is missing its blob metadata");
+    return this.stored(
+      hash,
+      length.byte_length,
+      rendered ? "text/html; charset=utf-8" : file.mediaType,
+    );
+  }
+
+  publishedBlob(hash: string, scope: { sql: string; args: (string | number)[] }): StoredResource {
+    const length = this.db
+      .query<{ byte_length: number }, (string | number)[]>(
+        `SELECT byte_length FROM blobs WHERE hash = ? AND EXISTS (
+          SELECT 1 FROM version_files f JOIN artifacts a ON a.id = f.artifact_id
+          WHERE f.blob_hash = blobs.hash AND ${scope.sql})`,
+      )
+      .get(hash, ...scope.args);
+    if (!length) throw new ArtifactError("No published file has this digest", 404);
+    return this.stored(hash, length.byte_length, "application/octet-stream");
+  }
+
+  private stored(hash: string, byteLength: number, mediaType: string): StoredResource {
     return {
       hash,
-      byteLength: length.byte_length,
-      mediaType: rendered ? "text/html; charset=utf-8" : file.mediaType,
+      byteLength,
+      mediaType,
       read: () => this.blobs.read(hash),
-      readRange: (start: number, end: number) =>
-        this.blobs.readRange(hash, length.byte_length, start, end),
+      readRange: (start, end) => this.blobs.readRange(hash, byteLength, start, end),
     };
   }
 

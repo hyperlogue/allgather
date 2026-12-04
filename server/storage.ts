@@ -38,7 +38,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 41;
+export const SCHEMA_VERSION = 42;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -322,6 +322,17 @@ function initializeDatabase(db: Database, path: string) {
           "ALTER TABLE version_files ADD COLUMN resource_seq INTEGER CHECK (resource_seq BETWEEN 1 AND version_seq)",
         );
       db.exec("PRAGMA user_version=41");
+    }).immediate();
+  if (version < 42)
+    db.transaction(() => {
+      if (
+        hasTable("version_files") &&
+        db
+          .query("SELECT 1 FROM pragma_table_info('version_files') WHERE name = 'resource_seq'")
+          .get()
+      )
+        db.exec("ALTER TABLE version_files DROP COLUMN resource_seq");
+      db.exec("PRAGMA user_version=42");
     }).immediate();
   return db;
 }

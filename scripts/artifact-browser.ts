@@ -1,5 +1,5 @@
 import { browserPasskeyLogin, browserSession } from "./browser.ts";
-/** Exercise the actual artifact bundle, sandbox handshake, and review composer. */
+/** Exercise the actual artifact bundle, preview handshake, and review composer. */
 export async function verifyArtifactBrowser(
   executable: string,
   origin: string,
@@ -38,7 +38,7 @@ export async function verifyArtifactBrowser(
     const sandbox = await b.evaluate<string>(
       `document.querySelector('iframe')?.getAttribute('sandbox')`,
     );
-    if (sandbox !== "allow-scripts allow-downloads")
+    if (sandbox !== "allow-scripts allow-same-origin allow-downloads allow-forms")
       throw new Error("Preview sandbox gained extra authority");
     await b.evaluate(`document.querySelector('[aria-label="Add comment"]').click()`);
     await b.until(`!!document.querySelector('textarea[aria-label="Comment"]')`);

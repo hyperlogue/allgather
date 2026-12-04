@@ -61,6 +61,19 @@ image.alt = "Bound";
 image.loading = "eager";
 window.release = r3.bindImage(image, "assets/pic.png");
 document.querySelector("#gallery").append(image);
+localStorage.setItem("visits", String(Number(localStorage.getItem("visits") ?? 0) + 1));
+window.visits = localStorage.getItem("visits");
+window.worker = await new Promise((resolve) => {
+  const worker = new Worker(URL.createObjectURL(new Blob(["postMessage(1+1)"], { type: "text/javascript" })));
+  worker.onmessage = (event) => resolve(event.data);
+  worker.onerror = () => resolve("blocked");
+});
+window.fileWorker = await new Promise((resolve) => {
+  const worker = new Worker("worker.js");
+  worker.onmessage = (event) => resolve(event.data);
+  worker.onerror = () => resolve("blocked");
+});
+window.outside = await fetch("https://example.invalid/").then(() => "reached", () => "blocked");
 window.assetsReady = true;
 </script></body></html>`;
 let browser: Awaited<ReturnType<typeof browserSession>> | undefined;
@@ -79,6 +92,11 @@ try {
           file("index.html", "text/html", page),
           file("assets/pic.png", "image/png", pixel),
           file("data/model.json", "application/json", '{"ok":true}'),
+          file(
+            "worker.js",
+            "text/javascript",
+            "fetch('data/model.json').then(r=>r.text()).then(postMessage)",
+          ),
           file("media/clip.webm", "video/webm", Buffer.from("clip bytes")),
           file("media/sound.ogg", "audio/ogg", Buffer.from("sound bytes")),
         ],
@@ -127,24 +145,37 @@ try {
 
   await open(html.id, "?version=2");
   const context = await frameContext("window.assetsReady===true");
-  const state = (selector: string) =>
-    b.evaluate<{ src: string; current: string; width: number; deferred: boolean }>(
-      `(() => { const i=document.querySelector(${JSON.stringify(selector)}); return {src:i.getAttribute('src')??'',current:i.currentSrc,width:i.naturalWidth,deferred:i.hasAttribute('data-r3-static-src')}; })()`,
-      context,
+  const artifactOrigin = await b.evaluate<string>("origin", context);
+  assert.match(artifactOrigin, /^http:\/\/[0-9a-f]{32}\.artifact\.localhost:\d+$/);
+  assert.equal(await b.evaluate("isSecureContext", context), true);
+  assert.equal(
+    await b.evaluate("location.href", context),
+    `${artifactOrigin}/v/2/index.html`,
+    "the published document has a stable address",
+  );
+  assert.equal(
+    await b.evaluate("document.cookie", context),
+    "",
+    "the origin's grant is invisible to published scripts",
+  );
+  const state = (selector: string, id = context) =>
+    b.evaluate<{ src: string; current: string; width: number }>(
+      `(() => { const i=document.querySelector(${JSON.stringify(selector)}); return {src:i.getAttribute('src')??'',current:i.currentSrc,width:i.naturalWidth}; })()`,
+      id,
     );
+  const picture = `${artifactOrigin}/v/2/assets/pic.png`;
   for (const selector of ["#static", "#set", "#bound"]) {
     for (let attempt = 0; attempt < 50 && (await state(selector)).width !== 1; attempt++)
       await Bun.sleep(100);
     const image = await state(selector);
-    assert.ok(image.current.startsWith("blob:"), `${selector} uses cached bytes`);
+    assert.equal(image.current, picture, `${selector} loads its published address`);
     assert.equal(image.width, 1, `${selector} decodes`);
   }
-  assert.equal((await state("#set")).src, "");
-  assert.equal((await state("#lazy")).deferred, true, "lazy image waits until visible");
+  assert.equal((await state("#static")).src, "assets/pic.png", "authored markup is unchanged");
   await b.evaluate(`document.querySelector('#lazy').scrollIntoView()`, context);
   for (let attempt = 0; attempt < 50 && (await state("#lazy")).width !== 1; attempt++)
     await Bun.sleep(100);
-  assert.ok((await state("#lazy")).src.startsWith("blob:"), "lazy image loads when visible");
+  assert.equal((await state("#lazy")).current, picture, "lazy image loads when visible");
   assert.equal(await b.evaluate("window.json", context), '{"ok":true}');
   assert.match(await b.evaluate<string>("window.missing", context), /not a published file/);
   await b.evaluate("window.release()", context);
@@ -155,26 +186,24 @@ try {
   assert.equal(await b.evaluate("window.fetched", context), '{"ok":true}');
   assert.deepEqual(await b.evaluate("window.ranged", context), [206, '"ok"']);
   assert.equal(await b.evaluate("window.fetchMissing", context), 404);
+  assert.equal(await b.evaluate("window.worker", context), 2, "blob workers run");
+  assert.equal(
+    await b.evaluate("window.fileWorker", context),
+    '{"ok":true}',
+    "published workers run and read published files",
+  );
+  assert.equal(await b.evaluate("window.outside", context), "blocked", "outside fetch is blocked");
   const media = (selector: string) =>
     b.evaluate<string>(
       `document.querySelector(${JSON.stringify(selector)}).getAttribute('src') ?? ''`,
       context,
     );
-  for (let attempt = 0; attempt < 50 && !(await media("#clip")).startsWith("blob:"); attempt++)
-    await Bun.sleep(100);
-  assert.ok((await media("#clip")).startsWith("blob:"), "preloaded static video plays from bytes");
-  for (let attempt = 0; attempt < 50 && !(await media("#boundClip")).startsWith("blob:"); attempt++)
-    await Bun.sleep(100);
-  assert.ok((await media("#boundClip")).startsWith("blob:"), "bindMedia plays retained bytes");
-  for (let attempt = 0; attempt < 50 && !(await media("#sound source")); attempt++)
-    await Bun.sleep(100);
-  assert.equal(
-    await media("#sound source"),
-    "media/sound.ogg",
-    "an unretained source child streams from the preview origin",
-  );
+  assert.equal(await media("#clip"), "media/clip.webm");
+  assert.equal(await media("#boundClip"), `${artifactOrigin}/v/2/media/clip.webm`);
+  assert.equal(await media("#sound source"), "media/sound.ogg");
   await b.evaluate("window.releaseMedia()", context);
   assert.equal(await media("#boundClip"), "");
+  assert.equal(await b.evaluate("window.visits", context), "1");
   const backToTop = async () => {
     const { root } = await b.command("DOM.getDocument", { depth: -1, pierce: true });
     type Node = {
@@ -203,22 +232,61 @@ try {
   for (let attempt = 0; attempt < 20 && (await backToTop())?.includes("hidden"); attempt++)
     await Bun.sleep(100);
   assert.ok(!(await backToTop())?.includes("hidden"), "back to top appears after a screen");
-  const blobRequests = await b.evaluate<string[]>(
-    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/api/artifact-blobs/'))`,
+  const transfers = (id: number) =>
+    b.evaluate<Record<string, number>>(
+      `Object.fromEntries(performance.getEntriesByType('resource').map(e=>[new URL(e.name).pathname,e.transferSize]))`,
+      id,
+    );
+  const cold = await transfers(context);
+  assert.ok(cold["/v/2/assets/pic.png"] > 0, "the first visit downloads the image");
+  assert.equal(
+    await b.evaluate(
+      `performance.getEntriesByType('resource').some(e=>e.name.includes('/api/artifact'))`,
+      context,
+    ),
+    false,
+    "published bytes never pass through the application",
   );
-  assert.ok(blobRequests.length >= 3, `published bytes arrive by digest: ${blobRequests}`);
-  assert.equal(new Set(blobRequests).size, blobRequests.length, "each digest downloads once");
+  await open(html.id, "?version=2");
+  const warm = await frameContext("window.assetsReady===true&&window.visits==='2'");
+  const reused = await transfers(warm);
+  for (const path of ["/v/2/assets/pic.png", "/v/2/data/model.json", "/r3/utility.js"])
+    assert.ok(path in reused, `${path} is requested by the page`);
+  assert.equal(reused["/v/2/assets/pic.png"], 0, "the HTTP cache serves a repeated image");
   await open(html.id, "?version=1");
   const first = await frameContext("window.assetsReady===true");
-  assert.equal(await b.evaluate("window.json", first), '{"ok":true}');
-  const repeated = await b.evaluate<string[]>(
-    `performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/api/artifact-blobs/'))`,
+  assert.equal(await b.evaluate("origin", first), artifactOrigin, "versions share one origin");
+  assert.equal(await b.evaluate("window.visits", first), "3", "native storage persists");
+  assert.equal(await b.evaluate("location.pathname", first), "/v/1/index.html");
+
+  await open(files.id);
+  const notes = await frameContext("!!document.querySelector('main h1')&&origin!==location.host");
+  const notesOrigin = await b.evaluate<string>("origin", notes);
+  assert.match(notesOrigin, /\.artifact\.localhost:\d+$/);
+  assert.notEqual(notesOrigin, artifactOrigin, "each artifact has its own origin");
+  assert.equal(await b.evaluate("document.querySelector('main h1').textContent", notes), "Notes");
+  assert.equal(
+    await b.evaluate(
+      `fetch(${JSON.stringify(`${artifactOrigin}/v/2/data/model.json`)},{credentials:'include'}).then(r=>r.status,()=>'blocked')`,
+      notes,
+    ),
+    "blocked",
+    "one artifact cannot read another",
   );
-  assert.equal(repeated.length, 0, `version 1 reuses retained bytes: ${repeated}`);
-  const retained = await b.evaluate<number>(
-    `caches.open('allgather-published-bytes-1').then(c=>c.keys()).then(k=>k.length)`,
-  );
-  assert.ok(retained >= 4, "workspace Cache Storage retains bytes and its index");
+  const port = new URL(running.settings.ownerUrl).port;
+  const direct = (host: string, path: string, headers: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${port}${path}`, { headers: { host, ...headers } });
+  const artifactHost = new URL(artifactOrigin).host;
+  const topLevel = await direct(artifactHost, "/v/2/data/model.json", {
+    "sec-fetch-dest": "document",
+  });
+  assert.equal(topLevel.status, 403);
+  assert.match(await topLevel.text(), /Open this artifact from AllGather/);
+  const anonymous = await direct(artifactHost, "/v/2/data/model.json");
+  assert.equal(anonymous.status, 401);
+  assert.match(await anonymous.text(), /Preview session expired or unavailable/);
+  const application = await direct(new URL(running.settings.ownerUrl).host, "/v/2/data/model.json");
+  assert.notEqual(await application.text(), '{"ok":true}', "the application serves no content");
 
   await b.browserCommand("Browser.setDownloadBehavior", {
     behavior: "allow",
@@ -319,8 +387,32 @@ try {
   });
   await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.until(`!document.querySelector('[aria-label="Image tools"]')`);
+  await browser.close();
+  browser = await browserSession(executable, ["--test-third-party-cookie-phaseout"]);
+  const isolated = browser;
+  await isolated.command("Page.navigate", { url: running.settings.ownerUrl });
+  await browserPasskeyLogin(isolated, await fixtureLoginLink(join(root, "state")));
+  await isolated.command("Page.navigate", {
+    url: `${running.settings.ownerUrl}/artifact-workspace/${html.id}?version=2`,
+  });
+  await isolated.until(`!!document.querySelector('[data-artifact-title]')`);
+  await Bun.sleep(300);
+  await isolated.evaluate(
+    `[...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue')?.click()`,
+  );
+  await isolated.until(
+    `(() => { const f=document.querySelector('iframe[name]'); return !!f&&!f.classList.contains('invisible')&&f.getAttribute('aria-hidden')!=='true'; })()`,
+  );
+  assert.match(
+    await isolated.evaluate<string>(`document.querySelector('iframe[name]').src`),
+    /^http:\/\/[0-9a-f]{32}\.artifact\.localhost:\d+\/(v\/2\/index\.html|r3\/enter\?)/,
+  );
+  assert.equal(
+    await isolated.evaluate(`document.querySelector('iframe[name]').getAttribute('sandbox')`),
+    "allow-scripts allow-same-origin allow-downloads allow-forms",
+  );
   console.log(
-    `Artifact assets browser passed: cached static src/srcset and lazy images, readAsset, bindImage, missing asset rejection, fetch() and Range relay, static and bound media from retained bytes, streamed unretained <source>, back-to-top after one screen, digest downloads once (${blobRequests.length}) and reused across versions with no new requests, native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.`,
+    "Artifact assets browser passed: per-artifact origin, stable document address, unchanged markup, native src/srcset/lazy images, readAsset, bindImage, bindMedia, fetch() and Range, blob and published workers, blocked outside fetch, HTTP cache reuse on a repeat visit, native localStorage across versions, native Markdown, cross-artifact read refusal, top-level refusal, a connected preview in a separate process with third-party cookies blocked, back-to-top after one screen, native file download, S hand-off with hidden discussion, Agent ready label, one shared live event lock across tabs, and Space image save.",
   );
 } finally {
   await browser?.close();

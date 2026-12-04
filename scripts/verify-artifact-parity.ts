@@ -16,7 +16,7 @@ const running = await startServer({
   gitSyncSeconds: 0,
 });
 const owner = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
-const body = `<!doctype html><html><body><h1 id="title">Storage review</h1><section><p id="paragraph">Select this review evidence.</p></section><button id="export">Export</button><iframe sandbox="allow-scripts allow-downloads" srcdoc="&lt;script&gt;window.childInitial=localStorage.getItem('value');window.childReady=true&lt;/script&gt;"></iframe><script>window.initialValue=localStorage.getItem('value');window.privateValue=localStorage.getItem('application-secret');window.storageReady=true;document.querySelector('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['exported review'],{type:'text/plain'}));a.download='review.txt';a.click()};</script></body></html>`;
+const body = `<!doctype html><html><body><h1 id="title">Storage review</h1><section><p id="paragraph">Select this review evidence.</p></section><button id="export">Export</button><iframe srcdoc="&lt;script&gt;window.childInitial=localStorage.getItem('value');window.childReady=true&lt;/script&gt;"></iframe><script>window.initialValue=localStorage.getItem('value');window.privateValue=localStorage.getItem('application-secret');window.storageReady=true;document.querySelector('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['exported review'],{type:'text/plain'}));a.download='review.txt';a.click()};</script></body></html>`;
 const create = async () => {
   const artifact = (await running.workspace.dispatch(
     "artifacts_create",
@@ -81,7 +81,6 @@ try {
   assert.equal(await b.evaluate("window.initialValue", context), null);
   assert.equal(await b.evaluate("window.privateValue", context), null);
   await b.evaluate("localStorage.setItem('value','retained')", context);
-  await b.until(`localStorage.getItem('r3-artifact-storage:${first}:value')==='retained'`);
   context = await open(first);
   assert.equal(await b.evaluate("window.initialValue", context), "retained");
   const childContext = await content("childReady");
@@ -89,7 +88,13 @@ try {
   context = await open(second);
   assert.equal(await b.evaluate("window.initialValue", context), null);
   await b.evaluate("localStorage.setItem('value','sibling')", context);
-  await b.until(`localStorage.getItem('r3-artifact-storage:${second}:value')==='sibling'`);
+  assert.deepEqual(
+    await b.evaluate(
+      "Object.keys(localStorage).filter(k=>k!=='application-secret'&&/value|artifact-storage/.test(k))",
+    ),
+    [],
+    "artifact storage stays out of the application origin",
+  );
   context = await open(first);
   await b.browserCommand("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: root });
   await b.evaluate("document.querySelector('#export').click()", context);
@@ -177,18 +182,21 @@ try {
     { artifact_id: first, operation_key: crypto.randomUUID() },
     owner,
   );
-  await b.until(`localStorage.getItem('r3-artifact-storage:${first}:value')===null`);
-  assert.equal(
-    await b.evaluate(`localStorage.getItem('r3-artifact-storage:${second}:value')`),
-    "sibling",
-  );
+  const status = (id: number) =>
+    b.evaluate<number>("fetch(location.pathname,{cache:'no-store'}).then(r=>r.status)", id);
+  assert.equal(await status(context), 401, "deletion revokes the artifact origin's grant");
+  context = await open(second);
+  assert.equal(await b.evaluate("window.initialValue", context), "sibling");
+  assert.equal(await status(context), 200);
   await b.evaluate(
-    `fetch('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(()=>location.assign('/'))`,
+    `fetch('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)`,
   );
-  await b.until(`localStorage.getItem('r3-artifact-storage:${second}:value')===null`);
+  assert.equal(await status(context), 401, "logout revokes every artifact grant");
+  await b.evaluate("location.assign('/')");
+  await b.until("location.pathname==='/'");
   assert.equal(await b.evaluate("localStorage.getItem('application-secret')"), "private");
   console.log(
-    "Artifact parity browser passed: storage before scripts, reload persistence, isolation, native download, parent/child selection, composer and pen-first image editing, deletion, logout and application-state preservation.",
+    "Artifact parity browser passed: native storage before scripts and in a nested srcdoc frame, reload persistence, per-artifact isolation, nothing stored on the application origin, native download, parent/child selection, composer and pen-first image editing, grant revocation on deletion and logout, and application-state preservation.",
   );
 } finally {
   await browser?.close();

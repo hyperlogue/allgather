@@ -100,7 +100,11 @@ try {
     await b.evaluate(
       `[...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue')?.click()`,
     );
-    return frameContext(ready);
+    const context = await frameContext(ready);
+    await b.until(
+      `(() => { const f=document.querySelector('iframe[name]'); return !!f&&!f.classList.contains('invisible'); })()`,
+    );
+    return context;
   };
   const markers = async () => {
     const tree = JSON.stringify(await b.command("DOM.getDocument", { depth: -1, pierce: true }));

@@ -49,7 +49,7 @@ try {
     artifact.id,
   );
   console.log(
-    "Artifact browser passed: opaque preview, runtime handshake, review comment, desktop and mobile.",
+    "Artifact browser passed: artifact-origin preview, runtime handshake, review comment, desktop and mobile.",
   );
 } finally {
   await server.stop();

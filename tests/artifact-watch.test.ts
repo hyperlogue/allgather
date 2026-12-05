@@ -246,3 +246,21 @@ test("sessionless watches use owner attribution while session watches retain the
     f.close();
   }
 });
+
+test("listening warns only push-capable agents that no Tower session can reach", async () => {
+  const f = await fixture();
+  try {
+    const listen = (session_id: string, agent_type: string) =>
+      f.call("artifacts_listen", {
+        artifact_id: f.artifact.id,
+        operator_kind: "agent",
+        agent_type,
+        session_id,
+      });
+    for (const agent of ["claude-code", "codex", "agy"])
+      expect((await listen(`push-${agent}`, agent)).listen_warning).toContain("artifact watch");
+    expect(await listen("custom", "fixture")).not.toHaveProperty("listen_warning");
+  } finally {
+    f.close();
+  }
+});

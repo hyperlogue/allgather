@@ -8,6 +8,8 @@ import { resourceGrantsSchema } from "../shared/resource-grants.ts";
 import type { Artifacts } from "./artifacts.ts";
 import { sessionProvider } from "./session-identity.ts";
 import { digest, uid, type Workspace } from "./workspace.ts";
+
+const pushProviders = new Set(["claude", "codex", "antigravity"]);
 export class ArtifactNotifications {
   constructor(
     private w: Workspace,
@@ -98,6 +100,12 @@ export class ArtifactNotifications {
         },
       );
     });
+  }
+  pushWarning(sessionId: string) {
+    const provider = sessionProvider(this.w.sessions.get(sessionId).agent_type);
+    return provider && pushProviders.has(provider) && !this.target(sessionId)
+      ? "No connected Tower session can push review notifications to this agent. Start Tower on its host, or wait with artifact watch."
+      : null;
   }
   target(sessionId: string) {
     if (this.w.sessions.identity.runtimeNamespaces(sessionId).length > 1) return null;

@@ -39,6 +39,10 @@ const writeOutput = (bytes: string | Uint8Array) =>
   new Promise<void>((resolve, reject) =>
     process.stdout.write(bytes, (error) => (error ? reject(error) : resolve())),
   );
+const warnListen = (result: unknown) => {
+  const warning = (result as { listen_warning?: unknown } | null)?.listen_warning;
+  if (typeof warning === "string") console.error(`Warning: ${warning}`);
+};
 export async function artifactCommand(client: Client, p: string[], f: Flags) {
   const verb = p[1],
     id = p[2],
@@ -144,6 +148,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         task_id: text("task"),
         listen: !f["no-listen"],
       });
+      warnListen(result);
       return {
         ...(result as Record<string, unknown>),
         url: `${client.url}/?view=artifacts&artifact=${encodeURIComponent(artifactId)}`,
@@ -604,7 +609,10 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       );
     else if (verb === "delete") report(result, () => `Deleted ${id}`);
     else if (verb === "unlisten") report(result, () => `Stopped listening to ${id}`);
-    else print(result);
+    else {
+      if (verb === "listen") warnListen(result);
+      print(result);
+    }
     return;
   }
   if (verb === "stat") {

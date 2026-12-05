@@ -162,6 +162,12 @@ export class Artifacts {
         (p.inlet === "mcp" || !can(p, "admin"))
       )
         throw new AppError("forbidden", "Only the owner may resolve review threads", 403);
+      const autoListen =
+        p.inlet !== "mcp" &&
+        a.listen !== false &&
+        actor.role === "agent" &&
+        can(p, "artifacts:notify") &&
+        can(p, "artifacts:read");
       let committed = false;
       let applied = false;
       const commit: ArtifactCommit = <T>(work: () => T): T => {
@@ -170,14 +176,7 @@ export class Artifacts {
           applied = true;
           const result = work() ?? null;
           this.register(result);
-          if (
-            name === "artifacts_publish" &&
-            p.inlet !== "mcp" &&
-            a.listen !== false &&
-            actor.role === "agent" &&
-            can(p, "artifacts:notify") &&
-            can(p, "artifacts:read")
-          )
+          if (name === "artifacts_publish" && autoListen)
             this.notifications.subscribe(
               String(a.artifact_id),
               actor,
@@ -248,7 +247,14 @@ export class Artifacts {
       if (name === "artifacts_delete") this.previews.revokeArtifact(String(a.artifact_id));
       if (name === "artifacts_gc" && !(a.input as Input).dryRun) await this.collectBlobs();
       if (applied) this.watches.changed(name, a, actor);
-      return value;
+      const listenWarning =
+        actor.sessionId &&
+        (name === "artifacts_listen" || (name === "artifacts_publish" && autoListen))
+          ? this.notifications.pushWarning(actor.sessionId)
+          : null;
+      return listenWarning && value && typeof value === "object"
+        ? { ...value, listen_warning: listenWarning }
+        : value;
     } catch (e) {
       if (e instanceof ArtifactError)
         throw new AppError(

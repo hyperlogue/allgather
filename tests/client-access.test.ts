@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fixtureCliLogin } from "../scripts/fixture-auth.ts";
 import { fixtureBrowserCookie } from "../scripts/fixture-passkey.ts";
 import { createApp, Updates } from "../server/app.ts";
 import { Auth, hash, secret } from "../server/auth.ts";
@@ -28,14 +29,17 @@ function setup(dataDir?: string) {
       }),
     );
   const pair = async (scopes: string[], confirm = true) => {
-    const opened = await (
-      await send("/api/cli/pairings", {
+    const opened = await fixtureCliLogin(
+      auth.baseUrl,
+      cookie,
+      {
         name: "Fixture client",
         scopes,
         resource_grants: { project_ids: "*", machine_ids: "*", unassigned: true },
         permission_modes: {},
-      })
-    ).json();
+      },
+      (r) => app.fetch(r),
+    );
     const token = await (
       await send(
         "/api/cli/pairings/claim",

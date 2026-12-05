@@ -18,6 +18,7 @@ import {
   migrateClientActivity,
   migrateClientAudiences,
   migrateClientTombstones,
+  migrateCliLogins,
   migrateCliPairings,
   migrateGranularScopes,
   migrateMcpPairings,
@@ -38,7 +39,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 43;
+export const SCHEMA_VERSION = 44;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -355,6 +356,7 @@ function initializeDatabase(db: Database, path: string) {
     PRAGMA user_version=43;
   `),
     ).immediate();
+  if (version < 44) migrateCliLogins(db);
   return db;
 }
 export function setting(db: Database, key: string) {

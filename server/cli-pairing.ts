@@ -29,9 +29,9 @@ export class CliPairings {
   ) {}
   private owner(owner: Principal) {
     if (!isBrowserOwner(this.db, owner))
-      throw new AppError("forbidden", "Create CLI pairing codes in the owner browser", 403);
+      throw new AppError("forbidden", "Approve CLI logins in the owner browser", 403);
   }
-  open(input: unknown, owner: Principal) {
+  open(input: unknown, owner: Principal, code = secret()) {
     this.owner(owner);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new AppError("invalid_input", "Choose the connection name and access");
@@ -54,11 +54,10 @@ export class CliPairings {
     if (count.n >= 100)
       throw new AppError(
         "pairing_capacity",
-        "Cancel an unused CLI pairing code before creating another",
+        "Cancel an unused CLI login before approving another",
         429,
       );
-    const id = `cli-pairing-${secret()}`,
-      code = secret();
+    const id = `cli-pairing-${secret()}`;
     const expires = new Date(Date.now() + 600000).toISOString();
     this.db
       .query(
@@ -145,11 +144,7 @@ export class CliPairings {
           .query("SELECT * FROM cli_pairings WHERE code_hash=?")
           .get(hash(code)) as Pairing | null;
         if (!row || row.revoked_at || row.expires_at <= new Date().toISOString())
-          throw new AppError(
-            "invalid_pairing_code",
-            "Create a new CLI pairing code in the owner web app",
-            401,
-          );
+          throw new AppError("invalid_pairing_code", "Run allgather login again", 401);
         if (row.confirmed_at || (row.request_hash && row.request_hash !== hash(request)))
           throw new AppError(
             "pairing_conflict",

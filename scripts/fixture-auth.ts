@@ -16,37 +16,95 @@ export async function fixtureLogin(directory: string, origin: string) {
   if (new URL(url).origin !== origin) throw new Error("Fixture login origin differs from server");
   return fixtureRegisterPasskey(url);
 }
+type Send = (request: Request) => Response | Promise<Response>;
+async function fixturePost(
+  send: Send,
+  origin: string,
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
+  const response = await send(
+    new Request(origin + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+  if (!response.ok)
+    throw new Error(`Fixture login ${path}: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+export async function fixtureApproveCliLogin(
+  origin: string,
+  cookie: string,
+  loginId: string,
+  approval: Record<string, unknown>,
+  send: Send = fetch,
+) {
+  return (await fixturePost(send, origin, `/api/cli/logins/${loginId}/approve`, approval, {
+    cookie,
+    origin,
+  })) as {
+    approval_code: string;
+    cli_pairing_id: string | null;
+    tower_invitation_id: string | null;
+  };
+}
+export async function fixtureCliLogin(
+  origin: string,
+  cookie: string,
+  cli: Record<string, unknown> | null,
+  send: Send = fetch,
+  tower?: Record<string, unknown>,
+) {
+  const verifier = randomBytes(32).toString("base64url");
+  const started = await fixturePost(send, origin, "/api/cli/logins", {
+    verifier_hash: createHash("sha256").update(verifier).digest("hex"),
+    device: { hostname: "fixture-host", platform: "linux" },
+    cli: !!cli,
+    tower: tower ? { state: "none" } : null,
+  });
+  const approved = await fixtureApproveCliLogin(
+    origin,
+    cookie,
+    started.login_id,
+    { ...(cli ? { cli } : {}), ...(tower ? { tower } : {}) },
+    send,
+  );
+  const codes = await fixturePost(send, origin, "/api/cli/logins/exchange", {
+    login_id: started.login_id,
+    approval_code: approved.approval_code,
+    verifier,
+  });
+  return {
+    login_id: started.login_id as string,
+    pairing_code: codes.cli_pairing_code as string,
+    pairing_id: approved.cli_pairing_id as string,
+    tower_pairing_code: codes.tower_pairing_code as string | null,
+    tower_invitation_id: approved.tower_invitation_id,
+  };
+}
 export async function fixtureApiToken(
   origin: string,
   cookie: string,
   scopes: string[] = ["admin"],
-  send: (request: Request) => Response | Promise<Response> = fetch,
+  send: Send = fetch,
   resources: ResourceGrants = fixtureResources,
   modes: PermissionModes = {},
 ) {
-  const request = async (path: string, body: unknown, owner = false) => {
-    const response = await send(
-      new Request(origin + path, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(owner ? { cookie, origin } : {}) },
-        body: JSON.stringify(body),
-      }),
-    );
-    if (!response.ok)
-      throw new Error(`Fixture authorization ${path}: ${response.status} ${await response.text()}`);
-    return response.json();
-  };
-  const pairing = await request(
-    "/api/cli/pairings",
+  const pairing = await fixtureCliLogin(
+    origin,
+    cookie,
     {
       name: "Verification API client",
       scopes: scopes.filter((scope) => scope !== "offline_access"),
       resource_grants: resources,
       permission_modes: modes,
     },
-    true,
+    send,
   );
-  const tokens = await request("/api/cli/pairings/claim", {
+  const tokens = await fixturePost(send, origin, "/api/cli/pairings/claim", {
     pairing_code: pairing.pairing_code,
     request_id: randomBytes(32).toString("base64url"),
   });
@@ -227,4 +285,32 @@ export async function fixtureMcpToken(
     ...grant,
     tokens: (await response.json()) as { access_token: string; refresh_token?: string },
   };
+}
+
+export async function fixtureCliLoginProcess(
+  command: string[],
+  env: Record<string, string | undefined>,
+  approve: (loginId: string, url: string) => Promise<string>,
+  cwd?: string,
+) {
+  const child = Bun.spawn(command, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  let err = "",
+    approved = false;
+  const reading = (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of child.stderr) {
+      err += decoder.decode(chunk, { stream: true });
+      const match = /(https?:\/\/\S+\/cli\/login\/(cli-login-[A-Za-z0-9_-]{43}))/.exec(err);
+      if (match && !approved) {
+        approved = true;
+        const code = await approve(match[2], match[1]);
+        child.stdin.write(`${code}\n`);
+        await child.stdin.end();
+      }
+    }
+  })();
+  const [out, exit] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  await reading;
+  if (!approved) await child.stdin.end();
+  return { out, err, exit };
 }

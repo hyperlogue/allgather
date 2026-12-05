@@ -50,6 +50,36 @@ export function baseUrl(value?: string) {
     throw new Error("Remote credentials require HTTPS");
   return u.origin;
 }
+export async function postLogin(origin: string, path: string, body: unknown, token?: string) {
+  let response: Response | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(origin + path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      });
+      if (response.status < 500 || attempt === 2) break;
+      await response.body?.cancel();
+    } catch (error) {
+      if (attempt === 2) throw error;
+    }
+    await Bun.sleep(250 * 2 ** attempt);
+  }
+  if (!response) throw new Error("Login could not reach the server");
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(failure?.error?.message ?? `Login failed (${response.status})`);
+  }
+  return response.json();
+}
 interface OAuthCredential {
   access_token: string;
   refresh_token?: string;
@@ -166,36 +196,8 @@ export class Client {
     }
   }
   async loginPairing(pairingCode: string) {
-    const post = async (path: string, body: unknown, token?: string) => {
-      let response: Response | undefined;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          response = await fetch(this.url + path, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              ...(token ? { authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify(body),
-            redirect: "error",
-            signal: AbortSignal.timeout(30000),
-          });
-          if (response.status < 500 || attempt === 2) break;
-          await response.body?.cancel();
-        } catch (error) {
-          if (attempt === 2) throw error;
-        }
-        await Bun.sleep(250 * 2 ** attempt);
-      }
-      if (!response) throw new Error("CLI pairing could not reach the server");
-      if (!response.ok) {
-        const failure = (await response.json().catch(() => null)) as {
-          error?: { message?: string };
-        } | null;
-        throw new Error(failure?.error?.message ?? `CLI pairing failed (${response.status})`);
-      }
-      return response.json();
-    };
+    const post = (path: string, body: unknown, token?: string) =>
+      postLogin(this.url, path, body, token);
     const paired = (await post("/api/cli/pairings/claim", {
       pairing_code: pairingCode,
       request_id: randomBytes(32).toString("base64url"),

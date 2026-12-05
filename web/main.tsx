@@ -8,6 +8,7 @@ import { suggestedProjectSlug } from "../shared/project-slug.ts";
 import { Activity } from "./activity.tsx";
 import { call, mutation, request } from "./api.ts";
 import { ApprovalsView, useApprovals } from "./approvals.tsx";
+import { CliLoginApproval } from "./cli-login.tsx";
 import { CliPairing } from "./cli-pairing.tsx";
 import { ClientGrants } from "./client-grants.tsx";
 import { CommandPalette } from "./command-palette.tsx";
@@ -582,6 +583,7 @@ function App() {
   if (location.pathname === "/welcome") return <Login welcome done={load} />;
   if (!session.authenticated) return <Login done={load} />;
   if (location.pathname.startsWith("/tower/enroll/")) return <TowerEnrollmentView />;
+  if (location.pathname.startsWith("/cli/login/")) return <CliLoginApproval />;
   return <WorkspaceApp mcp={session.mcp_url} />;
 }
 const root = document.getElementById("root");

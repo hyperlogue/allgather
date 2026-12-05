@@ -5,7 +5,7 @@ import { request } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { Banner, Brand, Button, ErrorText, LoginFrame, Select, useAction } from "./ui.tsx";
 
-const labels: Record<MachineScope, string> = {
+export const towerScopeLabels: Record<MachineScope, string> = {
   read: "Read status and the repository catalog; report checkout observations",
   send: "Send messages to local sessions",
   "acp:control":
@@ -160,7 +160,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
           </label>
           <fieldset>
             <legend>Allow this node to</legend>
-            {(Object.keys(labels) as MachineScope[]).map((scope) => (
+            {(Object.keys(towerScopeLabels) as MachineScope[]).map((scope) => (
               <label key={scope} className="permission-choice">
                 <input
                   type="checkbox"
@@ -173,7 +173,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
                     )
                   }
                 />
-                <span>{labels[scope]}</span>
+                <span>{towerScopeLabels[scope]}</span>
               </label>
             ))}
           </fieldset>
@@ -260,7 +260,7 @@ export function TowerEnrollmentView() {
           <p className="muted small">Tower {info.tower_version}</p>
           <ul>
             {info.scopes.map((scope) => (
-              <li key={scope}>{labels[scope]}</li>
+              <li key={scope}>{towerScopeLabels[scope]}</li>
             ))}
           </ul>
           <p>

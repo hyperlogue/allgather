@@ -1,13 +1,26 @@
-export async function readPairingCode(fromStdin: boolean) {
+export async function readApprovalCode(fromStdin: boolean) {
+  return readHiddenCode(
+    fromStdin,
+    "Approval code (hidden): ",
+    /^agl_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/,
+    "Enter the approval code shown in the browser.",
+  );
+}
+async function readHiddenCode(
+  fromStdin: boolean,
+  prompt: string,
+  pattern: RegExp,
+  invalid: string,
+) {
   const input = process.stdin;
   if (!fromStdin && !input.isTTY)
     throw new Error(
-      "Use an interactive terminal, or pass --pairing-code-stdin to read the code from standard input.",
+      "Use an interactive terminal, or pass --code-stdin to read the code from standard input.",
     );
   const raw = input.isTTY && !fromStdin;
   const wasRaw = input.isRaw;
   if (raw) input.setRawMode(true);
-  if (!fromStdin) process.stderr.write("Pairing code (hidden): ");
+  if (!fromStdin) process.stderr.write(prompt);
   let value = "";
   try {
     return await new Promise<string>((resolve, reject) => {
@@ -17,8 +30,7 @@ export async function readPairingCode(fromStdin: boolean) {
         input.off("error", fail);
         input.pause();
         if (error) reject(error);
-        else if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value.trim()))
-          reject(new Error("Enter the CLI pairing code from Allgather."));
+        else if (!pattern.test(value.trim())) reject(new Error(invalid));
         else resolve(value.trim());
       };
       const data = (chunk: Buffer) => {
@@ -27,7 +39,7 @@ export async function readPairingCode(fromStdin: boolean) {
           if (char === "\n" || char === "\r") return finish();
           if (raw && (char === "\u007f" || char === "\b")) value = value.slice(0, -1);
           else value += char;
-          if (value.length > 256) return finish(new Error("Pairing code is too long."));
+          if (value.length > 256) return finish(new Error("Code is too long."));
         }
       };
       const end = () => finish();

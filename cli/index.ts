@@ -12,13 +12,13 @@ import {
 import { PROJECT_ICON_MAX_BYTES } from "../shared/project-icon.ts";
 import { parse } from "./args.ts";
 import { Client } from "./client.ts";
+import { login } from "./login.ts";
 import { currentOperator } from "./operator.ts";
-import { readPairingCode } from "./pairing-code.ts";
 
 export const HELP = `allgather — one work record for tasks, sessions, and evidence
 
   guide
-  login [HOSTNAME_OR_URL]
+  login [HOSTNAME_OR_URL] [--tower | --no-tower | --tower-only] [--code-stdin]
   project list | create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
   task create --project ID --title TEXT [--body TEXT] [--parent ID]
@@ -77,10 +77,11 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   api OPERATION --input FILE
 
 Use --json for compact output. Mutations accept --key and --expected-revision.
-Create a CLI pairing code in the owner web app, then paste it at the hidden login prompt.
-Permissions are chosen in the web app. Use --pairing-code-stdin for noninteractive login.
+Login opens an approval link; the owner chooses permissions there and the CLI reads
+the approval code. --tower also pairs local Tower, --tower-only pairs only Tower.
+Use --code-stdin to read the approval code from standard input.
 Local lifecycle, browser passkey registration, and backups use the allgather-server executable.
-Machine pairing and credential revocation use the owner web app.
+Remote machine pairing and credential revocation use the owner web app.
 Task fields: --label NAME (repeatable), --add-label NAME, --remove-label NAME,
   --clear-labels, --defer ISO_DATE, --undefer, --assignee owner|session:ID|role:ID|none.
 Use --body-file FILE for a multiline task body or comment.
@@ -115,7 +116,7 @@ export async function main(argv = process.argv.slice(2)) {
       workflow: "ready → context → comment/update → resolve",
       guidance: [
         "Log in with allgather login <hostname-or-url>.",
-        "Create a CLI pairing code and choose its permissions in the owner web app. Paste the code at the login prompt.",
+        "Open the approval link it prints as the owner, choose permissions, and paste the approval code.",
         "Use task ready --project PROJECT --unassigned, or filter with --assignee session:ID / role:ID / owner. Read task context TASK before starting work.",
         "Assign work with task update TASK --assignee session:ID or role:ID. Keep work and evidence current.",
         "Use task resolve only when the requested work is complete.",
@@ -148,23 +149,14 @@ export async function main(argv = process.argv.slice(2)) {
     operator_kind: operatorKind as "user" | "agent" | undefined,
     session_id: string("session"),
   });
-  const client = new Client(
-    p[0] === "login" ? (p[1] ?? string("url")) : string("url"),
-    undefined,
-    operator,
-  );
   if (p[0] === "login") {
-    if (f.scope !== undefined)
-      throw new Error(
-        "Choose CLI permissions when creating the pairing code in the web app; --scope is no longer supported.",
-      );
-    console.error(
-      `Open ${client.url}/?view=connections and choose Connect CLI to create a pairing code.`,
-    );
-    await client.loginPairing(await readPairingCode(f["pairing-code-stdin"] === true));
-    print({ authenticated: true, server: client.url });
+    const result = await login(p, f, operator);
+    if (result.tower === "failed" || (f["tower-only"] === true && result.tower !== "paired"))
+      process.exitCode = 1;
+    print(result);
     return;
   }
+  const client = new Client(string("url"), undefined, operator);
   if (p[0] === "artifact") {
     const { artifactCommand } = await import("./artifacts.ts");
     await artifactCommand(client, p, f);

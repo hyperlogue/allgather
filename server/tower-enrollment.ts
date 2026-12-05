@@ -46,7 +46,7 @@ export class TowerEnrollment {
     if (!isBrowserOwner(this.w.db, p, this.w.now()))
       throw new AppError("forbidden", "Start pairing from the owner browser", 403);
   }
-  invite(input: unknown, owner: Principal) {
+  invite(input: unknown, owner: Principal, code = secret()) {
     this.owner(owner);
     const a = parse(towerInvitationInput, input),
       at = this.w.now();
@@ -68,8 +68,7 @@ export class TowerEnrollment {
         "Cancel an unused pairing code before creating another",
         429,
       );
-    const code = secret(),
-      id = uid("invitation"),
+    const id = uid("invitation"),
       expires = new Date(Date.parse(at) + 600000).toISOString();
     this.w.run(
       "INSERT INTO tower_invitations(id,code_hash,machine_id,node_label,scopes,owner,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",

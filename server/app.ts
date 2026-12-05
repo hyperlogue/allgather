@@ -6,6 +6,7 @@ import { approvalWait } from "./approvals.ts";
 import { artifactApi } from "./artifact-api.ts";
 import type { Auth } from "./auth.ts";
 import { hashBytes } from "./blobs.ts";
+import { CliLogins } from "./cli-login.ts";
 import { CliPairings } from "./cli-pairing.ts";
 import { ClientAccess } from "./client-access.ts";
 import { mcpResponse } from "./mcp.ts";
@@ -62,6 +63,7 @@ export function createApp(
   const enrollment = new TowerEnrollment(workspace, auth.baseUrl);
   const pairings = new McpPairings(workspace.db, auth);
   const cliPairings = new CliPairings(workspace.db, auth);
+  const cliLogins = new CliLogins(workspace, auth.baseUrl, cliPairings, enrollment);
   const clientAccess = new ClientAccess(workspace.db, auth);
   const surface = options.surface ?? "private";
   const originUrl = surface === "public" ? auth.mcpBaseUrl : auth.baseUrl;
@@ -137,6 +139,7 @@ export function createApp(
       c.req.path.startsWith("/oauth/") ||
       c.req.path.startsWith("/api/passkeys") ||
       c.req.path.startsWith("/api/cli/pairings") ||
+      c.req.path.startsWith("/api/cli/logins") ||
       c.req.path.startsWith("/api/tower/enrollments") ||
       c.req.path.startsWith("/api/tower/invitations") ||
       (c.req.path === "/mcp" && !auth.principal(c.req.raw, true));
@@ -524,10 +527,28 @@ export function createApp(
     c.json(pairings.revoke(c.req.param("id"), browserOwner(c.req.raw))),
   );
   app.get("/api/cli/pairings", (c) => c.json(cliPairings.list(browserOwner(c.req.raw))));
-  app.post("/api/cli/pairings", async (c) => {
-    const owner = browserOwner(c.req.raw);
-    return c.json(cliPairings.open(await c.req.json(), owner), 201);
+  app.post("/api/cli/logins", async (c) => {
+    rate(`cli-login:${options.peer?.(c.req.raw) ?? "local"}`, 10);
+    return c.json(cliLogins.start(await c.req.json()), 201);
   });
+  app.post("/api/cli/logins/exchange", async (c) => {
+    rate(`cli-exchange:${options.peer?.(c.req.raw) ?? "local"}`, 10);
+    const result = cliLogins.exchange(await c.req.json());
+    workspace.onChange();
+    return c.json(result);
+  });
+  app.get("/api/cli/logins/:id", (c) =>
+    c.json(cliLogins.info(c.req.param("id"), browserOwner(c.req.raw))),
+  );
+  app.post("/api/cli/logins/:id/approve", async (c) => {
+    const owner = browserOwner(c.req.raw),
+      result = cliLogins.approve(c.req.param("id"), await c.req.json(), owner);
+    workspace.onChange();
+    return c.json(result);
+  });
+  app.post("/api/cli/logins/:id/deny", (c) =>
+    c.json(cliLogins.deny(c.req.param("id"), browserOwner(c.req.raw))),
+  );
   app.post("/api/cli/pairings/claim", async (c) => {
     rate(`cli-pair:${options.peer?.(c.req.raw) ?? "local"}`, 10);
     return c.json(cliPairings.claim(await c.req.json()));

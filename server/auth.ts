@@ -661,6 +661,7 @@ export function revokeCredentials(db: Database) {
       UPDATE tower_credentials SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
       UPDATE tower_enrollments SET state='denied';
       UPDATE tower_invitations SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+      UPDATE cli_logins SET state='denied' WHERE state!='denied';
       UPDATE machines SET connected=0,active_credential_id=NULL;
       UPDATE session_runtimes SET connected=0;
       UPDATE worker_registrations SET state='retired';

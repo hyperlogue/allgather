@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "../cli/client.ts";
+import { fixtureCliLogin } from "../scripts/fixture-auth.ts";
 import { fixtureBrowserCookie } from "../scripts/fixture-passkey.ts";
 import { createApp, Updates } from "../server/app.ts";
 import { Auth, hash, revokeCredentials, secret } from "../server/auth.ts";
@@ -30,11 +31,7 @@ function setup() {
     resource_grants: { project_ids: [], machine_ids: [], unassigned: true },
     permission_modes: {},
   };
-  const open = async () => {
-    const response = await request("/api/cli/pairings", input, owner);
-    expect(response.status).toBe(201);
-    return response.json();
-  };
+  const open = () => fixtureCliLogin(auth.baseUrl, cookie, input, (r) => app.fetch(r));
   const principal = (token: string) =>
     auth.principal(new Request(auth.baseUrl, { headers: { authorization: `Bearer ${token}` } }));
   return { db, auth, request, owner, input, open, principal };
@@ -109,8 +106,11 @@ test("CLI pairing issues only browser-selected grants, retries privately, and co
 test("CLI pairing requires a live owner browser, and expiry, cancellation, and recovery close claims", async () => {
   const s = setup();
   try {
-    expect((await s.request("/api/cli/pairings", s.input)).status).toBe(403);
-    expect((await s.request("/api/cli/pairings", s.input, { cookie: s.owner.cookie })).status).toBe(
+    expect((await s.request("/api/cli/pairings", s.input, s.owner)).status).toBe(404);
+    const login = await s.open();
+    const approve = `/api/cli/logins/${login.login_id}/approve`;
+    expect((await s.request(approve, { cli: s.input })).status).toBe(403);
+    expect((await s.request(approve, { cli: s.input }, { cookie: s.owner.cookie })).status).toBe(
       403,
     );
     expect(
@@ -158,7 +158,8 @@ test("CLI pairing replaces callback routes and is excluded from the public liste
       expect((await s.request(path, body, s.owner)).status).toBe(404);
     const app = createApp(new Workspace(s.db), s.auth, new Updates(), { surface: "public" });
     for (const path of [
-      "/api/cli/pairings",
+      "/api/cli/logins",
+      "/api/cli/logins/exchange",
       "/api/cli/pairings/claim",
       "/api/cli/pairings/test/confirm",
     ])

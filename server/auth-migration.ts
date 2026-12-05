@@ -129,3 +129,19 @@ export function migrateClientTombstones(db: Database) {
   `),
   ).immediate();
 }
+
+export function migrateCliLogins(db: Database) {
+  db.transaction(() =>
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS cli_logins(
+      id TEXT PRIMARY KEY, verifier_hash TEXT NOT NULL, device TEXT NOT NULL,
+      cli INTEGER NOT NULL, tower TEXT,
+      state TEXT NOT NULL CHECK(state IN ('pending','approved','denied','exchanged')),
+      code_hash TEXT UNIQUE, cli_pairing_id TEXT REFERENCES cli_pairings(id),
+      tower_invitation_id TEXT REFERENCES tower_invitations(id),
+      created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+    ) STRICT;
+    PRAGMA user_version=44;
+  `),
+  ).immediate();
+}

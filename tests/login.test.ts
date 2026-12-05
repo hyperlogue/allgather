@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixtureApiToken, fixtureLogin, fixtureResources } from "../scripts/fixture-auth.ts";
+import {
+  fixtureApiToken,
+  fixtureApproveCliLogin,
+  fixtureCliLoginProcess,
+  fixtureLogin,
+  fixtureResources,
+} from "../scripts/fixture-auth.ts";
 import { Auth, hash, secret } from "../server/auth.ts";
 import { controlRequest } from "../server/control.ts";
 import { startServer } from "../server/index.ts";
@@ -22,47 +28,40 @@ async function authorizeCli(
     scope ?? "tasks:read tasks:write projects:read projects:write repositories:read offline_access"
   ).split(" ");
   const cookie = await fixtureLogin(running.settings.dataDir, url);
-  const opened = await fetch(url + "/api/cli/pairings", {
-    method: "POST",
-    headers: { cookie, origin: url, "content-type": "application/json" },
-    body: JSON.stringify({
-      name: "Remote CLI",
-      scopes: scopes.filter((s) => s !== "offline_access"),
-      resource_grants: fixtureResources,
-      permission_modes: {},
-    }),
-  });
-  expect(opened.status).toBe(201);
-  const pairing = await opened.json();
-  const child = Bun.spawn(
+  let approval = "",
+    pairingId = "";
+  const { out, err, exit } = await fixtureCliLoginProcess(
     [
       process.execPath,
       "--no-env-file",
       "cli/index.ts",
       "login",
       `${url}/`,
-      "--pairing-code-stdin",
+      "--code-stdin",
       "--json",
     ],
-    {
-      env,
-      stdin: new Blob([pairing.pairing_code + "\n"]),
-      stdout: "pipe",
-      stderr: "pipe",
+    env,
+    async (loginId) => {
+      const approved = await fixtureApproveCliLogin(url, cookie, loginId, {
+        cli: {
+          name: "Remote CLI",
+          scopes: scopes.filter((s) => s !== "offline_access"),
+          resource_grants: fixtureResources,
+          permission_modes: {},
+        },
+      });
+      approval = approved.approval_code;
+      pairingId = approved.cli_pairing_id ?? "";
+      return approval;
     },
   );
-  const [out, err, exit] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  expect(err).not.toContain(pairing.pairing_code);
+  expect(err).not.toContain(approval);
   expect(exit).toBe(0);
   expect(JSON.parse(out).authenticated).toBe(true);
   expect(
     running.workspace.one<{ confirmed_at: string }>(
       "SELECT confirmed_at FROM cli_pairings WHERE id=?",
-      pairing.pairing_id,
+      pairingId,
     )?.confirmed_at,
   ).toBeTruthy();
   return scopes;
@@ -361,12 +360,12 @@ test("legacy master keys retire on upgrade and local recovery resets credentials
   }
 });
 
-test("CLI pairing prompt hides input before displaying the prompt and restores control on cancellation", async () => {
+test("CLI approval prompt hides input before displaying the prompt and restores control on cancellation", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-pairing-prompt-"));
   try {
     for (const [input, expected, exitCode] of [
-      ["a".repeat(42) + "A\r", "accepted:43", 0],
-      ["invalid-pairing-code\r", "Enter the CLI pairing code", 1],
+      ["agl_" + "a".repeat(42) + "A\r", "accepted:47", 0],
+      ["invalid-approval-code\r", "Enter the approval code", 1],
       ["\u0003", "Login cancelled.", 1],
     ] as const) {
       let output = "",
@@ -380,7 +379,7 @@ test("CLI pairing prompt hides input before displaying the prompt and restores c
           process.execPath,
           "--no-env-file",
           "-e",
-          `import { readPairingCode } from './cli/pairing-code.ts'; try { console.log('accepted:' + (await readPairingCode(false)).length); } catch (error) { console.error(error.message); process.exitCode = 1; }`,
+          `import { readApprovalCode } from './cli/approval-code.ts'; try { console.log('accepted:' + (await readApprovalCode(false)).length); } catch (error) { console.error(error.message); process.exitCode = 1; }`,
         ],
         {
           env: {
@@ -393,7 +392,7 @@ test("CLI pairing prompt hides input before displaying the prompt and restores c
           terminal: {
             data(terminal, data) {
               output += new TextDecoder().decode(data);
-              if (!sent && output.includes("Pairing code (hidden): ")) {
+              if (!sent && output.includes("Approval code (hidden): ")) {
                 sent = true;
                 terminal.write(input);
               }

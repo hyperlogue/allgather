@@ -94,6 +94,7 @@ test("native upstream collection retains a bounded index and preserves linked co
     );
     for (let n = 0; n < 2; n++) {
       await commit();
+      await writeFile(join(root, "cache", upstream.id, "refs", "allgather", "0"), "");
       w.execute(
         "repositories_sync",
         { repository_id: upstream.id, operation_key: `sync-${n}` },

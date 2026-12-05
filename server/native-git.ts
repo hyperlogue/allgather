@@ -196,6 +196,7 @@ export class NativeGit {
           )
         : depth;
     const specs = Object.keys(selected).map((ref, i) => `+${ref}:refs/allgather/${i}`);
+    await rm(join(path, "refs", "allgather"), { recursive: true, force: true });
     const oldRefs = (
       await this.command(
         ["--git-dir", path, "for-each-ref", "--format=%(refname)", "refs/allgather/"],

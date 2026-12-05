@@ -96,9 +96,10 @@ export class AcpPeer {
     this.send({ id: frame.id, result: { sequence: frame.params.sequence } });
   }
   async until(check: () => boolean) {
-    for (let i = 0; i < 200; i++) {
+    const deadline = performance.now() + 5_000;
+    while (performance.now() < deadline) {
       this.receive();
-      await Bun.sleep(0);
+      await Bun.sleep(1);
       if (check()) return;
     }
     throw new Error("ACP fixture did not reach the awaited state");

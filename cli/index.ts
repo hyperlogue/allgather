@@ -18,7 +18,7 @@ import { currentOperator } from "./operator.ts";
 export const HELP = `allgather — one work record for tasks, sessions, and evidence
 
   guide
-  login [HOSTNAME_OR_URL] [--tower | --no-tower | --tower-only] [--code-stdin]
+  login [HOSTNAME_OR_URL] [--force] [--tower | --no-tower | --tower-only] [--code-stdin]
   project list | create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
   task create --project ID --title TEXT [--body TEXT] [--parent ID]

@@ -142,8 +142,9 @@ export async function login(positional: string[], flags: Flags, operator: Operat
     throw new Error("Use either --tower or --no-tower.");
   if (flags["tower-only"] === true && flags["no-tower"] === true)
     throw new Error("--tower-only cannot be combined with --no-tower.");
+  if (flags.force === true && flags["tower-only"] === true)
+    throw new Error("--force cannot be combined with --tower-only.");
   const tty = !!process.stdin.isTTY && !!process.stderr.isTTY && flags["code-stdin"] !== true;
-  const wantCli = flags["tower-only"] !== true;
   const total = 3;
   step(1, total, "Server");
   let supplied: string | undefined =
@@ -160,10 +161,22 @@ export async function login(positional: string[], flags: Flags, operator: Operat
   const client = new Client(supplied, undefined, operator);
   const origin = client.url;
   say(`Server: ${origin}`);
+  const signedIn =
+    flags["tower-only"] !== true && flags.force !== true && (await client.signedIn());
+  const wantCli = flags["tower-only"] !== true && !signedIn;
+  if (signedIn) say(`CLI: already signed in to ${origin}. Pass --force to sign in again.`);
   step(2, total, "Tower");
   const probe = await probeTower(origin);
   const tower = await chooseTower(probe, origin, flags, tty);
-  if (!wantCli && !tower.pair) throw new Error("Nothing to log in: Tower is not being paired.");
+  if (!wantCli && !tower.pair) {
+    if (!signedIn) throw new Error("Nothing to log in: Tower is not being paired.");
+    return {
+      authenticated: true,
+      server: origin,
+      cli: "already_signed_in" as const,
+      tower: tower.outcome as TowerOutcome,
+    };
+  }
   step(3, total, "Approve in the browser");
   const verifier = randomBytes(32).toString("base64url");
   const device = { hostname: hostname().slice(0, 160) || "unknown", platform: process.platform };
@@ -182,7 +195,7 @@ export async function login(positional: string[], flags: Flags, operator: Operat
     approval_code: code,
     verifier,
   })) as { cli_pairing_code: string | null; tower_pairing_code: string | null };
-  let authenticated = false;
+  let authenticated = signedIn;
   if (wantCli) {
     if (!codes.cli_pairing_code) throw new Error("The server did not approve the CLI login.");
     await client.loginPairing(codes.cli_pairing_code);
@@ -208,6 +221,11 @@ export async function login(positional: string[], flags: Flags, operator: Operat
   return {
     authenticated,
     server: origin,
+    cli: signedIn
+      ? ("already_signed_in" as const)
+      : wantCli
+        ? ("signed_in" as const)
+        : ("not_requested" as const),
     tower: towerOutcome,
     ...(towerError ? { tower_error: towerError } : {}),
   };

@@ -195,6 +195,16 @@ export class Client {
       unlinkSync(lock);
     }
   }
+  async signedIn() {
+    if (!this.key && !this.credential) return false;
+    try {
+      const response = await this.request("/api/session");
+      return ((await response.json()) as { authenticated?: boolean }).authenticated === true;
+    } catch (error) {
+      if (error instanceof AppError && error.code === "login_required") return false;
+      throw error;
+    }
+  }
   async loginPairing(pairingCode: string) {
     const post = (path: string, body: unknown, token?: string) =>
       postLogin(this.url, path, body, token);

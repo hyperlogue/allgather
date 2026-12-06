@@ -37,6 +37,7 @@ async function authorizeCli(
       "cli/index.ts",
       "login",
       `${url}/`,
+      "--force",
       "--code-stdin",
       "--json",
     ],

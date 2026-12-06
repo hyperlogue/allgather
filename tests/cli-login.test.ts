@@ -253,7 +253,12 @@ test("allgather login pairs Tower through tower-cli and honors Tower flags", asy
       tower: { scopes: ["read", "send"] },
     }));
     expect(both.exit).toBe(0);
-    expect(JSON.parse(both.out)).toEqual({ authenticated: true, server: url, tower: "paired" });
+    expect(JSON.parse(both.out)).toEqual({
+      authenticated: true,
+      server: url,
+      cli: "signed_in",
+      tower: "paired",
+    });
     expect(seen[0]).toMatchObject({ cli: true, tower: { state: "none", host_id: "host-cli" } });
     expect(readFileSync(`${tower.codeFile}.url`, "utf8").trim()).toBe(url);
     const enrolled = await fetch(`${url}/api/tower/enrollments`, {
@@ -285,20 +290,55 @@ test("allgather login pairs Tower through tower-cli and honors Tower flags", asy
         allgather: { origin: "https://old.example" },
       }),
     );
-    const other = await cli([], () => ({ cli: cliGrant }));
+    const approvals = seen.length;
+    const skipped = await cli([], () => ({ cli: cliGrant }));
+    expect(skipped.exit).toBe(0);
+    expect(skipped.err).toContain(`already signed in to ${url}`);
+    expect(skipped.err).toContain("connected to https://old.example");
+    expect(JSON.parse(skipped.out)).toEqual({
+      authenticated: true,
+      server: url,
+      cli: "already_signed_in",
+      tower: "not_requested",
+    });
+    expect(seen.length).toBe(approvals);
+
+    const other = await cli(["--force"], () => ({ cli: cliGrant }));
     expect(other.exit).toBe(0);
-    expect(other.err).toContain("connected to https://old.example");
-    expect(JSON.parse(other.out).tower).toBe("not_requested");
-    expect(seen.at(-1)?.tower).toBeNull();
+    expect(other.err).not.toContain("already signed in");
+    expect(JSON.parse(other.out)).toMatchObject({ cli: "signed_in", tower: "not_requested" });
+    expect(seen.at(-1)).toMatchObject({ cli: true, tower: null });
+    expect((await cli(["--force", "--tower-only"], () => ({}))).err).toContain(
+      "--force cannot be combined with --tower-only",
+    );
 
     const towerOnly = await cli(["--tower-only"], () => ({ tower: { scopes: ["read"] } }));
     expect(towerOnly.exit).toBe(0);
-    expect(JSON.parse(towerOnly.out)).toMatchObject({ authenticated: false, tower: "paired" });
+    expect(JSON.parse(towerOnly.out)).toMatchObject({
+      authenticated: false,
+      cli: "not_requested",
+      tower: "paired",
+    });
     expect(seen.at(-1)).toMatchObject({ cli: false, tower: { state: "other" } });
 
+    const towerOnSignedIn = await cli(["--tower"], () => ({ tower: { scopes: ["read"] } }));
+    expect(towerOnSignedIn.exit).toBe(0);
+    expect(JSON.parse(towerOnSignedIn.out)).toEqual({
+      authenticated: true,
+      server: url,
+      cli: "already_signed_in",
+      tower: "paired",
+    });
+    expect(seen.at(-1)).toMatchObject({ cli: false, tower: { state: "other" } });
+
+    const credentials = join(dir, "config", "credentials.json");
+    const saved = JSON.parse(readFileSync(credentials, "utf8"));
+    saved[url].access_token = random();
+    writeFileSync(credentials, JSON.stringify(saved));
     const declined = await cli(["--tower"], () => ({ cli: cliGrant }));
     expect(declined.exit).toBe(0);
-    expect(JSON.parse(declined.out).tower).toBe("not_approved");
+    expect(declined.err).not.toContain("already signed in");
+    expect(JSON.parse(declined.out)).toMatchObject({ cli: "signed_in", tower: "not_approved" });
   } finally {
     await running.stop();
     rmSync(dir, { recursive: true, force: true });

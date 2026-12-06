@@ -1,4 +1,4 @@
-# CI and Nix share the toolchain manifest. npm archive hashes come from its lock.
+# Shared toolchain versions; Nix consumes the platform archives from the npm lock.
 {
   lib,
   stdenv,
@@ -6,6 +6,8 @@
   fetchurl,
   autoPatchelfHook,
   makeWrapper,
+  runCommand,
+  nodejs_24,
   bun,
 }: let
   manifest = builtins.fromJSON (builtins.readFile ../toolchain/package.json);
@@ -28,35 +30,15 @@
         url = package.resolved;
         hash = package.integrity;
       };
-  # Install only Node, so its bundled npm cannot shadow the shared npm pin.
-  node = stdenvNoCC.mkDerivation (finalAttrs: {
-    pname = "node";
-    version = manifest.engines.node;
-    src = fetchurl {
-      url = "https://nodejs.org/dist/v${finalAttrs.version}/node-v${finalAttrs.version}-${platform}.tar.xz";
-      # From SHASUMS256.txt in the same Node release directory.
-      hash =
-        {
-          darwin-arm64 = "sha256-t793BwcLlQuh7F8a87tt4PKxlixQM5c9lAaKsCHvMBQ=";
-          darwin-x64 = "sha256-JvwwiRAEYD0JTu0R3l780Du9LvvDXBd/xyZI1dencBs=";
-          linux-arm64 = "sha256-X03athDBqyAWs8Inzr2/bZSVFhSH5HOce5AJBZX0Zfc=";
-          linux-x64 = "sha256-LywNoWIxjw3kdmVBDHyMLtPTbI8xBd5LvGEXbHCny/I=";
-        }.${
-          platform
-        };
-    };
-    nativeBuildInputs = lib.optional stdenvNoCC.hostPlatform.isLinux autoPatchelfHook;
-    buildInputs = lib.optional stdenvNoCC.hostPlatform.isLinux stdenv.cc.cc.lib;
-    dontConfigure = true;
-    dontBuild = true;
-    dontStrip = true;
-    installPhase = ''
-      runHook preInstall
-      install -Dm755 bin/node "$out/bin/node"
-      runHook postInstall
+  # Expose only Node, so its bundled npm cannot shadow the shared npm pin.
+  node = assert nodejs_24.version == manifest.engines.node;
+    runCommand "node-${nodejs_24.version}" {
+      inherit (nodejs_24) version;
+      meta.mainProgram = "node";
+    } ''
+      mkdir -p "$out/bin"
+      ln -s ${nodejs_24}/bin/node "$out/bin/node"
     '';
-    meta.mainProgram = "node";
-  });
 in {
   bun = bun.overrideAttrs (_: {
     version = manifest.devDependencies.bun;

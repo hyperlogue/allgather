@@ -1942,6 +1942,10 @@ details.blocker-row > summary {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-5);
 }
+.session-identity-warnings > div {
+  flex: 1;
+  min-width: 0;
+}
 .session-identity-warnings h3 {
   margin-bottom: var(--space-1-5);
 }

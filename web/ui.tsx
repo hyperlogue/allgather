@@ -50,7 +50,7 @@ export function useAction() {
 export function ErrorText({ children }: { children: string }) {
   return children ? (
     <p className="error" role="alert">
-      {children}
+      <span>{children}</span>
     </p>
   ) : null;
 }
@@ -230,10 +230,12 @@ export function Banner({
     );
   return tone === "danger" ? (
     <p className="error" role="alert">
-      {children}
+      <span>{children}</span>
     </p>
   ) : (
-    <p className="notice">{children}</p>
+    <p className="notice">
+      <span>{children}</span>
+    </p>
   );
 }
 

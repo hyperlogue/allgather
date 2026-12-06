@@ -590,15 +590,19 @@ function SessionDetail({
         </header>
         {!!session.identity_warnings?.length && (
           <section className="notice session-identity-warnings" role="alert">
-            <h3>Session identity needs review</h3>
-            <p>Some session identity information needs review. Conflicting values were retained.</p>
-            {session.identity_warnings.map((warning) => (
-              <details key={warning.id}>
-                <summary>{warning.field.replaceAll("_", " ")}</summary>
-                <p>{warning.message}</p>
-                <pre>{JSON.stringify(warning.values, null, 2)}</pre>
-              </details>
-            ))}
+            <div>
+              <h3>Session identity needs review</h3>
+              <p>
+                Some session identity information needs review. Conflicting values were retained.
+              </p>
+              {session.identity_warnings.map((warning) => (
+                <details key={warning.id}>
+                  <summary>{warning.field.replaceAll("_", " ")}</summary>
+                  <p>{warning.message}</p>
+                  <pre>{JSON.stringify(warning.values, null, 2)}</pre>
+                </details>
+              ))}
+            </div>
           </section>
         )}
         {(session.native_session_id || !!session.aliases?.length) && (

@@ -911,8 +911,20 @@
 }
 .pairing-code,
 .cli-pairing-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
   border: 1px solid var(--focus-ring);
+  border-radius: var(--radius-control);
   background: var(--accent-surface);
+  color: var(--text);
+  line-height: 1.45;
+}
+.pairing-code > *,
+.cli-pairing-code > * {
+  margin: 0;
 }
 .pairing-code strong,
 .cli-pairing-code strong {
@@ -2793,11 +2805,15 @@ details.blocker-row > summary {
   padding-top: var(--space-4);
   border-top: 1px solid var(--border);
 }
-.cli-pairing-code textarea {
-  margin: var(--space-2) 0;
+.cli-pairing-code .approval-code {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-field);
   font-family: var(--mono);
-  font-size: var(--text-sm);
-  resize: none;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .permission-category > summary small {
   white-space: nowrap;

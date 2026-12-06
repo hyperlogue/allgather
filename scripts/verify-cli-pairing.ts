@@ -56,7 +56,7 @@ try {
       await b.evaluate(
         `[...document.querySelectorAll('button')].find(b=>b.textContent==='Approve').click()`,
       );
-      await b.until(`!!document.querySelector('textarea[aria-label="Approval code"]')`);
+      await b.until(`!!document.querySelector('.approval-code')`);
       for (const width of [1440, 390]) {
         await b.command("Emulation.setDeviceMetricsOverride", {
           width,
@@ -67,9 +67,7 @@ try {
         if (await b.evaluate(`document.documentElement.scrollWidth>innerWidth`))
           throw new Error(`CLI login approval overflows at ${width}`);
       }
-      code = await b.evaluate<string>(
-        `document.querySelector('textarea[aria-label="Approval code"]').value`,
-      );
+      code = await b.evaluate<string>(`document.querySelector('.approval-code').textContent`);
       return code;
     },
     root,

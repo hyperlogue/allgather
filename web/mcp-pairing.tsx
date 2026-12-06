@@ -183,7 +183,7 @@ export function McpPairing({ changed, refresh = 0 }: { changed: () => void; refr
         </>
       )}
       {opened && current && (
-        <div className="notice pairing-code" aria-live="polite">
+        <div className="pairing-code" aria-live="polite">
           {current.state === "connected" ? (
             <p>
               <strong>{current.name}</strong> is connected.

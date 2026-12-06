@@ -94,9 +94,9 @@ export function CliLoginApproval() {
       <ErrorText>{error}</ErrorText>
       {!info && !error && <p>Reading login request…</p>}
       {info && approved && (
-        <div className="notice cli-pairing-code" aria-live="polite">
+        <div className="cli-pairing-code" aria-live="polite">
           <p>Paste this approval code into the terminal on {info.device.hostname}:</p>
-          <textarea readOnly aria-label="Approval code" value={approved.approval_code} />
+          <code className="approval-code">{approved.approval_code}</code>
           <div className="actions">
             <Button
               variant="primary"

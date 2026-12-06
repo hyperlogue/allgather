@@ -365,3 +365,6 @@ input[type="radio"]:disabled {
   opacity: 0.5;
   cursor: default;
 }
+dialog:focus {
+  outline: none;
+}

@@ -171,6 +171,9 @@ function GrantEditor({
           </div>
         </>
       )}
+      {!Object.keys(modes).length && (
+        <p className="hint">Select a permission, or revoke the client to remove all access.</p>
+      )}
       <ErrorText>{error}</ErrorText>
       <div className="actions">
         <Button
@@ -197,9 +200,6 @@ function GrantEditor({
           Save access
         </Button>
       </div>
-      {!Object.keys(modes).length && (
-        <p className="muted">Select a permission, or revoke the client to remove all access.</p>
-      )}
     </form>
   );
 }

@@ -68,17 +68,18 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
-    ref.current
-      ?.querySelector<HTMLInputElement>(
-        ".dialog-body input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([readonly]), .dialog-body textarea:not([readonly])",
-      )
-      ?.focus();
+    const field = ref.current?.querySelector<HTMLInputElement>(
+      ".dialog-body input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([readonly]), .dialog-body textarea:not([readonly])",
+    );
+    if (field) field.focus();
+    else ref.current?.focus();
   }, []);
   return (
     <dialog
       ref={ref}
       className={size === "md" ? undefined : `dialog-${size}`}
       aria-label={title}
+      tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault();
         close();

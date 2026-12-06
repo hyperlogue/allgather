@@ -1113,6 +1113,15 @@ export function SessionsView({
     history.replaceState(null, "", url);
   };
   const activeFilters = [taskFilter, machineFilter, since, until].filter(Boolean).length;
+  const createRole = () =>
+    void run(async () => {
+      if (!newRole.trim()) return;
+      const created = await call<Role>("roles_create", { name: newRole.trim(), ...mutation() });
+      setRoles((old) => [...old, created]);
+      setRole(created.id);
+      setNewRole("");
+      changed();
+    });
   const current =
       page.items.find((s) => s.id === selected) ??
       (selectedRecord?.id === selected ? selectedRecord : null),
@@ -1386,44 +1395,37 @@ export function SessionsView({
                 ))}
               </Select>
             </label>
+            <details className="form-disclosure">
+              <summary>Create a role</summary>
+              <div className="inline-form">
+                <input
+                  aria-label="New role name"
+                  value={newRole}
+                  placeholder="Reviewer"
+                  onChange={(e) => setNewRole(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    createRole();
+                  }}
+                />
+                <Button disabled={busy || !newRole.trim()} onClick={createRole}>
+                  Create role
+                </Button>
+              </div>
+            </details>
             <ErrorText>{error}</ErrorText>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy || !supported || !launchControls?.[harness]}
-            >
-              Start session
-            </Button>
-          </form>
-          <details className="detail-section">
-            <summary>Create a role</summary>
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run(async () => {
-                  const created = await call<Role>("roles_create", {
-                    name: newRole,
-                    ...mutation(),
-                  });
-                  setRoles((old) => [...old, created]);
-                  setRole(created.id);
-                  setNewRole("");
-                  changed();
-                });
-              }}
-            >
-              <input
-                aria-label="New role name"
-                required
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value)}
-              />
-              <Button type="submit" disabled={busy}>
-                Create role
+            <div className="actions">
+              <Button onClick={() => setLaunch(false)}>Cancel</Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={busy || !supported || !launchControls?.[harness]}
+              >
+                Start session
               </Button>
-            </form>
-          </details>
+            </div>
+          </form>
         </Dialog>
       )}
     </>

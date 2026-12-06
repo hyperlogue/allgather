@@ -1509,3 +1509,12 @@ button.danger {
 .session-state::first-letter {
   text-transform: uppercase;
 }
+.filter-panel:not([open]) > summary {
+  display: inline-flex;
+}
+.filter-panel[open] > summary {
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+}

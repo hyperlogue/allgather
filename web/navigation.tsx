@@ -35,11 +35,11 @@ export function isEditing(target: EventTarget | null) {
   );
 }
 export function initialCollapsed() {
+  if (matchMedia(compactLayout).matches) return true;
   try {
-    const saved = localStorage.getItem("allgather-sidebar-collapsed");
-    return saved === null ? matchMedia(compactLayout).matches : saved === "true";
+    return localStorage.getItem("allgather-sidebar-collapsed") === "true";
   } catch {
-    return matchMedia(compactLayout).matches;
+    return false;
   }
 }
 function ProjectMarks({ selected, collapsed }: { selected: Project[]; collapsed: boolean }) {

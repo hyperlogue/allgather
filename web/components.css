@@ -1496,3 +1496,16 @@ button.danger {
     width: 100%;
   }
 }
+.task-status,
+.approval-state,
+.sync-badge,
+.session-state {
+  display: inline-block;
+  text-transform: none;
+}
+.task-status::first-letter,
+.approval-state::first-letter,
+.sync-badge::first-letter,
+.session-state::first-letter {
+  text-transform: uppercase;
+}

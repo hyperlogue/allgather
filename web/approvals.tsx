@@ -266,7 +266,9 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
                 )}
                 {textParts?.success && (
                   <section className="approval-prompt" aria-label="Complete prompt">
-                    <h3>Prompt · {textParts.data.length} parts</h3>
+                    <h3>
+                      Prompt · {textParts.data.length} part{textParts.data.length === 1 ? "" : "s"}
+                    </h3>
                     {textParts.data.map((block, index) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: ordered parts belong to this immutable request
                       <div key={`${current.id}:${index}`}>

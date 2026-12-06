@@ -1405,7 +1405,6 @@
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  text-transform: capitalize;
 }
 .task-status.blocked {
   border-color: color-mix(in srgb, var(--warning) 35%, transparent);
@@ -1899,7 +1898,6 @@ details.blocker-row > summary {
 }
 .session-state {
   color: var(--text-secondary);
-  text-transform: capitalize;
 }
 .session-state.live {
   color: var(--success);
@@ -2127,8 +2125,11 @@ details.blocker-row > summary {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  max-width: 820px;
   padding: var(--space-6) var(--space-6) 0;
+}
+.approval-detail > :not(.approval-actions) {
+  width: 100%;
+  max-width: 780px;
 }
 .approval-header h2 {
   margin-top: var(--space-2);
@@ -2143,13 +2144,11 @@ details.blocker-row > summary {
   color: var(--text);
 }
 .approval-state {
-  display: inline-block;
   padding: 1px var(--space-1-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  text-transform: capitalize;
 }
 .approval-state.needs_approval {
   border-color: color-mix(in srgb, var(--warning) 40%, transparent);
@@ -2188,6 +2187,7 @@ details.blocker-row > summary {
   margin-bottom: var(--space-4);
 }
 .approval-actions {
+  justify-content: flex-start;
   position: sticky;
   bottom: 0;
   margin: auto calc(-1 * var(--space-6)) 0;
@@ -2243,11 +2243,6 @@ details.blocker-row > summary {
   flex: none;
 }
 .session-state {
-  display: inline-block;
-  text-transform: none;
-}
-.session-state::first-letter {
-  text-transform: uppercase;
 }
 .approvals-empty {
   display: flex;
@@ -2451,7 +2446,6 @@ details.blocker-row > summary {
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  text-transform: capitalize;
 }
 .sync-badge.ready {
   border-color: color-mix(in srgb, var(--success) 35%, transparent);

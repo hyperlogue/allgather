@@ -1137,9 +1137,6 @@
   .workspace-view-title {
     font-size: var(--text-sm);
   }
-  .app-main {
-    padding: var(--space-4) var(--space-3);
-  }
   .page-heading {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -1183,10 +1180,11 @@
     flex-wrap: wrap;
   }
   .workspace-topbar {
-    gap: var(--space-1);
-    padding: 0 var(--space-2);
+    gap: var(--space-1) var(--space-2);
+    height: auto;
+    min-height: 44px;
+    padding: var(--space-1-5) var(--space-3);
     flex-wrap: wrap;
-    padding-block: var(--space-1-5);
   }
   #view-heading {
     order: 5;
@@ -2735,5 +2733,33 @@ details.blocker-row > summary {
   .cli-pairing,
   .mcp-panel {
     padding: var(--space-4);
+  }
+}
+@media (max-width: 760px) {
+  .task-toolbar .filters {
+    flex-wrap: nowrap;
+    width: 100%;
+    max-width: none;
+  }
+  .task-toolbar .filters button {
+    flex: 1 0 auto;
+  }
+  .task-id {
+    display: none;
+  }
+  .task-row {
+    gap: var(--space-2);
+  }
+}
+@media (max-width: 760px) {
+  .audit-line {
+    padding-right: 0;
+  }
+  .audit-details > summary {
+    position: static;
+    padding-top: var(--space-1);
+  }
+  .audit-entry {
+    padding: var(--space-3);
   }
 }

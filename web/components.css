@@ -1477,3 +1477,22 @@ button.danger {
 .tree-label + .permission-tree {
   margin-top: 0;
 }
+.list-meta .copy-id,
+.audit-line .copy-id {
+  display: inline-block;
+  max-width: min(100%, 28ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.list-meta .copy-id code,
+.audit-line .copy-id code {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  #view-heading .page-heading {
+    justify-content: flex-end;
+    width: 100%;
+  }
+}

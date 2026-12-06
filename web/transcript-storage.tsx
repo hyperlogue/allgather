@@ -49,7 +49,7 @@ export function TranscriptStorage({
       {open && (
         <Dialog title="Transcript storage" close={() => setOpen(false)}>
           <ErrorText>{error}</ErrorText>
-          <p>
+          <p className="muted">
             Delete captured event bodies and unused uploaded assets. Stable event identities and
             replay fingerprints remain. Task comments, command inputs, execution receipts, audit
             records, and existing backups are separate and remain.
@@ -91,13 +91,13 @@ export function TranscriptStorage({
                   }}
                 />
               </label>
-              <p className="muted small">
+              <p className="hint">
                 Blank keeps history forever. Saving a number applies now and then checks every
                 minute. Assets used by active executions stay until safe to delete. Shared artifact
                 files remain.
               </p>
               {days !== "" && (
-                <label className="permission-choice">
+                <label className="checkbox">
                   <input
                     type="checkbox"
                     checked={apply}
@@ -106,20 +106,22 @@ export function TranscriptStorage({
                   <span>Apply deletion to existing and future captured history.</span>
                 </label>
               )}
-              <Button type="submit" disabled={busy || (days !== "" && !apply)}>
-                Save retention
-              </Button>
+              <div className="actions">
+                <Button type="submit" disabled={busy || (days !== "" && !apply)}>
+                  Save retention
+                </Button>
+              </div>
             </form>
           )}
           {preview && (
-            <section>
+            <section className="dialog-section">
               <h3>Delete this session's captured history</h3>
-              <p>
+              <p className="muted">
                 {preview.events} event bodies and up to {preview.assets} assets from this preview.{" "}
                 {preview.retained_active_assets} assets are protected by execution state. Newer
                 captures are outside this request.
               </p>
-              <label className="permission-choice">
+              <label className="checkbox">
                 <input
                   type="checkbox"
                   checked={confirmed}
@@ -127,23 +129,26 @@ export function TranscriptStorage({
                 />
                 <span>Delete the captured history shown above.</span>
               </label>
-              <Button
-                disabled={busy || !confirmed}
-                onClick={() =>
-                  void run(async () => {
-                    await call("transcript_delete", {
-                      target_session_id: preview.target_session_id,
-                      through_sequence: preview.through_sequence,
-                      through_asset_sequence: preview.through_asset_sequence,
-                      ...mutation(),
-                    });
-                    setOpen(false);
-                    changed();
-                  })
-                }
-              >
-                Delete captured history
-              </Button>
+              <div className="actions">
+                <Button
+                  variant="danger"
+                  disabled={busy || !confirmed}
+                  onClick={() =>
+                    void run(async () => {
+                      await call("transcript_delete", {
+                        target_session_id: preview.target_session_id,
+                        through_sequence: preview.through_sequence,
+                        through_asset_sequence: preview.through_asset_sequence,
+                        ...mutation(),
+                      });
+                      setOpen(false);
+                      changed();
+                    })
+                  }
+                >
+                  Delete captured history
+                </Button>
+              </div>
             </section>
           )}
         </Dialog>

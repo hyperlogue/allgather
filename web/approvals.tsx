@@ -6,7 +6,9 @@ import {
 } from "../shared/approval-content.ts";
 import { type ConnectionIdentity, connectionActorLabel } from "../shared/client-access.ts";
 import { request } from "./api.ts";
-import { Banner, Button, EmptyState, ErrorText, useAction } from "./ui.tsx";
+import { fullTime, relativeTime } from "./format.ts";
+import { Icon } from "./icons.tsx";
+import { Banner, Button, ErrorText, PageHeading, useAction } from "./ui.tsx";
 
 export interface ApprovalView {
   connection?: ConnectionIdentity | null;
@@ -83,7 +85,7 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
   }, [selected, rows]);
   const { busy, error, run } = useAction();
   useEffect(() => {
-    if (!selected && rows.length)
+    if (!selected && rows.length && !matchMedia("(max-width: 760px)").matches)
       setSelected((rows.find((row) => row.state === "needs_approval") ?? rows[0]).id);
   }, [rows, selected]);
   const current = selected ? (rows.find((row) => row.id === selected) ?? linked) : null;
@@ -119,149 +121,210 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
   };
   return (
     <div className="approvals">
-      <h1>Request approvals</h1>
-      <p>
-        Review one exact request. Approval admits work to AllGather; it does not mean the coding
-        agent has completed it.
-      </p>
+      <PageHeading>
+        <div>
+          <h1>Request approvals</h1>
+          <p>
+            Review one exact request. Approval admits work to AllGather; it does not mean the coding
+            agent has completed it.
+          </p>
+        </div>
+      </PageHeading>
       <ErrorText>{loadError || error}</ErrorText>
-      <div className="session-layout">
-        <section className="session-list">
-          {rows.map((row) => (
-            <button
-              type="button"
-              className={`task-row ${current?.id === row.id ? "selected" : ""}`}
-              key={row.id}
-              onClick={() => {
-                setSelected(row.id);
-                const url = new URL(location.href);
-                url.searchParams.set("request", row.id);
-                history.replaceState(null, "", url);
-              }}
-            >
-              <span>
-                <strong>{title(row)}</strong>
-                <small className="approval-value">
-                  {approvalDisplayText(connectionActorLabel(row.connection, row.operator_name))} ·{" "}
-                  {row.state.replaceAll("_", " ")}
-                </small>
-              </span>
-            </button>
-          ))}
-          {!rows.length && <EmptyState>No requests need review.</EmptyState>}
-        </section>
-        {current && (
-          <section className="approval-detail">
-            <h2>{title(current)}</h2>
-            <p>
-              Requested by{" "}
-              <strong className="approval-value">
-                {approvalDisplayText(
-                  connectionActorLabel(current.connection, current.operator_name),
-                )}
-              </strong>
-              . The client supplied this name.
-            </p>
-            <dl>
-              <dt>State</dt>
-              <dd>{current.state.replaceAll("_", " ")}</dd>
-              <dt>Expires</dt>
-              <dd>{new Date(current.expires_at).toLocaleString()}</dd>
-            </dl>
-            <p>
-              <strong className="approval-value">
-                {approvalDisplayText(current.machine_name ?? "Machine")}
-              </strong>{" "}
-              ·{" "}
-              <span className="approval-value">
-                {approvalDisplayText(current.project_name ?? "Unassigned")}
-              </span>
-            </p>
-            {typeof current.harness === "string" && (
-              <p>
-                Agent:{" "}
-                <strong className="approval-value">{approvalDisplayText(current.harness)}</strong>
-                {current.input.mode === "terminal" ? " (terminal)" : ""}
-              </p>
-            )}
-            {typeof current.cwd === "string" && (
-              <p>
-                Directory:{" "}
-                <code className="approval-value">{approvalDisplayText(current.cwd)}</code>
-              </p>
-            )}
-            {current.label && (
-              <p>
-                Label: <code className="approval-value">{approvalDisplayText(current.label)}</code>
-              </p>
-            )}
-            {current.input.force === true && (
-              <Banner>
-                Force resume stops and cleans up the recorded earlier executions before starting a
-                replacement.
-              </Banner>
-            )}
-            {!reviewable && (
-              <Banner>
-                This request or its identity/target metadata contains unsupported characters. It
-                cannot be approved. Submit a new request with visible, assigned Unicode text.
-                Prompts require text-only parts.
-              </Banner>
-            )}
-            {textParts?.success && (
-              <section aria-label="Complete prompt">
-                <h3>Prompt · {textParts.data.length} parts</h3>
-                {textParts.data.map((block, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: ordered parts belong to this immutable request
-                  <div key={`${current.id}:${index}`}>
-                    <p>
-                      Part {index + 1} of {textParts.data.length} · Text
-                    </p>
-                    <pre className="approval-payload">{block.text || "[Empty text]"}</pre>
-                  </div>
-                ))}
-              </section>
-            )}
-            <details>
-              <summary>Exact request and target</summary>
-              <pre className="approval-payload">
-                {approvalDisplayText(
-                  JSON.stringify({ target: current.target, request: current.input }, null, 2),
-                )}
-              </pre>
-            </details>
-            {current.error && <ErrorText>{current.error.message}</ErrorText>}
-            {current.state === "succeeded" && (
-              <Banner>
-                Request admitted. Use the session and command status to check execution.
-                {sessionId && (
-                  <>
-                    {" "}
-                    <a href={`/?view=sessions&session=${encodeURIComponent(sessionId)}`}>
-                      Open session
-                    </a>
-                  </>
-                )}
-              </Banner>
-            )}
-            {current.state === "needs_approval" && (
-              <div className="actions">
-                <Button disabled={busy} onClick={() => decide("deny")}>
-                  Deny request
-                </Button>
-                <Button
-                  variant="primary"
-                  className="success"
-                  disabled={busy || !reviewable}
-                  onClick={() => decide("approve")}
+      {!rows.length && !current ? (
+        <div className="approvals-empty">
+          <Icon name="approvals" />
+          <h2>No requests need review</h2>
+          <p>
+            When an agent connection asks to launch, prompt, stop, or resume a coding agent and its
+            access requires approval, the exact request appears here for you to approve or deny.
+          </p>
+        </div>
+      ) : (
+        <div className={`split ${current ? "has-selection" : ""}`}>
+          <section className="split-list" aria-label="Requests">
+            <div className="split-list-body">
+              {rows.map((row) => (
+                <button
+                  type="button"
+                  className={`split-row ${current?.id === row.id ? "selected" : ""}`}
+                  aria-current={current?.id === row.id ? "true" : undefined}
+                  key={row.id}
+                  onClick={() => {
+                    setSelected(row.id);
+                    const url = new URL(location.href);
+                    url.searchParams.set("request", row.id);
+                    history.replaceState(null, "", url);
+                  }}
                 >
-                  Approve this request
-                </Button>
+                  <span className="split-row-title">
+                    <span className={`approval-dot ${row.state}`} aria-hidden="true" />
+                    <strong>{title(row)}</strong>
+                  </span>
+                  <small>
+                    <span className="approval-value">
+                      {approvalDisplayText(connectionActorLabel(row.connection, row.operator_name))}
+                    </span>
+                    <span>{row.state.replaceAll("_", " ")}</span>
+                    <time dateTime={row.created_at} title={fullTime(row.created_at)}>
+                      {relativeTime(row.created_at)}
+                    </time>
+                  </small>
+                </button>
+              ))}
+              {!rows.length && <p className="split-list-empty">No requests need review.</p>}
+            </div>
+          </section>
+          <div className="split-detail">
+            {current ? (
+              <section className="approval-detail">
+                <button
+                  type="button"
+                  className="split-back"
+                  onClick={() => {
+                    setSelected("");
+                    const url = new URL(location.href);
+                    url.searchParams.delete("request");
+                    history.replaceState(null, "", url);
+                  }}
+                >
+                  <Icon name="chevron" />
+                  Requests
+                </button>
+                <header className="approval-header">
+                  <span className={`approval-state ${current.state}`}>
+                    {current.state.replaceAll("_", " ")}
+                  </span>
+                  <h2>{title(current)}</h2>
+                  <p>
+                    Requested by{" "}
+                    <strong className="approval-value">
+                      {approvalDisplayText(
+                        connectionActorLabel(current.connection, current.operator_name),
+                      )}
+                    </strong>
+                    . The client supplied this name.
+                  </p>
+                </header>
+                <dl className="meta-grid approval-facts">
+                  <dt>Machine</dt>
+                  <dd>
+                    <strong className="approval-value">
+                      {approvalDisplayText(current.machine_name ?? "Machine")}
+                    </strong>
+                  </dd>
+                  <dt>Project</dt>
+                  <dd>
+                    <span className="approval-value">
+                      {approvalDisplayText(current.project_name ?? "Unassigned")}
+                    </span>
+                  </dd>
+                  {typeof current.harness === "string" && (
+                    <>
+                      <dt>Agent</dt>
+                      <dd>
+                        <strong className="approval-value">
+                          {approvalDisplayText(current.harness)}
+                        </strong>
+                        {current.input.mode === "terminal" ? " (terminal)" : ""}
+                      </dd>
+                    </>
+                  )}
+                  {typeof current.cwd === "string" && (
+                    <>
+                      <dt>Directory</dt>
+                      <dd>
+                        <code className="approval-value">{approvalDisplayText(current.cwd)}</code>
+                      </dd>
+                    </>
+                  )}
+                  {current.label && (
+                    <>
+                      <dt>Label</dt>
+                      <dd>
+                        <code className="approval-value">{approvalDisplayText(current.label)}</code>
+                      </dd>
+                    </>
+                  )}
+                  <dt>Requested</dt>
+                  <dd>{fullTime(current.created_at)}</dd>
+                  <dt>Expires</dt>
+                  <dd>{fullTime(current.expires_at)}</dd>
+                </dl>
+                {current.input.force === true && (
+                  <Banner>
+                    Force resume stops and cleans up the recorded earlier executions before starting
+                    a replacement.
+                  </Banner>
+                )}
+                {!reviewable && (
+                  <Banner>
+                    This request or its identity/target metadata contains unsupported characters. It
+                    cannot be approved. Submit a new request with visible, assigned Unicode text.
+                    Prompts require text-only parts.
+                  </Banner>
+                )}
+                {textParts?.success && (
+                  <section className="approval-prompt" aria-label="Complete prompt">
+                    <h3>Prompt · {textParts.data.length} parts</h3>
+                    {textParts.data.map((block, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: ordered parts belong to this immutable request
+                      <div key={`${current.id}:${index}`}>
+                        <p className="muted small">
+                          Part {index + 1} of {textParts.data.length} · Text
+                        </p>
+                        <pre className="approval-payload">{block.text || "[Empty text]"}</pre>
+                      </div>
+                    ))}
+                  </section>
+                )}
+                <details className="approval-raw">
+                  <summary>Exact request and target</summary>
+                  <pre className="approval-payload">
+                    {approvalDisplayText(
+                      JSON.stringify({ target: current.target, request: current.input }, null, 2),
+                    )}
+                  </pre>
+                </details>
+                {current.error && <ErrorText>{current.error.message}</ErrorText>}
+                {current.state === "succeeded" && (
+                  <Banner>
+                    Request admitted. Use the session and command status to check execution.
+                    {sessionId && (
+                      <>
+                        {" "}
+                        <a href={`/?view=sessions&session=${encodeURIComponent(sessionId)}`}>
+                          Open session
+                        </a>
+                      </>
+                    )}
+                  </Banner>
+                )}
+                {current.state === "needs_approval" && (
+                  <div className="actions approval-actions">
+                    <Button variant="danger" disabled={busy} onClick={() => decide("deny")}>
+                      Deny request
+                    </Button>
+                    <Button
+                      variant="primary"
+                      className="success"
+                      disabled={busy || !reviewable}
+                      onClick={() => decide("approve")}
+                    >
+                      Approve this request
+                    </Button>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div className="split-empty">
+                <h2>No request selected</h2>
+                <p>Requests from agents that need your approval appear in the list.</p>
               </div>
             )}
-          </section>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

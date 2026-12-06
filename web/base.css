@@ -1,9 +1,13 @@
 * {
   box-sizing: border-box;
 }
-html {
-  scrollbar-color: var(--border-strong) transparent;
-  scrollbar-width: thin;
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  * {
+    scrollbar-width: thin;
+  }
 }
 ::-webkit-scrollbar {
   width: 10px;

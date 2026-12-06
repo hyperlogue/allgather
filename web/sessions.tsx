@@ -15,6 +15,8 @@ import type { CheckoutObservation } from "../shared/tower-catalog.ts";
 import { call, mutation, request } from "./api.ts";
 import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
+import { fullTime, relativeTime } from "./format.ts";
+import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { TowerPairing } from "./tower-enrollment.tsx";
 import { TranscriptStorage } from "./transcript-storage.tsx";
@@ -23,7 +25,6 @@ import {
   Button,
   Chip,
   Dialog,
-  EmptyState,
   ErrorText,
   FeaturePlaceholder,
   PageHeading,
@@ -32,6 +33,16 @@ import {
 } from "./ui.tsx";
 
 type Data = Record<string, unknown>;
+const roleKind = (role: string) =>
+  role.startsWith("You")
+    ? "user"
+    : role === "User"
+      ? "user"
+      : role === "Agent"
+        ? "agent"
+        : role === "Tool"
+          ? "tool"
+          : "event";
 const managedAvailable = (machine: Machine | null | undefined) =>
   !!machine?.managed_enabled && hasManagedProtocol(machine.capabilities);
 const terminalAvailable = (machine: Machine | null | undefined) =>
@@ -321,11 +332,13 @@ function SessionDetail({
   machines,
   refresh,
   changed,
+  back,
 }: {
   session: AgentSession;
   machines: Machine[];
   refresh: number;
   changed: () => void;
+  back: () => void;
 }) {
   const [runtime, setRuntime] = useState<SessionRuntime | null>(null),
     [checkout, setCheckout] = useState<CheckoutObservation | null>(null),
@@ -482,52 +495,34 @@ function SessionDetail({
   return (
     <section className="session-detail">
       <div className="session-detail-main">
-        {!!session.identity_warnings?.length && (
-          <section className="notice session-identity-warnings" role="alert">
-            <h3>Session identity needs review</h3>
-            <p>Some session identity information needs review. Conflicting values were retained.</p>
-            {session.identity_warnings.map((warning) => (
-              <details key={warning.id}>
-                <summary>{warning.field.replaceAll("_", " ")}</summary>
-                <p>{warning.message}</p>
-                <pre>{JSON.stringify(warning.values, null, 2)}</pre>
-              </details>
-            ))}
-          </section>
-        )}
-        {session.native_session_id && (
-          <p className="muted small session-native-identity">
-            Native identity:{" "}
-            <CopyId
-              value={`${session.native_provider ?? session.agent_type}:${session.native_session_id}`}
-            />
-          </p>
-        )}
-        {!!session.aliases?.length && (
-          <details className="session-aliases">
-            <summary>Other recorded IDs ({session.aliases.length})</summary>
-            <ul>
-              {session.aliases.map((id) => (
-                <li key={id}>
-                  <CopyId value={id} />
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-
-        <div className="section-line">
-          <div>
+        <button type="button" className="split-back" onClick={back}>
+          <Icon name="chevron" />
+          Sessions
+        </button>
+        <header className="session-header section-line">
+          <div className="session-heading">
             <h2>{session.label ?? session.id}</h2>
-            <ContextLink id={session.id} />
-            {runtime && (
-              <p className="muted small">
-                {machines.find((m) => m.id === runtime.machine_id)?.name ?? runtime.machine_id} ·{" "}
-                {runtime.cwd}
-              </p>
-            )}
+            <p className="session-meta">
+              <span className={`session-state ${live ? "live" : ""}`}>
+                {runtime
+                  ? `${runtime.state}${runtime.connected ? "" : " · disconnected"}`
+                  : session.identity_warnings?.some((w) => w.field === "execution")
+                    ? "Multiple executions · Controls unavailable"
+                    : session.observations?.some((o) => o.record)
+                      ? "Observed by Tower · Not managed"
+                      : sources.length
+                        ? "Stored history"
+                        : "Recorded activity · Not managed"}
+              </span>
+              <span>{session.agent_type}</span>
+              {runtime && (
+                <span>
+                  {machine?.name ?? runtime.machine_id} · <code>{runtime.cwd}</code>
+                </span>
+              )}
+            </p>
             {runtime?.checkout_id && (
-              <p className="muted small session-checkout">
+              <p className="session-meta session-checkout">
                 Checkout <CopyId value={runtime.checkout_id} /> ·{" "}
                 {checkout ? (
                   <>
@@ -545,57 +540,91 @@ function SessionDetail({
                 )}
               </p>
             )}
-            <p className="muted small">
-              {session.agent_type} ·{" "}
-              {runtime
-                ? `${runtime.state}${runtime.connected ? "" : " · disconnected"}`
-                : session.identity_warnings?.some((w) => w.field === "execution")
-                  ? "Multiple executions · Controls unavailable"
-                  : session.observations?.some((o) => o.record)
-                    ? "Observed by Tower · Not managed"
-                    : sources.length
-                      ? "Stored history"
-                      : "Recorded activity · Not managed"}
-            </p>
           </div>
-          {runtime &&
-            controls?.cancel_mode &&
-            !runtime.stop_requested &&
-            !["ended", "error"].includes(runtime.state) && (
+          <div className="heading-actions">
+            <ContextLink id={session.id} />
+            <TranscriptStorage sessionId={session.id} changed={changed} />
+            {runtime &&
+              controls?.cancel_mode &&
+              !runtime.stop_requested &&
+              !["ended", "error"].includes(runtime.state) && (
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await call("session_cancel", {
+                        target_session_id: session.id,
+                        ...mutation(),
+                      });
+                      changed();
+                    })
+                  }
+                >
+                  {controls.cancel_mode === "runtime"
+                    ? "Stop runtime and queued work"
+                    : "Stop queued and current work"}
+                </Button>
+              )}
+            {canResume && runtime && (
               <Button
+                variant="primary"
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    await call("session_cancel", { target_session_id: session.id, ...mutation() });
+                    await call("session_resume", {
+                      target_session_id: session.id,
+                      machine_id: runtime.machine_id,
+                      cwd: runtime.cwd,
+                      ...(forceResume ? { force: true } : {}),
+                      ...mutation(),
+                    });
                     changed();
                   })
                 }
               >
-                {controls.cancel_mode === "runtime"
-                  ? "Stop runtime and queued work"
-                  : "Stop queued and current work"}
+                {forceResume ? "Clean up and resume" : "Resume session"}
               </Button>
             )}
-          {canResume && runtime && (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await call("session_resume", {
-                    target_session_id: session.id,
-                    machine_id: runtime.machine_id,
-                    cwd: runtime.cwd,
-                    ...(forceResume ? { force: true } : {}),
-                    ...mutation(),
-                  });
-                  changed();
-                })
-              }
-            >
-              {forceResume ? "Clean up and resume" : "Resume session"}
-            </Button>
-          )}
-        </div>
+          </div>
+        </header>
+        {!!session.identity_warnings?.length && (
+          <section className="notice session-identity-warnings" role="alert">
+            <h3>Session identity needs review</h3>
+            <p>Some session identity information needs review. Conflicting values were retained.</p>
+            {session.identity_warnings.map((warning) => (
+              <details key={warning.id}>
+                <summary>{warning.field.replaceAll("_", " ")}</summary>
+                <p>{warning.message}</p>
+                <pre>{JSON.stringify(warning.values, null, 2)}</pre>
+              </details>
+            ))}
+          </section>
+        )}
+        {(session.native_session_id || !!session.aliases?.length) && (
+          <div className="session-identity">
+            {session.native_session_id && (
+              <p className="muted small session-native-identity">
+                Native identity:{" "}
+                <CopyId
+                  value={`${session.native_provider ?? session.agent_type}:${session.native_session_id}`}
+                />
+              </p>
+            )}
+            {!!session.aliases?.length && (
+              <details className="session-aliases">
+                <summary>Other recorded IDs ({session.aliases.length})</summary>
+                <ul>
+                  {session.aliases.map((id) => (
+                    <li key={id}>
+                      <CopyId value={id} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
         <ErrorText>{error || actionError}</ErrorText>
         {canResume && forceResume && (
           <Banner>
@@ -650,17 +679,15 @@ function SessionDetail({
               : " and force resume must confirm cleanup before starting a replacement."}
           </Banner>
         )}
-        <div className="session-coverage">
-          {sources.length ? (
-            sources.map((s) => (
+        {sources.length > 0 && (
+          <div className="session-coverage">
+            {sources.map((s) => (
               <small key={String(s.id)}>
                 {String(s.kind).replaceAll("_", " ")} · {String(s.coverage)} coverage
               </small>
-            ))
-          ) : (
-            <small>No transcript events recorded yet.</small>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
         {requests
           .filter((q) => q.state === "pending")
           .map((q) => (
@@ -686,12 +713,26 @@ function SessionDetail({
               }}
             />
           ))}
-        <TranscriptStorage sessionId={session.id} changed={changed} />
         <section className="transcript" aria-label="Session transcript">
+          {!rendered.length && (
+            <p className="transcript-empty">No transcript events recorded yet.</p>
+          )}
           {rendered.map((row) => (
-            <article className="transcript-message" key={row.key} data-role={row.role}>
-              <strong>{row.role}</strong>
-              <small>{new Date(row.at).toLocaleString()}</small>
+            <article
+              className="transcript-message"
+              key={row.key}
+              data-role={row.role}
+              data-kind={roleKind(row.role)}
+            >
+              <header>
+                <strong>{row.role}</strong>
+                <time dateTime={row.at} title={fullTime(row.at)}>
+                  {new Date(row.at).toLocaleTimeString(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </header>
               <div className="message-content">
                 <Content value={row.content} />
               </div>
@@ -705,6 +746,39 @@ function SessionDetail({
           ))}
           {hasMore && <Button onClick={() => setBatch((b) => b + 1)}>Load more history</Button>}
         </section>
+        {commands.length > 0 && (
+          <details className="detail-section command-delivery">
+            <summary>Command delivery ({commands.length})</summary>
+            {commands.map((c) => {
+              const receipt = c.result as {
+                state?: string;
+                acceptance?: { level: string };
+                dispatch?: { state: string };
+              } | null;
+              return (
+                <div className="command-row" key={c.id}>
+                  <strong>
+                    {c.kind} · {c.state}
+                  </strong>
+                  {receipt?.acceptance && (
+                    <p>
+                      Accepted by the {receipt.acceptance.level}. Dispatch:{" "}
+                      {receipt.dispatch?.state ?? "unknown"}. Turn completion is recorded
+                      separately.
+                    </p>
+                  )}
+                  {c.state === "unknown" && (
+                    <Banner>
+                      Acceptance is unknown. AllGather will query Tower’s receipt and will not
+                      resend this command automatically.
+                    </Banner>
+                  )}
+                  {c.result !== null && <pre>{JSON.stringify(c.result, null, 2)}</pre>}
+                </div>
+              );
+            })}
+          </details>
+        )}
         {runtime &&
           canPrompt &&
           (runtime.acp_session_id || runtime.native_session_id) &&
@@ -753,8 +827,9 @@ function SessionDetail({
                   }
                 />
               </label>
-              <div className="heading-actions">
+              <div className="composer-actions">
                 <label className="file-control">
+                  <Icon name="upload" />
                   Attach file
                   <input
                     type="file"
@@ -793,7 +868,9 @@ function SessionDetail({
                   />
                 </label>
                 {assets.map((a) => (
-                  <small key={String(a.id)}>{String(a.name)}</small>
+                  <small className="composer-asset" key={String(a.id)}>
+                    {String(a.name)}
+                  </small>
                 ))}
                 <Button
                   type="submit"
@@ -805,36 +882,6 @@ function SessionDetail({
               </div>
             </form>
           )}
-        <details className="detail-section">
-          <summary>Command delivery</summary>
-          {commands.map((c) => {
-            const receipt = c.result as {
-              state?: string;
-              acceptance?: { level: string };
-              dispatch?: { state: string };
-            } | null;
-            return (
-              <div className="command-row" key={c.id}>
-                <strong>
-                  {c.kind} · {c.state}
-                </strong>
-                {receipt?.acceptance && (
-                  <p>
-                    Accepted by the {receipt.acceptance.level}. Dispatch:{" "}
-                    {receipt.dispatch?.state ?? "unknown"}. Turn completion is recorded separately.
-                  </p>
-                )}
-                {c.state === "unknown" && (
-                  <Banner>
-                    Acceptance is unknown. AllGather will query Tower’s receipt and will not resend
-                    this command automatically.
-                  </Banner>
-                )}
-                {c.result !== null && <pre>{JSON.stringify(c.result, null, 2)}</pre>}
-              </div>
-            );
-          })}
-        </details>
       </div>
       <aside className="session-insights" aria-label="Session insights">
         <FeaturePlaceholder title="Files changed">
@@ -870,60 +917,97 @@ function MachineManager({
     void run(async () => setKeys(await request("/api/tower/credentials")));
   }, [run]);
   return (
-    <Dialog title="Development machines" close={close}>
-      <TowerPairing machines={machines} changed={changed} />
+    <Dialog title="Development machines" close={close} size="lg">
       <ErrorText>{error}</ErrorText>
-      <ul className="plain-list">
-        {machines.map((m) => (
-          <li key={m.id}>
-            <span>
-              <strong>{m.name}</strong>
-              <small>
-                {m.connected ? "Connected" : "Offline"} ·{" "}
-                {managedAvailable(m) && m.harnesses.some((h) => !!m.harness_controls[h])
-                  ? "Managed sessions available"
-                  : "Managed sessions are not available"}
-              </small>
-              <small>
-                {terminalAvailable(m) && Object.keys(m.terminal_controls).length
-                  ? "Terminal launch available"
-                  : "Terminal launch is not available"}
-              </small>
-              <small>
-                {m.policy_status === "applied"
-                  ? `Policy ${m.policy_report?.applied_revision} applied`
-                  : m.policy_status === "rejected"
-                    ? `Policy ${m.policy_revision} rejected: ${m.policy_report?.reason ?? "review the policy"}`
-                    : `Policy ${m.policy_revision} pending`}
-              </small>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <h3>Access keys</h3>
-      {keys.map((k) => (
-        <div className="section-line" key={k.id}>
-          <span>
-            {machines.find((m) => m.id === k.machine_id)?.name ?? k.machine_id} · {k.label}
-          </span>
-          {k.revoked_at ? (
-            <small>Revoked</small>
-          ) : (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await request(`/api/tower/credentials/${k.id}/revoke`, {});
-                  setKeys(await request("/api/tower/credentials"));
-                  changed();
-                })
-              }
-            >
-              Revoke
-            </Button>
-          )}
-        </div>
-      ))}
+      <section aria-labelledby="machines-title">
+        <h3 id="machines-title" className="dialog-heading">
+          Machines
+        </h3>
+        {machines.length ? (
+          <ul className="list machine-list">
+            {machines.map((m) => (
+              <li key={m.id}>
+                <span
+                  className={`presence ${m.connected ? "running" : "offline"}`}
+                  aria-hidden="true"
+                />
+                <div className="list-main">
+                  <div className="list-title">
+                    <span>{m.name}</span>
+                    <span className="muted small">{m.connected ? "Connected" : "Offline"}</span>
+                  </div>
+                  <div className="list-meta">
+                    <span>
+                      {managedAvailable(m) && m.harnesses.some((h) => !!m.harness_controls[h])
+                        ? "Managed sessions available"
+                        : "Managed sessions are not available"}
+                    </span>
+                    <span>
+                      {terminalAvailable(m) && Object.keys(m.terminal_controls).length
+                        ? "Terminal launch available"
+                        : "Terminal launch is not available"}
+                    </span>
+                    <span>
+                      {m.policy_status === "applied"
+                        ? `Policy ${m.policy_report?.applied_revision} applied`
+                        : m.policy_status === "rejected"
+                          ? `Policy ${m.policy_revision} rejected: ${m.policy_report?.reason ?? "review the policy"}`
+                          : `Policy ${m.policy_revision} pending`}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="list-empty">No machines are paired yet.</p>
+        )}
+      </section>
+      <div className="dialog-section">
+        <TowerPairing machines={machines} changed={changed} />
+      </div>
+      <section className="dialog-section" aria-labelledby="machine-keys-title">
+        <h3 id="machine-keys-title" className="dialog-heading">
+          Access keys
+        </h3>
+        {keys.length ? (
+          <ul className="list">
+            {keys.map((k) => (
+              <li key={k.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    <span>{k.label}</span>
+                    {k.revoked_at && <span className="label-chip">Revoked</span>}
+                  </div>
+                  <div className="list-meta">
+                    <span>{machines.find((m) => m.id === k.machine_id)?.name ?? k.machine_id}</span>
+                  </div>
+                </div>
+                {!k.revoked_at && (
+                  <div className="list-actions">
+                    <Button
+                      variant="danger"
+                      className="compact"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await request(`/api/tower/credentials/${k.id}/revoke`, {});
+                          setKeys(await request("/api/tower/credentials"));
+                          changed();
+                        })
+                      }
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="list-empty">No machine keys have been issued.</p>
+        )}
+      </section>
     </Dialog>
   );
 }
@@ -1024,9 +1108,11 @@ export function SessionsView({
   const selectSession = (id: string) => {
     setSelected(id);
     const url = new URL(location.href);
-    url.searchParams.set("session", id);
+    if (id) url.searchParams.set("session", id);
+    else url.searchParams.delete("session");
     history.replaceState(null, "", url);
   };
+  const activeFilters = [taskFilter, machineFilter, since, until].filter(Boolean).length;
   const current =
       page.items.find((s) => s.id === selected) ??
       (selectedRecord?.id === selected ? selectedRecord : null),
@@ -1050,123 +1136,149 @@ export function SessionsView({
         </div>
       </PageHeading>
       <ErrorText>{loadError || error}</ErrorText>
-      <details className="filter-details">
-        <summary>Filter sessions</summary>
-        <div className="filter-grid">
-          <label>
-            Task ID
-            <input
-              value={taskFilter}
-              onChange={(e) => {
-                setTaskFilter(e.target.value);
-                setCursor(0);
-              }}
-              placeholder="Any task"
-            />
-          </label>
-          <label>
-            Has run on
-            <Select
-              value={machineFilter}
-              onChange={(e) => {
-                setMachineFilter(e.target.value);
-                setCursor(0);
-              }}
-            >
-              <option value="">Any machine</option>
-              {machines.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label>
-            Created since
-            <input
-              type="datetime-local"
-              value={since}
-              onChange={(e) => {
-                setSince(e.target.value);
-                setCursor(0);
-              }}
-            />
-          </label>
-          <label>
-            Created before
-            <input
-              type="datetime-local"
-              value={until}
-              onChange={(e) => {
-                setUntil(e.target.value);
-                setCursor(0);
-              }}
-            />
-          </label>
-        </div>
-      </details>
-      <div className="session-layout">
-        <section className="session-list">
-          <label className="search">
-            <span className="sr-only">Search sessions</span>
-            <input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setCursor(0);
-              }}
-              placeholder="Search sessions"
-            />
-          </label>
-          {page.items.map((s) => (
-            <button
-              type="button"
-              className={`task-row ${selected === s.id ? "selected" : ""}`}
-              key={s.id}
-              onClick={() => selectSession(s.id)}
-            >
-              <span>
-                <strong>{s.label ?? s.id}</strong>
-                {!!s.identity_warnings?.length && (
-                  <Chip tone="warning">{s.identity_warnings.length} identity warnings</Chip>
-                )}
-                <small>
-                  {s.agent_type}
-                  {s.role_id
-                    ? ` · ${roles.find((r) => r.id === s.role_id)?.name ?? s.role_id}`
-                    : ""}
-                </small>
-              </span>
-            </button>
-          ))}
-          {!page.items.length && (
-            <EmptyState>Declared agent runs and imported history appear here.</EmptyState>
-          )}
-          <div className="pagination">
-            <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
-              Previous
-            </Button>
-            <Button
-              disabled={page.next_cursor === null}
-              onClick={() => setCursor(page.next_cursor ?? 0)}
-            >
-              Next
-            </Button>
+      <div className={`split session-layout ${current ? "has-selection" : ""}`}>
+        <section className="split-list session-list" aria-label="Sessions">
+          <div className="split-list-head">
+            <label className="search">
+              <span className="sr-only">Search sessions</span>
+              <Icon name="search" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCursor(0);
+                }}
+                placeholder="Search sessions"
+              />
+            </label>
+            <details className="filter-details">
+              <summary>
+                Filters
+                {activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}
+              </summary>
+              <div className="filter-grid">
+                <label>
+                  Task ID
+                  <input
+                    value={taskFilter}
+                    onChange={(e) => {
+                      setTaskFilter(e.target.value);
+                      setCursor(0);
+                    }}
+                    placeholder="Any task"
+                  />
+                </label>
+                <label>
+                  Has run on
+                  <Select
+                    value={machineFilter}
+                    onChange={(e) => {
+                      setMachineFilter(e.target.value);
+                      setCursor(0);
+                    }}
+                  >
+                    <option value="">Any machine</option>
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <label>
+                  Created since
+                  <input
+                    type="datetime-local"
+                    value={since}
+                    onChange={(e) => {
+                      setSince(e.target.value);
+                      setCursor(0);
+                    }}
+                  />
+                </label>
+                <label>
+                  Created before
+                  <input
+                    type="datetime-local"
+                    value={until}
+                    onChange={(e) => {
+                      setUntil(e.target.value);
+                      setCursor(0);
+                    }}
+                  />
+                </label>
+              </div>
+            </details>
           </div>
+          <div className="split-list-body">
+            {page.items.map((s) => (
+              <button
+                type="button"
+                className={`split-row ${selected === s.id ? "selected" : ""}`}
+                aria-current={selected === s.id ? "true" : undefined}
+                key={s.id}
+                onClick={() => selectSession(s.id)}
+              >
+                <span className="split-row-title">
+                  <span className={`agent-avatar ${s.agent_type}`} aria-hidden="true">
+                    {s.agent_type.slice(0, 2).toUpperCase()}
+                  </span>
+                  <strong>{s.label ?? s.id}</strong>
+                </span>
+                <small>
+                  <span>{s.agent_type}</span>
+                  {s.role_id && (
+                    <span>{roles.find((r) => r.id === s.role_id)?.name ?? s.role_id}</span>
+                  )}
+                  <time dateTime={s.updated_at} title={fullTime(s.updated_at)}>
+                    {relativeTime(s.updated_at)}
+                  </time>
+                  {!!s.identity_warnings?.length && (
+                    <Chip tone="warning">{s.identity_warnings.length} identity warnings</Chip>
+                  )}
+                </small>
+              </button>
+            ))}
+            {!page.items.length && (
+              <p className="split-list-empty">
+                {query || activeFilters
+                  ? "No sessions match."
+                  : "Declared agent runs and imported history appear here."}
+              </p>
+            )}
+          </div>
+          {(cursor > 0 || page.next_cursor !== null) && (
+            <div className="pagination">
+              <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
+                Previous
+              </Button>
+              <Button
+                disabled={page.next_cursor === null}
+                onClick={() => setCursor(page.next_cursor ?? 0)}
+              >
+                Next
+              </Button>
+            </div>
+          )}
         </section>
-        {current ? (
-          <SessionDetail
-            key={current.id}
-            session={current}
-            machines={machines}
-            refresh={refresh}
-            changed={changed}
-          />
-        ) : (
-          <EmptyState as="section" title="Select a session">
-            Stored transcripts remain readable while a machine is offline.
-          </EmptyState>
-        )}
+        <div className="split-detail">
+          {current ? (
+            <SessionDetail
+              key={current.id}
+              session={current}
+              machines={machines}
+              refresh={refresh}
+              changed={changed}
+              back={() => selectSession("")}
+            />
+          ) : (
+            <div className="split-empty">
+              <h2>Select a session</h2>
+              <p>Stored transcripts remain readable while a machine is offline.</p>
+            </div>
+          )}
+        </div>
       </div>
       {manage && (
         <MachineManager machines={machines} close={() => setManage(false)} changed={changed} />

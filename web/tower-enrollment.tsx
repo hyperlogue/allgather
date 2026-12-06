@@ -54,8 +54,8 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
     (!current || ["open", "claimed"].includes(current.state));
   return (
     <section className="pairing">
-      <h3>Pair a Tower node</h3>
-      <p>
+      <h3 className="dialog-heading">Pair a Tower node</h3>
+      <p className="muted">
         Create a code here, then use it on the development machine. The code expires after ten
         minutes and pairs one node.
       </p>
@@ -177,7 +177,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
               </label>
             ))}
           </fieldset>
-          <p className="muted small">
+          <p className="hint">
             Managed control also needs local acp:control permission in Tower. Terminal launch needs
             local terminal:control permission. An existing node must be selected before re-pairing.
           </p>
@@ -187,9 +187,11 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
               cached policy remain.
             </Banner>
           )}
-          <Button type="submit" variant="primary" disabled={busy || !scopes.length}>
-            Create pairing code
-          </Button>
+          <div className="pairing-submit">
+            <Button type="submit" variant="primary" disabled={busy || !scopes.length}>
+              Create pairing code
+            </Button>
+          </div>
         </form>
       )}
       {rows

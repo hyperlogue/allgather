@@ -182,7 +182,7 @@ try {
   });
   const deniedId = JSON.parse(other.result.content[0].text).error.details.request_id;
   await b.until(
-    `Array.from(document.querySelectorAll('.approvals .task-row')).some(row=>row.textContent.includes('needs approval'))`,
+    `Array.from(document.querySelectorAll('.approvals .split-row')).some(row=>row.textContent.includes('needs approval'))`,
   );
   if (
     !(await b.evaluate(
@@ -191,7 +191,7 @@ try {
   )
     throw new Error("An arriving request replaced the owner's selection");
   await b.evaluate(
-    `Array.from(document.querySelectorAll('.approvals .task-row')).find(row=>row.textContent.includes('needs approval')).click()`,
+    `Array.from(document.querySelectorAll('.approvals .split-row')).find(row=>row.textContent.includes('needs approval')).click()`,
   );
   await click("Deny request");
   await b.until(`document.querySelector('.approval-detail').textContent.includes('denied')`);

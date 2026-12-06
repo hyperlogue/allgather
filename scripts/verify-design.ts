@@ -170,7 +170,7 @@ try {
     `document.querySelector('.session-list')?.textContent.includes('Design verification')`,
   );
   await b.evaluate(
-    `[...document.querySelectorAll('.session-list .task-row')].find(e=>e.textContent.includes('Design verification')).click()`,
+    `[...document.querySelectorAll('.session-list .split-row')].find(e=>e.textContent.includes('Design verification')).click()`,
   );
   await b.until(
     `document.querySelector('.transcript')?.textContent.includes('synthetic verification content')`,

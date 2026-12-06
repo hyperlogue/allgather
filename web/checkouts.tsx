@@ -44,18 +44,20 @@ export function Checkouts({
     (row) => !filtered || (row.repository_id !== null && ids.has(row.repository_id)),
   );
   return (
-    <section className="history-section checkout-list">
-      <div className="section-line">
-        <h2>Local checkouts</h2>
-        <label className="check">
+    <section className="page-section history-section checkout-list">
+      <div className="section-head">
+        <div>
+          <h2>Local checkouts</h2>
+          <p>
+            Tower reports local clones and worktrees. These are dated observations; offline or
+            unavailable paths can have changed since the last report.
+          </p>
+        </div>
+        <label className="checkbox">
           <input type="checkbox" checked={removed} onChange={(e) => setRemoved(e.target.checked)} />
-          Show removed checkouts
+          Show removed
         </label>
       </div>
-      <p className="muted small">
-        Tower reports local clones and worktrees. These are dated observations; offline or
-        unavailable paths can have changed since the last report.
-      </p>
       <ErrorText>{error}</ErrorText>
       {machines
         .filter((m) => m.catalog_sync?.catalog_error || m.catalog_sync?.checkout_error)
@@ -77,17 +79,19 @@ export function Checkouts({
         ].filter(Boolean);
         return (
           <article className="repo-row" key={`${row.machine_id}:${row.checkout_id ?? row.path}`}>
-            <div className="section-line">
-              <strong>
-                {machine?.name ?? row.machine_id} ·{" "}
-                {repo?.name ?? (row.repository_id ? "Linked repository" : "Unlinked repository")}
-              </strong>
-              <small>{row.connected ? "Connected" : "Observation stale"}</small>
+            <div className="repo-head">
+              <div className="repo-title">
+                <strong>
+                  {machine?.name ?? row.machine_id} ·{" "}
+                  {repo?.name ?? (row.repository_id ? "Linked repository" : "Unlinked repository")}
+                </strong>
+                <span className={`sync-badge ${row.connected ? "ready" : "stale"}`}>
+                  {row.connected ? "Connected" : "Observation stale"}
+                </span>
+              </div>
             </div>
-            <p>
-              <code>{row.path}</code>
-            </p>
-            <p>
+            <code className="repo-url">{row.path}</code>
+            <p className="checkout-branch">
               {row.branch ?? "Detached or unknown branch"}
               {row.head && (
                 <>
@@ -118,7 +122,7 @@ export function Checkouts({
           </article>
         );
       })}
-      {!visible.length && <p className="muted">No checkout observations match this view.</p>}
+      {!visible.length && <p className="list-empty">No checkout observations match this view.</p>}
     </section>
   );
 }

@@ -70,6 +70,7 @@ export function CliGrantPicker({
           onChange={(event) => change({ ...value, name: event.target.value })}
         />
       </label>
+      <p className="tree-label">What it can do</p>
       <div className="permission-tree">
         {[...categories].map(([label, scopes]) => (
           <Category
@@ -81,6 +82,7 @@ export function CliGrantPicker({
           />
         ))}
       </div>
+      <p className="tree-label">What it can reach</p>
       <div className="permission-tree">
         <ResourceCategory
           title="Projects"
@@ -120,25 +122,30 @@ export function CliPairing({ changed, refresh = 0 }: { changed: () => void; refr
     void run(load);
   }, [load, run, refresh]);
   return (
-    <section className="history-section cli-pairing">
-      <h2>Connect CLI</h2>
-      <p>Run this on the machine, then open the approval link it prints:</p>
+    <section className="panel cli-pairing">
+      <h3>Connect the CLI</h3>
+      <p className="muted">Run this on the machine, then open the approval link it prints.</p>
       <pre>allgather login {location.origin}</pre>
-      <p className="muted small">
-        You choose the CLI's access when approving. Add --tower to also pair Tower on that machine,
-        or --tower-only to pair only Tower.
+      <p className="hint">
+        You choose the CLI's access when approving. Add <code>--tower</code> to also pair Tower on
+        that machine, or <code>--tower-only</code> to pair only Tower.
       </p>
       <ErrorText>{error}</ErrorText>
       {!!options?.pairings.length && (
-        <ul className="plain-list">
+        <ul className="list pairing-recent">
           {options.pairings.slice(0, 5).map((row) => (
             <li key={row.pairing_id}>
-              <span>
-                <strong>{row.name}</strong>
-                <small>{row.state}</small>
-              </span>
+              <div className="list-main">
+                <div className="list-title">
+                  <span>{row.name}</span>
+                </div>
+                <div className="list-meta">
+                  <span>{row.state}</span>
+                </div>
+              </div>
               {["open", "claimed"].includes(row.state) && (
                 <Button
+                  className="compact"
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {

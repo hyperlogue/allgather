@@ -108,9 +108,9 @@ export function McpPairing({ changed, refresh = 0 }: { changed: () => void; refr
     : undefined;
   const seconds = (until: string) => Math.max(0, Math.ceil((Date.parse(until) - now) / 1000));
   return (
-    <section className="history-section mcp-pairing">
-      <h2>Pair an MCP client</h2>
-      <p>
+    <section className="mcp-pairing">
+      <h3>Pair an MCP client</h3>
+      <p className="muted">
         Choose the name and access here. New clients can register only during the minute after you
         open pairing.
       </p>
@@ -126,11 +126,13 @@ export function McpPairing({ changed, refresh = 0 }: { changed: () => void; refr
               onChange={(event) => setName(event.target.value)}
             />
           </label>
+          <p className="tree-label">What it can do</p>
           <div className="permission-tree">
             {[...categories].map(([label, scopes]) => (
               <Category key={label} label={label} scopes={scopes} modes={modes} change={change} />
             ))}
           </div>
+          <p className="tree-label">What it can reach</p>
           <div className="permission-tree">
             <ResourceCategory
               title="Projects"
@@ -155,7 +157,7 @@ export function McpPairing({ changed, refresh = 0 }: { changed: () => void; refr
               <span>Unassigned — records with no project</span>
             </label>
           </div>
-          <p className="muted small">Paired clients stay signed in until you revoke them below.</p>
+          <p className="hint">Paired clients stay signed in until you revoke them above.</p>
           <div className="actions">
             <Button
               variant="primary"
@@ -220,15 +222,18 @@ export function McpPairing({ changed, refresh = 0 }: { changed: () => void; refr
         </div>
       )}
       {!!options?.pairings.length && (
-        <ul className="plain-list">
+        <ul className="list pairing-recent">
           {options.pairings.slice(0, 5).map((row) => (
             <li key={row.pairing_id}>
-              <span>
-                <strong>{row.name}</strong>
-                <small>
-                  {stateLabels[row.state]} · {new Date(row.created_at).toLocaleString()}
-                </small>
-              </span>
+              <div className="list-main">
+                <div className="list-title">
+                  <span>{row.name}</span>
+                </div>
+                <div className="list-meta">
+                  <span>{stateLabels[row.state]}</span>
+                  <span>{new Date(row.created_at).toLocaleString()}</span>
+                </div>
+              </div>
             </li>
           ))}
         </ul>

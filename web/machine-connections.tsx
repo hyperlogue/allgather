@@ -3,7 +3,7 @@ import type { Machine } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { Icon } from "./icons.tsx";
-import { Button, EmptyState, ErrorText } from "./ui.tsx";
+import { Button, ErrorText } from "./ui.tsx";
 
 export function MachineConnections({ refresh, manage }: { refresh: number; manage: () => void }) {
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -26,31 +26,43 @@ export function MachineConnections({ refresh, manage }: { refresh: number; manag
     };
   }, [refresh]);
   return (
-    <section className="history-section machine-connections">
-      <div className="section-line">
-        <h2>Development machines</h2>
-        <Button onClick={manage}>Manage machines</Button>
+    <section className="page-section machine-connections" aria-labelledby="machines-title">
+      <div className="section-head">
+        <div>
+          <h2 id="machines-title">Development machines</h2>
+          <p>Machines running Tower can host agent sessions and report local checkouts.</p>
+        </div>
+        <div className="heading-actions">
+          <Button onClick={manage}>Manage machines</Button>
+        </div>
       </div>
       <ErrorText>{error}</ErrorText>
-      <ul className="plain-list">
-        {machines.map((machine) => (
-          <li key={machine.id}>
-            <Icon name="sessions" />
-            <span>
-              <strong>{machine.name}</strong>
-              <small>
-                <CopyId value={machine.id} />
-              </small>
-            </span>
-            <span className={`machine-status ${machine.connected ? "online" : ""}`}>
-              <i className={`presence ${machine.connected ? "running" : "offline"}`} />
-              {machine.connected ? "Connected" : "Offline"}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {!machines.length && !error && (
-        <EmptyState>Pair Tower on a development machine to connect it here.</EmptyState>
+      {machines.length ? (
+        <ul className="list">
+          {machines.map((machine) => (
+            <li key={machine.id}>
+              <span className="machine-icon" aria-hidden="true">
+                <Icon name="sessions" />
+              </span>
+              <div className="list-main">
+                <div className="list-title">
+                  <span>{machine.name}</span>
+                </div>
+                <div className="list-meta">
+                  <CopyId value={machine.id} />
+                </div>
+              </div>
+              <span className={`machine-status ${machine.connected ? "online" : ""}`}>
+                <i className={`presence ${machine.connected ? "running" : "offline"}`} />
+                {machine.connected ? "Connected" : "Offline"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        !error && (
+          <p className="list-empty">Pair Tower on a development machine to connect it here.</p>
+        )
       )}
     </section>
   );

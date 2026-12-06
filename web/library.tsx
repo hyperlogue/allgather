@@ -3,10 +3,12 @@ import type { Artifact, ArtifactVersion } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { ContextDialog } from "./context.tsx";
+import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import {
   Button,
+  Chip,
   Dialog,
   EmptyState,
   ErrorText,
@@ -314,7 +316,7 @@ export function LibraryView({
           New artifact
         </Button>
       </PageHeading>
-      <div className="task-toolbar">
+      <div className="task-toolbar library-toolbar">
         <Segmented
           label="Artifact state"
           options={artifactStates}
@@ -326,7 +328,9 @@ export function LibraryView({
         />
         <label className="search">
           <span className="sr-only">Search library</span>
+          <Icon name="search" />
           <input
+            type="search"
             placeholder="Search content and comments"
             value={query}
             onChange={(e) => {
@@ -337,42 +341,55 @@ export function LibraryView({
         </label>
       </div>
       <ErrorText>{error}</ErrorText>
-      <section className="artifact-list">
+      <section className="artifact-list" aria-label="Artifacts">
         {page.items.map((a) => (
           <button type="button" className="artifact-row" key={a.id} onClick={() => opened(a.id)}>
-            <span className={`artifact-kind ${a.kind}`}>
+            <span className={`artifact-kind ${a.kind}`} aria-hidden="true">
               <Icon name={a.kind} />
-              {a.kind === "html" ? "Page" : a.kind === "files" ? "Files" : "Diff"}
             </span>
-            <span>
+            <span className="artifact-row-main">
               <strong>{a.title ?? a.id}</strong>
               <small>
-                {a.latestVersion
-                  ? `Version ${a.latestVersion.seq}${a.latestVersion.label ? ` · ${a.latestVersion.label}` : ""}`
-                  : "No publication yet"}
-                {a.unhandledCount ? ` · ${a.unhandledCount} replies to review` : ""}
+                <span>{a.kind === "html" ? "Page" : a.kind === "files" ? "Files" : "Diff"}</span>
+                <span>
+                  {a.latestVersion
+                    ? `Version ${a.latestVersion.seq}${a.latestVersion.label ? ` · ${a.latestVersion.label}` : ""}`
+                    : "No publication yet"}
+                </span>
               </small>
             </span>
-            <small>{new Date(a.updatedAt).toLocaleDateString()}</small>
+            {a.unhandledCount ? (
+              <Chip tone="action">{a.unhandledCount} replies to review</Chip>
+            ) : null}
+            <time dateTime={a.updatedAt} title={fullTime(a.updatedAt)}>
+              {relativeTime(a.updatedAt)}
+            </time>
           </button>
         ))}
         {!page.items.length && (
-          <EmptyState title="No artifacts here yet">
-            Publish a page, document, or diff from the browser or CLI.
+          <EmptyState title={query ? "No matching artifacts" : "No artifacts here yet"}>
+            {query
+              ? "Try different words, or search archived artifacts."
+              : "Publish a page, document, or diff from the browser or the CLI."}
           </EmptyState>
         )}
+        {(cursor > 0 || page.next_cursor !== null) && (
+          <div className="pagination">
+            <span className="muted small">{page.total} artifacts</span>
+            <span className="pagination-buttons">
+              <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
+                Previous
+              </Button>
+              <Button
+                disabled={page.next_cursor === null}
+                onClick={() => setCursor(page.next_cursor ?? 0)}
+              >
+                Next
+              </Button>
+            </span>
+          </div>
+        )}
       </section>
-      <div className="pagination">
-        <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
-          Previous
-        </Button>
-        <Button
-          disabled={page.next_cursor === null}
-          onClick={() => setCursor(page.next_cursor ?? 0)}
-        >
-          Next
-        </Button>
-      </div>
       {create && (
         <Publication project={project} close={() => setCreate(false)} published={opened} />
       )}

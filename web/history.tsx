@@ -4,17 +4,10 @@ import { call, mutation } from "./api.ts";
 import { Checkouts } from "./checkouts.tsx";
 import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
+import { fullTime, relativeTime } from "./format.ts";
+import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
-import {
-  Banner,
-  Button,
-  Checkbox,
-  Dialog,
-  ErrorText,
-  PageHeading,
-  Select,
-  useAction,
-} from "./ui.tsx";
+import { Banner, Button, Checkbox, Dialog, ErrorText, Select, useAction } from "./ui.tsx";
 export interface Repo extends Repository {
   indexed_count: number;
   sync: {
@@ -418,19 +411,24 @@ export function HistoryView({
     });
   const maximum = Math.max(1, ...(summary?.daily.map((d) => d.commits) ?? []));
   return (
-    <div className="history-view">
-      <PageHeading>
+    <div className="page page-wide history-view">
+      <header className="page-header">
         <div>
           <h1>Git history</h1>
           <p>Published work across your upstream repositories.</p>
         </div>
-        <Button variant="primary" disabled={!project} onClick={() => setConnection("new")}>
+        <Button
+          variant="primary"
+          disabled={!project}
+          title={project ? undefined : "Choose one project to connect an upstream"}
+          onClick={() => setConnection("new")}
+        >
           Connect upstream
         </Button>
-      </PageHeading>
+      </header>
       <ErrorText>{loadError || error}</ErrorText>
       {summary && (
-        <>
+        <section className="page-section history-overview" aria-label="Last 30 days">
           <div className="metrics">
             <div>
               <strong>{summary.total}</strong>
@@ -445,25 +443,35 @@ export function HistoryView({
               <span>Repositories</span>
             </div>
           </div>
-          <div
-            className="chart"
-            role="img"
-            aria-label={`${summary.total} retained commits in the last 30 days`}
-          >
-            {summary.daily.map((d) => (
-              <div className="chart-column" key={d.date} title={`${d.date}: ${d.commits} commits`}>
-                <span style={{ height: `${(d.commits / maximum) * 100}%`, minHeight: 2 }} />
-              </div>
-            ))}
+          <div className="panel chart-panel">
+            <div className="chart-head">
+              <h2>Commits per day</h2>
+              <span>Peak {maximum}</span>
+            </div>
+            <div
+              className="chart"
+              role="img"
+              aria-label={`${summary.total} retained commits in the last 30 days`}
+            >
+              {summary.daily.map((d) => (
+                <div
+                  className={`chart-column ${d.commits ? "" : "zero"}`}
+                  key={d.date}
+                  title={`${d.date}: ${d.commits} commits`}
+                >
+                  <span style={{ height: `${(d.commits / maximum) * 100}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="chart-labels">
+              <span>{summary.from}</span>
+              <span>{summary.through}</span>
+            </div>
           </div>
-          <div className="chart-labels">
-            <span>{summary.from}</span>
-            <span>{summary.through}</span>
-          </div>
-          <p className="muted small">
+          <p className="hint history-note">
             {summary.coverage_note} Commit counts describe activity, not productivity.
           </p>
-        </>
+        </section>
       )}
       {projectMapping && (
         <RepositoryProjectsEditor
@@ -474,34 +482,35 @@ export function HistoryView({
           changed={changed}
         />
       )}
-      <section className="history-section">
-        <h2>Repositories</h2>
-        {!!scope.length && (
-          <p className="muted small">
-            Showing repositories linked to the selected projects. Select All projects in the sidebar
-            to link an existing repository.
-          </p>
-        )}
+      <section className="page-section history-section">
+        <div className="section-head">
+          <div>
+            <h2>Repositories</h2>
+            {!!scope.length && (
+              <p>
+                Showing repositories linked to the selected projects. Select All projects in the
+                sidebar to link an existing repository.
+              </p>
+            )}
+          </div>
+        </div>
         {repos.map((r) => (
           <article className="repo-row" key={r.id}>
-            <div className="section-line">
-              <div>
+            <div className="repo-head">
+              <div className="repo-title">
                 <strong>{r.name}</strong>
-                <code>{r.upstream_url}</code>
-                <small className="repo-projects">
-                  {r.project_links.length
-                    ? `Projects: ${r.project_links.map((link) => projects.find((p) => p.id === link.project_id)?.name ?? link.project_id).join(", ")}`
-                    : "No projects linked"}
-                </small>
+                <span className={`sync-badge ${r.sync.status}`}>{r.sync.status}</span>
               </div>
               <div className="heading-actions">
                 <Button
+                  className="compact"
                   disabled={busy || r.sync.status === "running"}
                   onClick={() => action("repositories_sync", r.id)}
                 >
                   Sync now
                 </Button>
                 <Button
+                  className="compact"
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
@@ -515,46 +524,86 @@ export function HistoryView({
                 >
                   Manage projects
                 </Button>
-                <Button onClick={() => setConnection(r)}>Settings</Button>
+                <Button className="compact" onClick={() => setConnection(r)}>
+                  Settings
+                </Button>
               </div>
             </div>
-            <p>
-              {r.sync.status} · {r.indexed_count.toLocaleString()} retained /{" "}
-              {r.max_indexed_commits?.toLocaleString() ?? "unlimited"} · {r.branches.join(", ")}
-            </p>
+            <code className="repo-url">{r.upstream_url}</code>
+            <small className="repo-projects">
+              {r.project_links.length
+                ? `Projects: ${r.project_links.map((link) => projects.find((p) => p.id === link.project_id)?.name ?? link.project_id).join(", ")}`
+                : "No projects linked"}
+            </small>
             {r.sync.error && <Banner tone="danger">{r.sync.error}</Banner>}
-            <p className="muted small">
-              {r.sync.last_success
-                ? `Last collected ${new Date(r.sync.last_success.at).toLocaleString()}`
-                : "No successful collection yet"}{" "}
-              · {r.actual_cache_mode} cache · {size(storage?.cache_bytes_by_repo?.[r.id])}
-            </p>
-            <div className="heading-actions">
-              <Button variant="quiet" onClick={() => setBackfill(r)}>
+            <dl className="repo-stats">
+              <div>
+                <dt>Retained</dt>
+                <dd>
+                  {r.indexed_count.toLocaleString()} /{" "}
+                  {r.max_indexed_commits?.toLocaleString() ?? "unlimited"}
+                </dd>
+              </div>
+              <div>
+                <dt>Branches</dt>
+                <dd>{r.branches.join(", ") || "None"}</dd>
+              </div>
+              <div>
+                <dt>Last collected</dt>
+                <dd>
+                  {r.sync.last_success ? (
+                    <time
+                      dateTime={r.sync.last_success.at}
+                      title={fullTime(r.sync.last_success.at)}
+                    >
+                      {relativeTime(r.sync.last_success.at)}
+                    </time>
+                  ) : (
+                    "Never"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Cache</dt>
+                <dd>
+                  {r.actual_cache_mode} · {size(storage?.cache_bytes_by_repo?.[r.id])}
+                </dd>
+              </div>
+              <div>
+                <dt>Cleanup</dt>
+                <dd>{r.cache_cleanup}</dd>
+              </div>
+            </dl>
+            <div className="repo-footer">
+              <Button className="compact" variant="quiet" onClick={() => setBackfill(r)}>
                 Fetch older history
               </Button>
               <Button
+                className="compact"
                 variant="quiet"
                 disabled={busy}
                 onClick={() => action("repositories_clear_cache", r.id)}
               >
                 Clear cache
               </Button>
-              <small>Cleanup: {r.cache_cleanup}</small>
             </div>
           </article>
         ))}
         {!repos.length && (
-          <p className="muted">Connect an SSH or HTTPS upstream to collect commits.</p>
+          <p className="list-empty">Connect an SSH or HTTPS upstream to collect commits.</p>
         )}
       </section>
       <Checkouts repositories={repos} filtered={!!scope.length} refresh={refresh} />
-      <section className="history-section">
-        <div className="section-line">
-          <h2>Commits</h2>
+      <section className="page-section history-section">
+        <div className="section-head">
+          <div>
+            <h2>Commits</h2>
+          </div>
           <label className="search">
             <span className="sr-only">Search commit messages</span>
+            <Icon name="search" />
             <input
+              type="search"
               placeholder="Search commit messages"
               value={query}
               onChange={(e) => {
@@ -564,61 +613,93 @@ export function HistoryView({
             />
           </label>
         </div>
-        <ul className="commit-list">
-          {page.items.map((c) => (
-            <li key={c.repository_id + c.id}>
-              <Button onClick={() => setSelected(c)}>
-                <span>
-                  {c.message.split("\n")[0]}
-                  <small>
-                    {c.author?.name ?? "Unknown author"} ·{" "}
-                    {new Date(c.committed_at).toLocaleDateString()}
-                    {c.project_attribution.basis === "unassigned"
-                      ? " · No project match"
-                      : c.project_attribution.project_ids.length > 1
-                        ? ` · ${c.project_attribution.project_ids.length} project matches`
-                        : ""}
-                  </small>
-                </span>
-                <code>{c.id.slice(0, 8)}</code>
+        {page.items.length ? (
+          <ul className="commit-list">
+            {page.items.map((c) => (
+              <li key={c.repository_id + c.id}>
+                <button type="button" onClick={() => setSelected(c)}>
+                  <span className="commit-main">
+                    <span className="commit-subject">{c.message.split("\n")[0]}</span>
+                    <small>
+                      <span>{c.author?.name ?? "Unknown author"}</span>
+                      <time dateTime={c.committed_at} title={fullTime(c.committed_at)}>
+                        {relativeTime(c.committed_at)}
+                      </time>
+                      {c.project_attribution.basis === "unassigned" ? (
+                        <span>No project match</span>
+                      ) : c.project_attribution.project_ids.length > 1 ? (
+                        <span>{c.project_attribution.project_ids.length} project matches</span>
+                      ) : null}
+                    </small>
+                  </span>
+                  <code>{c.id.slice(0, 8)}</code>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="list-empty">No retained commits match this view.</p>
+        )}
+        {(cursor > 0 || page.next_cursor !== null) && (
+          <div className="pagination">
+            <span className="pagination-buttons">
+              <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
+                Previous
               </Button>
-            </li>
-          ))}
-        </ul>
-        {!page.items.length && <p className="muted">No retained commits match this view.</p>}
-        <div className="pagination">
-          <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
-            Previous
-          </Button>
-          <Button disabled={page.next_cursor === null} onClick={() => setCursor(page.next_cursor!)}>
-            Next
-          </Button>
-        </div>
+              <Button
+                disabled={page.next_cursor === null}
+                onClick={() => setCursor(page.next_cursor!)}
+              >
+                Next
+              </Button>
+            </span>
+          </div>
+        )}
       </section>
-      <section className="history-section">
-        <h2>Paths that change most</h2>
+      <section className="page-section history-section">
+        <div className="section-head">
+          <div>
+            <h2>Paths that change most</h2>
+          </div>
+        </div>
         {summary?.commits_with_partial_files ? (
           <Banner>
             Path coverage is incomplete for {summary.commits_with_partial_files} commits.
           </Banner>
         ) : null}
-        <ul className="plain-list">
-          {summary?.paths.slice(0, 20).map((p) => (
-            <li key={p.repository_id + p.path} className="hot-path">
-              <code>{p.path}</code>
-              <span>{p.changes} changes</span>
-              <meter
-                min={0}
-                max={Math.max(1, ...(summary?.paths.map((path) => path.changes) ?? []))}
-                value={p.changes}
-                aria-label={`${p.path}: ${p.changes} changes`}
-              />
-            </li>
-          ))}
-        </ul>
+        {summary?.paths.length ? (
+          <ul className="list hot-paths">
+            {summary.paths.slice(0, 20).map((p) => (
+              <li key={p.repository_id + p.path} className="hot-path">
+                <code>{p.path}</code>
+                <span>
+                  {p.changes} change{p.changes === 1 ? "" : "s"}
+                </span>
+                <meter
+                  min={0}
+                  max={Math.max(1, ...summary.paths.map((path) => path.changes))}
+                  value={p.changes}
+                  aria-label={`${p.path}: ${p.changes} changes`}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="list-empty">No changed paths are retained yet.</p>
+        )}
       </section>
-      <section className="history-section">
-        <h2>Storage</h2>
+      <section className="page-section history-section">
+        <div className="section-head">
+          <div>
+            <h2>Storage</h2>
+            {storage?.at && (
+              <p>
+                Measured {fullTime(storage.at)}. Cache cleanup and database file reclamation can lag
+                behind metadata eviction.
+              </p>
+            )}
+          </div>
+        </div>
         {storage?.at ? (
           <>
             <div className="metrics">
@@ -636,20 +717,16 @@ export function HistoryView({
               </div>
             </div>
             {storage.growth && (
-              <p className="small">
+              <p className="hint storage-growth">
                 {storage.growth.total_bytes >= 0 ? "+" : "−"}
                 {size(Math.abs(storage.growth.total_bytes))} since{" "}
-                {new Date(storage.growth.since).toLocaleString()}{" "}
-                <span className="muted">· measured storage change, up to 24 hours</span>
+                {new Date(storage.growth.since).toLocaleString()} · measured storage change, up to
+                24 hours
               </p>
             )}
-            <p className="muted small">
-              Measured {new Date(storage.at).toLocaleString()}. Cache cleanup and database file
-              reclamation can lag behind metadata eviction.
-            </p>
           </>
         ) : (
-          <p className="muted">Storage measurements are pending.</p>
+          <p className="list-empty">Storage measurements are pending.</p>
         )}
       </section>
       {connection && (
@@ -676,7 +753,7 @@ export function HistoryView({
               });
             }}
           >
-            <p>
+            <p className="muted">
               Older history must fit within the retained-commit limit. Increase that limit in
               Settings if necessary.
             </p>
@@ -691,9 +768,12 @@ export function HistoryView({
               />
             </label>
             <ErrorText>{error}</ErrorText>
-            <Button type="submit" variant="primary" disabled={busy}>
-              Request backfill
-            </Button>
+            <div className="actions">
+              <Button onClick={() => setBackfill(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={busy}>
+                Request backfill
+              </Button>
+            </div>
           </form>
         </Dialog>
       )}

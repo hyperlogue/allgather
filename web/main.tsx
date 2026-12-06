@@ -13,6 +13,7 @@ import { CliPairing } from "./cli-pairing.tsx";
 import { ClientGrants } from "./client-grants.tsx";
 import { CommandPalette } from "./command-palette.tsx";
 import { CopyId } from "./copy-id.tsx";
+import { fullTime, relativeTime } from "./format.ts";
 import { HistoryView, type Repo } from "./history.tsx";
 import { LibraryView } from "./library.tsx";
 import { liveEvents } from "./live-events.ts";
@@ -41,7 +42,6 @@ import {
   Button,
   Checkbox,
   Dialog,
-  EmptyState,
   ErrorText,
   LoginFrame,
   useAction,
@@ -143,132 +143,159 @@ function Connections({
   }, [load, run]);
   const selected = editing;
   return (
-    <div className="connections">
-      <h1>Agent connections</h1>
-      <p>Let Grok Bot and ChatGPT read and change tasks through MCP.</p>
-      <div className="connection-address">
-        <label>
-          MCP server URL
-          <input readOnly value={mcp} />
-        </label>
-        <Button
-          onClick={() =>
-            void run(async () => {
-              await navigator.clipboard.writeText(mcp);
-            })
-          }
-        >
-          Copy URL
-        </Button>
-      </div>
-      <p className="muted">
-        Open pairing below, then add this URL in your client's MCP settings and enter the pairing
-        code on the page it opens.
-      </p>
-      {mcp.startsWith("http:") && (
-        <Banner>
-          This server uses a local address. Configure an HTTPS public URL before connecting a hosted
-          agent.
-        </Banner>
-      )}
+    <div className="page connections">
+      <header className="page-header">
+        <div>
+          <h1>Agent connections</h1>
+          <p>
+            Clients, coding agents, and development machines that can reach this server. Each
+            connection has only the access you grant, and you can revoke it at any time.
+          </p>
+        </div>
+      </header>
       <ErrorText>{error}</ErrorText>
-      <h2>Registered clients</h2>
-      <p className="muted small">
-        Last used records authenticated API/MCP requests and token refreshes. Older usage is
-        unavailable.
-      </p>
-      {clients.length ? (
-        <ul className="plain-list registered-clients">
-          {clients.map((client) => (
-            <li key={client.id}>
-              <span>
-                <strong>{client.name}</strong>
-                <small>
-                  {client.audience === "mcp" ? "MCP connector" : "CLI / API client"} ·{" "}
-                  <CopyId value={client.id} />
-                </small>
-                <small>
-                  {client.last_used_at ? (
-                    <>
-                      Last used{" "}
-                      <time dateTime={client.last_used_at}>
-                        {new Date(client.last_used_at).toLocaleString()}
-                      </time>
-                    </>
-                  ) : (
-                    "No usage recorded"
+      <section className="page-section" aria-labelledby="clients-title">
+        <div className="section-head">
+          <div>
+            <h2 id="clients-title">Registered clients</h2>
+            <p>
+              Revocation stops a client's current tokens and future refreshes. Your browser and this
+              server's own CLI stay connected.
+            </p>
+          </div>
+        </div>
+        {clients.length ? (
+          <ul className="list registered-clients">
+            {clients.map((client) => (
+              <li key={client.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    <span>{client.name}</span>
+                    <span className="label-chip">
+                      {client.audience === "mcp" ? "MCP" : "CLI / API"}
+                    </span>
+                    {!!client.revoked && <span className="status-chip warning">Revoked</span>}
+                  </div>
+                  <div className="list-meta">
+                    <span>
+                      {client.last_used_at ? (
+                        <>
+                          Last used{" "}
+                          <time
+                            dateTime={client.last_used_at}
+                            title={fullTime(client.last_used_at)}
+                          >
+                            {relativeTime(client.last_used_at)}
+                          </time>
+                        </>
+                      ) : (
+                        "No usage recorded"
+                      )}
+                    </span>
+                    <span>Registered {new Date(client.created_at).toLocaleDateString()}</span>
+                    <CopyId value={client.id} />
+                  </div>
+                </div>
+                <div className="list-actions">
+                  <Button className="compact" onClick={() => setEditing(client)}>
+                    Manage access
+                  </Button>
+                  {!client.revoked && (
+                    <Button
+                      className="compact"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        if (confirm(`Revoke ${client.name}'s access?`))
+                          void run(async () => {
+                            await request(`/api/clients/${client.id}/revoke`, {});
+                            await load();
+                          });
+                      }}
+                    >
+                      Revoke
+                    </Button>
                   )}
-                </small>
-                <small>
-                  {client.revoked
-                    ? "Revoked"
-                    : `Registered ${new Date(client.created_at).toLocaleDateString()}`}
-                </small>
-              </span>
-              <div className="actions">
-                <Button onClick={() => setEditing(client)}>Manage access</Button>
-                {!client.revoked && (
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      if (confirm(`Revoke ${client.name}'s access?`))
-                        void run(async () => {
-                          await request(`/api/clients/${client.id}/revoke`, {});
-                          await load();
-                        });
-                    }}
-                  >
-                    Revoke
-                  </Button>
-                )}
-                {!!client.revoked && (
-                  <Button
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          `Delete ${client.name}? It will be hidden from Connections. Its identity and history are kept as a deleted account.`,
+                  {!!client.revoked && (
+                    <Button
+                      className="compact"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            `Delete ${client.name}? It will be hidden from Connections. Its identity and history are kept as a deleted account.`,
+                          )
                         )
-                      )
-                        void run(async () => {
-                          await request(`/api/clients/${encodeURIComponent(client.id)}/delete`, {});
-                          if (editing?.id === client.id) setEditing(null);
-                          await load();
-                        });
-                    }}
-                  >
-                    Delete connection
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <EmptyState>
-          No clients yet. Each pairing connects one client with the access you choose.
-        </EmptyState>
-      )}
+                          void run(async () => {
+                            await request(
+                              `/api/clients/${encodeURIComponent(client.id)}/delete`,
+                              {},
+                            );
+                            if (editing?.id === client.id) setEditing(null);
+                            await load();
+                          });
+                      }}
+                    >
+                      Delete connection
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="list-empty">
+            No clients yet. Each pairing below connects one client with the access you choose.
+          </p>
+        )}
+      </section>
       {selected && (
         <ClientGrants client={selected} close={() => setEditing(null)} saved={reloadAccess} />
       )}
       <MachineConnections refresh={refresh} manage={manageMachines} />
-      <div className="pairing-panels">
-        <CliPairing refresh={refresh} changed={() => void load()} />
-        <McpPairing refresh={refresh} changed={() => void load()} />
-      </div>
-      <div className="history-section">
-        <h2>Access rules</h2>
-        <p>
-          Each connection has its own granted permissions. Session launch and prompts can run coding
-          agents on machines. Grant these controls only when you intend to allow execution.
-        </p>
-        <p className="muted small">
-          Revocation stops the client's current tokens and future refresh attempts. Your browser and
-          CLI remain connected.
-        </p>
-      </div>
+      <section className="page-section" aria-labelledby="add-title">
+        <div className="section-head">
+          <div>
+            <h2 id="add-title">Add a connection</h2>
+            <p>
+              Session launch and prompts can run coding agents on your machines. Grant those
+              controls only when you intend to allow execution.
+            </p>
+          </div>
+        </div>
+        <div className="pairing-panels">
+          <CliPairing refresh={refresh} changed={() => void load()} />
+          <div className="panel mcp-panel">
+            <div className="connection-address">
+              <label>
+                MCP server URL
+                <input readOnly value={mcp} />
+              </label>
+              <Button
+                onClick={() =>
+                  void run(async () => {
+                    await navigator.clipboard.writeText(mcp);
+                  })
+                }
+              >
+                Copy URL
+              </Button>
+            </div>
+            <p className="hint">
+              Open pairing below, add this URL in your client's MCP settings, then enter the pairing
+              code on the page it opens.
+            </p>
+            {mcp.startsWith("http:") && (
+              <Banner>
+                This server uses a local address. Configure an HTTPS public URL before connecting a
+                hosted agent.
+              </Banner>
+            )}
+            <McpPairing refresh={refresh} changed={() => void load()} />
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

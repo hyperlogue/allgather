@@ -134,6 +134,7 @@ function GrantEditor({
       </p>
       {options && (
         <>
+          <p className="tree-label">What it can do</p>
           <div className="permission-tree">
             {[...categories].map(([label, scopes]) => (
               <Category key={label} label={label} scopes={scopes} modes={modes} change={change} />
@@ -145,6 +146,7 @@ function GrantEditor({
               individual permissions.
             </Banner>
           )}
+          <p className="tree-label">What it can reach</p>
           <div className="permission-tree">
             <ResourceCategory
               title="Projects"

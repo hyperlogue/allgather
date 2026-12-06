@@ -112,10 +112,10 @@ export function PageHeading({ children }: { children: ReactNode }) {
   return host ? createPortal(heading, host) : heading;
 }
 
-export function LoginFrame({ children }: { children: ReactNode }) {
+export function LoginFrame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <main className="login">
-      <div className="login-card">{children}</div>
+      <div className={`login-card ${wide ? "wide" : ""}`}>{children}</div>
     </main>
   );
 }

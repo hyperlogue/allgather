@@ -88,7 +88,7 @@ export function CliLoginApproval() {
   const towerRequested = !!info?.tower;
   const nothing = !!info && !info.cli && !(towerRequested && pairTower);
   return (
-    <LoginFrame>
+    <LoginFrame wide>
       <Brand />
       <h1>Approve CLI login</h1>
       <ErrorText>{error}</ErrorText>
@@ -127,19 +127,24 @@ export function CliLoginApproval() {
       )}
       {info && options && !approved && info.state === "pending" && (
         <>
-          <p>
-            A terminal reporting itself as <strong>{info.device.hostname}</strong> (
-            {info.device.platform}) asks to sign in to {info.server_url}. Approve only if you just
-            ran allgather login there.
-          </p>
+          <div className="login-device">
+            <p>
+              A terminal reporting itself as <strong>{info.device.hostname}</strong> (
+              {info.device.platform}) asks to sign in to <code>{info.server_url}</code>.
+            </p>
+            <p className="muted small">
+              Approve only if you just ran <code>allgather login</code> there. The device name is
+              reported by the terminal.
+            </p>
+          </div>
           {info.cli && (
-            <section>
+            <section className="login-section">
               <h2>CLI access</h2>
               <CliGrantPicker options={options} value={grant} change={setGrant} />
             </section>
           )}
           {info.tower && (
-            <section>
+            <section className="login-section">
               <h2>Tower on this machine</h2>
               {info.tower.state === "other" && (
                 <Banner>
@@ -186,7 +191,10 @@ export function CliLoginApproval() {
               )}
             </section>
           )}
-          <div className="actions">
+          <div className="actions login-actions">
+            <Button disabled={busy} onClick={deny}>
+              Deny
+            </Button>
             <Button
               variant="primary"
               disabled={
@@ -198,9 +206,6 @@ export function CliLoginApproval() {
               onClick={approve}
             >
               Approve
-            </Button>
-            <Button disabled={busy} onClick={deny}>
-              Deny
             </Button>
           </div>
         </>

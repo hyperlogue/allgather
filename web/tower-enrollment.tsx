@@ -255,24 +255,42 @@ export function TowerEnrollmentView() {
       <ErrorText>{error}</ErrorText>
       {info ? (
         <>
-          <p>
-            <strong>{info.node_label}</strong> · {info.state}
-          </p>
-          <CopyId value={info.host_id} />
-          <p className="muted small">Tower {info.tower_version}</p>
-          <ul>
+          <dl className="meta-grid login-facts">
+            <dt>Node</dt>
+            <dd>
+              <strong>{info.node_label}</strong>
+            </dd>
+            <dt>Status</dt>
+            <dd>
+              <span
+                className={`sync-badge ${info.state === "confirmed" ? "ready" : info.state === "approved" ? "running" : "stale"}`}
+              >
+                {info.state}
+              </span>
+            </dd>
+            <dt>Host</dt>
+            <dd>
+              <CopyId value={info.host_id} />
+            </dd>
+            <dt>Tower</dt>
+            <dd>{info.tower_version}</dd>
+          </dl>
+          <p className="tree-label">Granted access</p>
+          <ul className="login-scopes">
             {info.scopes.map((scope) => (
               <li key={scope}>{towerScopeLabels[scope]}</li>
             ))}
           </ul>
-          <p>
+          <p className="login-status">
             {info.state === "confirmed"
               ? "The machine saved its credential and completed pairing."
               : info.state === "approved"
                 ? "The code authorized this node. Return to the terminal to finish saving the credential."
                 : "This setup cannot continue. Create a new code from Development machines if needed."}
           </p>
-          <a href="/?view=sessions">Development machines</a>
+          <a className="login-link" href="/?view=sessions&action=machines">
+            Open development machines
+          </a>
         </>
       ) : (
         !error && <p>Reading pairing status…</p>

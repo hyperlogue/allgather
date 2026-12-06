@@ -32,7 +32,7 @@ try {
   const click = async (text: string, selector = "button") => {
     lastAction = text;
     await b.evaluate(
-      `(()=>{const el=[...document.querySelectorAll(${JSON.stringify(selector)})].find(b=>b.textContent.trim()===${JSON.stringify(text)});if(!el)throw new Error('Button missing: '+${JSON.stringify(text)});el.click()})()`,
+      `(()=>{const el=[...document.querySelectorAll(${JSON.stringify(selector)})].find(b=>b.textContent.trim()===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)});if(!el)throw new Error('Button missing: '+${JSON.stringify(text)});el.click()})()`,
     );
   };
   const reload = async () => {

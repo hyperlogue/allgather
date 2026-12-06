@@ -58,23 +58,37 @@ export function Dialog({
   title,
   children,
   close,
+  size = "md",
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  size?: "sm" | "md" | "lg";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
-    ref.current?.querySelector<HTMLInputElement>("input")?.focus();
+    ref.current
+      ?.querySelector<HTMLInputElement>(
+        ".dialog-body input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([readonly]), .dialog-body textarea:not([readonly])",
+      )
+      ?.focus();
   }, []);
   return (
-    <dialog ref={ref} onCancel={close}>
+    <dialog
+      ref={ref}
+      className={size === "md" ? undefined : `dialog-${size}`}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
       <div className="dialog-head">
         <h2>{title}</h2>
         <IconButton icon="close" label="Close dialog" onClick={close} />
       </div>
-      {children}
+      <div className="dialog-body">{children}</div>
     </dialog>
   );
 }

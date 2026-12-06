@@ -15,6 +15,8 @@ import type {
 import { call, mutation } from "./api.ts";
 import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
+import { fullTime, relativeTime } from "./format.ts";
+import { Icon } from "./icons.tsx";
 import { LoadingIndicator } from "./loading-indicator.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { TaskBlocker, TaskMarkdown } from "./task-blocker.tsx";
@@ -25,6 +27,7 @@ import {
   Dialog,
   EmptyState,
   ErrorText,
+  IconButton,
   PageHeading,
   Segmented,
   Select,
@@ -158,76 +161,79 @@ function TaskEditor({
         }}
       >
         <label>
-          Project
-          <Select
-            value={draft.project_id ?? project}
-            onChange={(e) => set({ ...draft, project_id: e.target.value, parent_id: "" })}
-          >
-            {!task && <option value="">Infer from parent, otherwise fallback project</option>}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {task && draft.project_id && draft.project_id !== task.project_id && (
-          <p className="muted small">
-            Children move with this task. Task IDs and history are preserved.
-          </p>
-        )}
-        <ErrorText>{projectsError}</ErrorText>
-        <label>
           Title
           <input
             required
             maxLength={300}
             value={draft.title}
             onChange={(e) => set({ ...draft, title: e.target.value })}
+            placeholder="What needs to happen?"
           />
         </label>
         <label>
           Task body
           <textarea
-            rows={9}
+            rows={8}
             value={draft.body}
             onChange={(e) => set({ ...draft, body: e.target.value })}
-            placeholder="Describe the result and what must be true when it is done."
+            placeholder="Describe the result and what must be true when it is done. Markdown is supported."
           />
         </label>
-        <label>
-          Labels
-          <input
-            value={draft.labels}
-            onChange={(e) => set({ ...draft, labels: e.target.value })}
-            placeholder="backend, p1"
+        <div className="form-grid">
+          <label>
+            Project
+            <Select
+              value={draft.project_id ?? project}
+              onChange={(e) => set({ ...draft, project_id: e.target.value, parent_id: "" })}
+            >
+              {!task && <option value="">Infer from parent, otherwise fallback project</option>}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <AssignmentField
+            value={draft.assignee}
+            set={(assignee) => set({ ...draft, assignee })}
+            roles={roles}
+            sessions={sessions}
           />
-        </label>
-        <AssignmentField
-          value={draft.assignee}
-          set={(assignee) => set({ ...draft, assignee })}
-          roles={roles}
-          sessions={sessions}
-        />
-        <label>
-          Defer until
-          <input
-            type="datetime-local"
-            step="any"
-            value={localDateTime(draft.defer_until)}
-            onChange={(e) => set({ ...draft, defer_until: e.target.value })}
-          />
-        </label>
-        <p className="muted small">
-          In your local time zone. Use this date to filter what to focus on. You can still work on
-          or complete the task before then.
-        </p>
-        {draft.defer_until && (
-          <Button variant="quiet" onClick={() => set({ ...draft, defer_until: "" })}>
-            Clear deferral
-          </Button>
+          <label>
+            Labels
+            <input
+              value={draft.labels}
+              onChange={(e) => set({ ...draft, labels: e.target.value })}
+              placeholder="backend, p1"
+            />
+          </label>
+          <label>
+            Defer until
+            <input
+              type="datetime-local"
+              step="any"
+              value={localDateTime(draft.defer_until)}
+              onChange={(e) => set({ ...draft, defer_until: e.target.value })}
+            />
+          </label>
+        </div>
+        {task && draft.project_id && draft.project_id !== task.project_id && (
+          <p className="hint">Children move with this task. Task IDs and history are preserved.</p>
         )}
-        <details>
+        <ErrorText>{projectsError}</ErrorText>
+        <p className="hint">
+          Deferral uses your local time zone and only affects filtering; the task stays workable.
+          {draft.defer_until && (
+            <>
+              {" "}
+              <Button variant="link" onClick={() => set({ ...draft, defer_until: "" })}>
+                Clear deferral
+              </Button>
+            </>
+          )}
+        </p>
+        <details className="form-disclosure">
           <summary>Parent task</summary>
           <label>
             Parent task ID
@@ -297,14 +303,18 @@ function AddPlan({
           <textarea
             rows={8}
             required
+            placeholder={"Write the migration notes\nBack up production\nVerify the release bundle"}
             value={draft.items}
             onChange={(e) => set({ ...draft, items: e.target.value })}
           />
         </label>
         <ErrorText>{error}</ErrorText>
-        <Button variant="primary" disabled={busy} type="submit">
-          Create plan
-        </Button>
+        <div className="actions">
+          <Button onClick={close}>Keep draft</Button>
+          <Button variant="primary" disabled={busy} type="submit">
+            Create plan
+          </Button>
+        </div>
       </form>
     </Dialog>
   );
@@ -392,23 +402,19 @@ function TaskDetail({
         : (sessions.find((s) => s.id === t.assignee?.id)?.label ?? t.assignee?.id);
   return (
     <section className="detail-container" aria-label="Task details">
-      <Button variant="quiet" className="close-detail" onClick={close}>
-        Close task
-      </Button>
-      <div className="task-detail">
+      <header className="detail-header">
         <div className="detail-top">
           <CopyId value={t.id} />
-          <span>{t.status}</span>
+          <span className={`task-status ${t.status}`}>{t.status}</span>
+          <StateDot state={t.status} />
         </div>
+        <IconButton icon="close" label="Close task" className="close-detail" onClick={close} />
+      </header>
+      <div className="task-detail">
         <h2>{t.title}</h2>
         <dl className="task-properties">
-          <dt>Status</dt>
-          <dd>
-            <StateDot state={t.status} />
-            {t.status}
-          </dd>
           <dt>Assignee</dt>
-          <dd>{assigned || "Unassigned"}</dd>
+          <dd>{assigned || <span className="muted">Unassigned</span>}</dd>
           {t.closed_at && (
             <>
               <dt>Completed</dt>
@@ -425,6 +431,21 @@ function TaskDetail({
               )}
             </div>
           </dd>
+          {t.defer_until && (
+            <>
+              <dt>Deferred until</dt>
+              <dd>
+                <time dateTime={t.defer_until} title={fullTime(t.defer_until)}>
+                  {new Date(t.defer_until).toLocaleDateString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}{" "}
+                  · {relativeTime(t.defer_until)}
+                </time>
+              </dd>
+            </>
+          )}
         </dl>
         <div className="task-actions">
           <Button onClick={() => setEdit(true)}>Edit</Button>
@@ -445,19 +466,18 @@ function TaskDetail({
               >
                 Hand off
               </Button>
-              <Button onClick={() => openAction("tasks_cancel")}>Cancel task</Button>
+              <Button className="task-actions-end" onClick={() => openAction("tasks_cancel")}>
+                Cancel task
+              </Button>
             </>
           ) : (
             <Button onClick={() => openAction("tasks_reopen")}>Reopen</Button>
           )}
         </div>
         <ErrorText>{error}</ErrorText>
-        <div className="task-body">
-          <TaskMarkdown body={t.body || "No task body yet."} />
+        <div className={`task-body ${t.body ? "" : "empty"}`}>
+          <TaskMarkdown body={t.body || "No description yet."} />
         </div>
-        {t.defer_until && (
-          <p className="muted small">Defer until {new Date(t.defer_until).toLocaleString()}</p>
-        )}
         {c.progress && (
           <div className="epic-progress">
             <progress max={c.progress.total || 1} value={c.progress.done} />
@@ -469,23 +489,34 @@ function TaskDetail({
         )}
         {c.children.length > 0 && (
           <section className="detail-section">
-            <h3>Child tasks</h3>
-            <ul className="plain-list">
+            <div className="detail-section-head">
+              <h3>Child tasks</h3>
+              <span className="count">{c.children.length}</span>
+            </div>
+            <ul className="child-tasks">
               {c.children.map((child) => (
                 <li key={child.id}>
-                  <Button variant="link" onClick={() => select(child.id)}>
-                    {child.title}
-                  </Button>
-                  <small>{child.status}</small>
+                  <button type="button" onClick={() => select(child.id)}>
+                    <StateDot state={child.status} />
+                    <span>{child.title}</span>
+                    <small>{child.status}</small>
+                  </button>
                 </li>
               ))}
             </ul>
           </section>
         )}
         <section className="detail-section">
-          <h3>Blockers</h3>
+          <div className="detail-section-head">
+            <h3>Blockers</h3>
+            {!t.closed_at && (
+              <Button className="compact" onClick={() => openAction("tasks_block")}>
+                Add a blocker
+              </Button>
+            )}
+          </div>
           {c.blockers.map((b) => (
-            <div key={b.id}>
+            <div className="blocker" key={b.id}>
               {b.waiting_on === "task" && (
                 <div className="section-line">
                   {b.waiting_on_task_id ? (
@@ -513,6 +544,7 @@ function TaskDetail({
               />
               <Button
                 variant="quiet"
+                className="compact blocker-remove"
                 disabled={busy}
                 onClick={() => {
                   openAction("tasks_remove_blocker");
@@ -524,29 +556,27 @@ function TaskDetail({
             </div>
           ))}
           {!c.blockers.some((b) => !b.satisfied) && (
-            <p className="muted">No unsatisfied blockers.</p>
-          )}
-          {!t.closed_at && (
-            <Button variant="quiet" onClick={() => openAction("tasks_block")}>
-              Add a blocker
-            </Button>
+            <p className="detail-empty">No unsatisfied blockers.</p>
           )}
         </section>
         <section className="detail-section">
-          <div className="section-line">
+          <div className="detail-section-head">
             <h3>Evidence and context</h3>
-            <div>
-              <Button variant="quiet" onClick={() => openAction("tasks_link_commit")}>
+            <div className="heading-actions">
+              <Button className="compact" onClick={() => openAction("tasks_link_commit")}>
                 Link commit
               </Button>
-              <Button variant="quiet" onClick={() => openAction("links_add")}>
+              <Button className="compact" onClick={() => openAction("links_add")}>
                 Add link
               </Button>
             </div>
           </div>
+          {!c.related.length && !c.commits.length && (
+            <p className="detail-empty">No linked commits, artifacts, or tasks.</p>
+          )}
           {c.related.map((r) => (
             <div className="context-row" key={r.id}>
-              <span>{r.type}</span>
+              <span className="context-type">{r.type.replaceAll("_", " ")}</span>
               <ContextLink
                 id={r.source_id === id ? r.target_id : r.source_id}
                 label={r.source_id === id ? r.target_id : r.source_id}
@@ -555,14 +585,20 @@ function TaskDetail({
             </div>
           ))}
           {c.commits.map((commit) => (
-            <small key={commit.repository_id + commit.commit_id}>
-              {commit.commit_id.slice(0, 12)} ·{" "}
-              {commit.verified ? "metadata available" : "reference only"}
-            </small>
+            <div className="context-row" key={commit.repository_id + commit.commit_id}>
+              <span className="context-type">commit</span>
+              <code>{commit.commit_id.slice(0, 12)}</code>
+              <small>{commit.verified ? "Metadata available" : "Reference only"}</small>
+            </div>
           ))}
         </section>
         <section className="detail-section">
-          <h3>Work log</h3>
+          <div className="detail-section-head">
+            <h3>Work log</h3>
+            {c.comments.older_count + c.comments.items.length > 0 && (
+              <span className="count">{c.comments.older_count + c.comments.items.length}</span>
+            )}
+          </div>
           {c.comments.older_count > older.length && (
             <Button
               disabled={busy}
@@ -582,23 +618,42 @@ function TaskDetail({
             </Button>
           )}
           <ol className="comments">
-            {[...older, ...c.comments.items].map((entry) => (
-              <li key={entry.id}>
-                <strong>{connectionActorLabel(entry.connection, entry.operator_name)}</strong>
-                {entry.role_name && <span> · {entry.role_name}</span>}
-                <small>
-                  {entry.session_id ? `${entry.session_id} · ` : ""}
-                  {new Date(entry.created_at).toLocaleString()}
-                </small>
-                {entry.reply_to && <small>Reply to {entry.reply_to}</small>}
-                <TaskMarkdown body={entry.body} />
-                <Button variant="quiet" onClick={() => setReply(entry.id)}>
-                  Reply
-                </Button>
-              </li>
-            ))}
+            {[...older, ...c.comments.items].map((entry) => {
+              const actor = connectionActorLabel(entry.connection, entry.operator_name);
+              return (
+                <li key={entry.id} className={entry.operator_kind === "agent" ? "agent" : ""}>
+                  <span className="comment-avatar" aria-hidden="true">
+                    {actor.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="comment-main">
+                    <p className="comment-meta">
+                      <strong>{actor}</strong>
+                      {entry.role_name && <span>{entry.role_name}</span>}
+                      <time dateTime={entry.created_at} title={fullTime(entry.created_at)}>
+                        {relativeTime(entry.created_at)}
+                      </time>
+                      {entry.session_id && (
+                        <span className="comment-session">{entry.session_id}</span>
+                      )}
+                    </p>
+                    {entry.reply_to && (
+                      <p className="comment-reply-to">Reply to {entry.reply_to}</p>
+                    )}
+                    <TaskMarkdown body={entry.body} />
+                    <Button
+                      variant="quiet"
+                      className="comment-reply"
+                      onClick={() => setReply(entry.id)}
+                    >
+                      Reply
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
           <form
+            className="comment-form"
             onSubmit={(e) => {
               e.preventDefault();
               void run(async () => {
@@ -616,22 +671,25 @@ function TaskDetail({
             }}
           >
             <label>
-              {reply ? "Reply" : "Add a comment"}
+              <span className="sr-only">{reply ? "Reply" : "Add a comment"}</span>
               <textarea
-                rows={4}
+                rows={3}
                 required
                 value={comment}
+                placeholder={reply ? `Reply to ${reply}` : "Add to the work log…"}
                 onChange={(e) => setComment(e.target.value)}
               />
             </label>
-            {reply && (
-              <Button variant="quiet" onClick={() => setReply(undefined)}>
-                Cancel reply
+            <div className="comment-form-actions">
+              {reply && (
+                <Button variant="quiet" onClick={() => setReply(undefined)}>
+                  Cancel reply
+                </Button>
+              )}
+              <Button type="submit" variant="primary" disabled={busy || !comment.trim()}>
+                Add comment
               </Button>
-            )}
-            <Button type="submit" disabled={busy || !comment.trim()}>
-              Add comment
-            </Button>
+            </div>
           </form>
         </section>
       </div>
@@ -661,6 +719,7 @@ function TaskDetail({
             }[action] ?? action
           }
           close={() => setAction("")}
+          size="sm"
         >
           <form
             onSubmit={(e) => {
@@ -786,9 +845,18 @@ function TaskDetail({
               </label>
             )}
             <ErrorText>{error}</ErrorText>
-            <Button type="submit" variant="primary" disabled={busy}>
-              Save
-            </Button>
+            <div className="actions">
+              <Button onClick={() => setAction("")}>Cancel</Button>
+              <Button
+                type="submit"
+                variant={
+                  ["tasks_cancel", "tasks_remove_blocker"].includes(action) ? "danger" : "primary"
+                }
+                disabled={busy}
+              >
+                Save
+              </Button>
+            </div>
           </form>
         </Dialog>
       )}
@@ -890,6 +958,15 @@ export function TasksView({
     setCreate(true);
   }, []);
   const group = (task: Task) => task.status;
+  const activeFilters = [labels, assignedRole, before].filter(Boolean).length;
+  const assigneeName = (task: Task) =>
+    task.assignee?.kind === "owner"
+      ? "Owner"
+      : task.assignee?.kind === "role"
+        ? (roles.find((r) => r.id === task.assignee?.id)?.name ?? "Role")
+        : task.assignee?.kind === "session"
+          ? (sessions.find((s) => s.id === task.assignee?.id)?.label ?? task.assignee.id)
+          : undefined;
   const ordered = loading
     ? []
     : (["blocked", "open", "closed"] as const).flatMap((state) =>
@@ -943,7 +1020,9 @@ export function TasksView({
         />
         <label className="search">
           <span className="sr-only">Search tasks</span>
+          <Icon name="search" />
           <input
+            type="search"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -953,7 +1032,10 @@ export function TasksView({
           />
         </label>
         <details className="filter-details">
-          <summary>More filters</summary>
+          <summary>
+            Filters
+            {activeFilters > 0 && <span className="filter-count">{activeFilters}</span>}
+          </summary>
           <div className="filter-grid">
             <label>
               All labels
@@ -1024,16 +1106,25 @@ export function TasksView({
                   <strong>{task.title}</strong>
                   {task.child_count > 0 && <small>{task.child_count} child tasks</small>}
                 </span>
-                <span className="task-row-labels">
-                  {task.labels.slice(0, 2).map((label) => (
-                    <Chip key={label}>{label}</Chip>
-                  ))}
-                </span>
                 {task.blocked && (
                   <Chip tone={task.needs_owner ? "action" : "warning"}>
                     {task.needs_owner ? "Needs human" : "Blocked"}
                   </Chip>
                 )}
+                <span className="task-row-labels">
+                  {task.labels.slice(0, 2).map((label) => (
+                    <Chip key={label}>{label}</Chip>
+                  ))}
+                  {task.labels.length > 2 && (
+                    <span className="label-more">+{task.labels.length - 2}</span>
+                  )}
+                </span>
+                <span
+                  className={`task-row-assignee ${task.assignee?.kind ?? "none"}`}
+                  title={assigneeName(task) ? `Assigned to ${assigneeName(task)}` : "Unassigned"}
+                >
+                  {assigneeName(task)?.slice(0, 1).toUpperCase()}
+                </span>
               </button>
             </div>
           ))}
@@ -1043,20 +1134,27 @@ export function TasksView({
               Create work or adjust the filters.
             </EmptyState>
           )}
-          <div className="pagination">
-            <Button
-              disabled={loading || !cursor}
-              onClick={() => setCursor(Math.max(0, cursor - 50))}
-            >
-              Previous
-            </Button>
-            <Button
-              disabled={loading || page.next_cursor === null}
-              onClick={() => setCursor(page.next_cursor!)}
-            >
-              Next
-            </Button>
-          </div>
+          {(cursor > 0 || page.next_cursor !== null) && (
+            <div className="pagination">
+              <span className="muted small">
+                {cursor + 1}–{cursor + page.items.length} of {page.total}
+              </span>
+              <span className="pagination-buttons">
+                <Button
+                  disabled={loading || !cursor}
+                  onClick={() => setCursor(Math.max(0, cursor - 50))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  disabled={loading || page.next_cursor === null}
+                  onClick={() => setCursor(page.next_cursor!)}
+                >
+                  Next
+                </Button>
+              </span>
+            </div>
+          )}
         </section>
         {selected && (
           <TaskDetail

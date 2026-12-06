@@ -17,51 +17,63 @@ export function Passkeys() {
     void run(load);
   }, [load, run]);
   return (
-    <section className="history-section">
-      <h2>Passkeys</h2>
-      <p>
-        Browsers stay signed in while you use AllGather. After 30 days of inactivity, sign in again
-        with your passkey.
-      </p>
-      <p className="muted small">
-        To add or replace a passkey, run <code>allgather-server login</code> on your server and open
-        the link on the device you want to use.
-      </p>
+    <section className="page-section" aria-labelledby="passkeys-title">
+      <div className="section-head">
+        <div>
+          <h2 id="passkeys-title">Passkeys</h2>
+          <p>
+            Browsers stay signed in while you use AllGather. After 30 days of inactivity, sign in
+            again with a passkey. To add one, run <code>allgather-server login</code> on your server
+            and open the link on the device you want to use.
+          </p>
+        </div>
+      </div>
       <ErrorText>{error}</ErrorText>
-      <ul className="plain-list">
-        {keys.map((key) => (
-          <li key={key.id}>
-            <span>
-              <strong>{key.label}</strong>
-              <small>
-                {key.revoked_at
-                  ? "Revoked"
-                  : `Last used ${new Date(key.last_used_at).toLocaleString()}`}
-              </small>
-            </span>
-            {!key.revoked_at && (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    confirm(
-                      `Revoke ${key.label}? Browsers signed in with this passkey will be signed out. Use another passkey or a new server login link to return.`,
-                    )
-                  )
-                    void run(async () => {
-                      await request(`/api/passkeys/${encodeURIComponent(key.id)}/revoke`, {});
-                      const session = await request<{ authenticated: boolean }>("/api/session");
-                      if (!session.authenticated) location.reload();
-                      else await load();
-                    });
-                }}
-              >
-                Revoke passkey
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {keys.length ? (
+        <ul className="list">
+          {keys.map((key) => (
+            <li key={key.id}>
+              <div className="list-main">
+                <div className="list-title">
+                  <span>{key.label}</span>
+                  {key.revoked_at && <span className="label-chip">Revoked</span>}
+                </div>
+                <div className="list-meta">
+                  <span>Added {new Date(key.created_at).toLocaleDateString()}</span>
+                  {!key.revoked_at && (
+                    <span>Last used {new Date(key.last_used_at).toLocaleString()}</span>
+                  )}
+                </div>
+              </div>
+              {!key.revoked_at && (
+                <div className="list-actions">
+                  <Button
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Revoke ${key.label}? Browsers signed in with this passkey will be signed out. Use another passkey or a new server login link to return.`,
+                        )
+                      )
+                        void run(async () => {
+                          await request(`/api/passkeys/${encodeURIComponent(key.id)}/revoke`, {});
+                          const session = await request<{ authenticated: boolean }>("/api/session");
+                          if (!session.authenticated) location.reload();
+                          else await load();
+                        });
+                    }}
+                  >
+                    Revoke passkey
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        !busy && <p className="list-empty">No passkeys are registered.</p>
+      )}
     </section>
   );
 }

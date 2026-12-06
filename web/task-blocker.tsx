@@ -42,8 +42,8 @@ export function TaskBlocker({
     );
   return (
     <div className="blocker-row">
+      <span className={`blocker-kind ${blocker.waiting_on}`}>Waiting on {blocker.waiting_on}</span>
       <TaskMarkdown body={form ? form.description : blocker.body} />
-      <small>Waiting on {blocker.waiting_on}</small>
       {blocker.waiting_on === "task" ? (
         <p className="muted small">
           {blocker.satisfied
@@ -61,7 +61,7 @@ export function TaskBlocker({
             <fieldset key={q.question}>
               <legend>{q.question}</legend>
               {q.options.map((option, index) => (
-                <label key={option} className="permission-choice">
+                <label key={option} className="choice-option">
                   <input
                     type="radio"
                     name={`${blocker.id}:${i}`}
@@ -72,7 +72,7 @@ export function TaskBlocker({
                   <span>{option}</span>
                 </label>
               ))}
-              <label className="permission-choice">
+              <label className="choice-option">
                 <input
                   type="radio"
                   name={`${blocker.id}:${i}`}
@@ -92,17 +92,18 @@ export function TaskBlocker({
               )}
             </fieldset>
           ))}
-          <p className="muted small">
-            Answers are saved as comments. Clear the blocker explicitly when its condition is
-            satisfied.
-          </p>
-          <Button type="submit" disabled={busy || !answers.every(Boolean)}>
-            Post answers
-          </Button>
+          <div className="blocker-form-footer">
+            <p className="muted small">
+              Answers are saved as comments. Clear the blocker when its condition is satisfied.
+            </p>
+            <Button type="submit" variant="primary" disabled={busy || !answers.every(Boolean)}>
+              Post answers
+            </Button>
+          </div>
         </form>
       ) : null}
       {blocker.waiting_on !== "task" && (
-        <Button variant="quiet" disabled={busy} onClick={clear}>
+        <Button className="compact blocker-clear" disabled={busy} onClick={clear}>
           Clear blocker
         </Button>
       )}

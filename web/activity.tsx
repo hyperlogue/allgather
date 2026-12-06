@@ -3,8 +3,9 @@ import { type ConnectionIdentity, connectionActorLabel } from "../shared/client-
 import type { Page } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
+import { fullTime, operationParts, relativeTime } from "./format.ts";
 import { scopeFilter } from "./project-scope.ts";
-import { Button, ErrorText, PageHeading } from "./ui.tsx";
+import { Button, ErrorText } from "./ui.tsx";
 
 interface Entry {
   connection?: ConnectionIdentity | null;
@@ -73,20 +74,22 @@ export function Activity({ scope, refresh }: { scope: string[]; refresh: number 
   }, [filters, cursor, refresh]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset the page when filters change.
   useEffect(() => setCursor(0), [filters]);
+  const active = [operator, task, run, connection, operation, entity, since, until].filter(
+    Boolean,
+  ).length;
   return (
-    <div className="history-view">
-      <PageHeading>
+    <div className="page activity">
+      <header className="page-header">
         <div>
           <h1>Activity</h1>
-          <p>Owner and agent changes, with their recorded effects.</p>
+          <p>
+            Owner and agent changes with their recorded effects. Names are reported by clients;
+            access comes from the authenticated connection.
+          </p>
         </div>
-      </PageHeading>
-      <p className="muted small">
-        Names are reported by clients. Access comes from the authenticated connection. Git
-        collection and sign-in activity are outside this work log.
-      </p>
-      <details className="filter-details">
-        <summary>Filter activity</summary>
+      </header>
+      <details className="filter-details filter-panel">
+        <summary>Filters{active ? ` · ${active} active` : ""}</summary>
         <div className="filter-grid">
           <label>
             Operator
@@ -127,56 +130,103 @@ export function Activity({ scope, refresh }: { scope: string[]; refresh: number 
         </div>
       </details>
       <ErrorText>{error}</ErrorText>
-      <ol className="audit-list">
-        {page.items.map((entry) => (
-          <li key={entry.id}>
-            <strong>{connectionActorLabel(entry.connection, entry.operator_name)}</strong>
-            {entry.role_name ? ` as ${entry.role_name}` : ""} ·{" "}
-            {entry.operation.replaceAll("_", " ")}
-            <small>
-              {new Date(entry.at).toLocaleString()} · {entry.inlet} · {entry.connection_id}
-              {entry.session_id ? ` · ${entry.session_id}` : ""}
-            </small>
-            <details>
-              <summary>{entry.changes.length} recorded changes</summary>
-              {entry.changes.map((c) => (
-                <div className="audit-change" key={c.sequence}>
-                  <p>
-                    <strong>
-                      {c.change_kind} · {c.entity_type}
-                    </strong>{" "}
-                    <CopyId value={c.entity_id} />
+      {page.items.length ? (
+        <ol className="audit-list">
+          {page.items.map((entry) => {
+            const { noun, verb } = operationParts(entry.operation);
+            const subject = entry.changes.find((c) => c.entity_type === "task") ?? entry.changes[0];
+            const actor = connectionActorLabel(entry.connection, entry.operator_name);
+            return (
+              <li key={entry.id} className="audit-entry">
+                <span
+                  className={`audit-avatar ${entry.operator_kind === "agent" ? "agent" : ""}`}
+                  aria-hidden="true"
+                >
+                  {actor.slice(0, 1).toUpperCase()}
+                </span>
+                <div className="audit-main">
+                  <p className="audit-line">
+                    <strong>{actor}</strong>
+                    {entry.role_name && <span className="muted"> as {entry.role_name}</span>}
+                    <span className="audit-operation">
+                      {noun && <span>{noun}</span>}
+                      {verb}
+                    </span>
+                    {subject && <CopyId value={subject.entity_id} />}
                   </p>
-                  <dl>
-                    {Object.keys(c.after ?? c.before ?? {})
-                      .filter(
-                        (key) => JSON.stringify(c.before?.[key]) !== JSON.stringify(c.after?.[key]),
-                      )
-                      .map((key) => (
-                        <div key={key}>
-                          <dt>{key.replaceAll("_", " ")}</dt>
-                          <dd>
-                            {c.before && <del>{JSON.stringify(c.before[key] ?? null)}</del>}
-                            {c.before && c.after && " → "}
-                            {c.after && <span>{JSON.stringify(c.after[key] ?? null)}</span>}
-                          </dd>
+                  <p className="audit-meta">
+                    <time dateTime={entry.at} title={fullTime(entry.at)}>
+                      {relativeTime(entry.at)}
+                    </time>
+                    <span>via {entry.inlet}</span>
+                    {entry.session_id && <span>{entry.session_id}</span>}
+                  </p>
+                  {entry.changes.length > 0 && (
+                    <details className="audit-details">
+                      <summary>
+                        {entry.changes.length} recorded change
+                        {entry.changes.length === 1 ? "" : "s"}
+                      </summary>
+                      <p className="audit-connection">
+                        Connection <CopyId value={entry.connection_id} />
+                      </p>
+                      {entry.changes.map((c) => (
+                        <div className="audit-change" key={c.sequence}>
+                          <p>
+                            <strong>
+                              {c.change_kind} · {c.entity_type}
+                            </strong>{" "}
+                            <CopyId value={c.entity_id} />
+                          </p>
+                          <dl>
+                            {Object.keys(c.after ?? c.before ?? {})
+                              .filter(
+                                (key) =>
+                                  JSON.stringify(c.before?.[key]) !==
+                                  JSON.stringify(c.after?.[key]),
+                              )
+                              .map((key) => (
+                                <div key={key}>
+                                  <dt>{key.replaceAll("_", " ")}</dt>
+                                  <dd>
+                                    {c.before && <del>{JSON.stringify(c.before[key] ?? null)}</del>}
+                                    {c.before && c.after && " → "}
+                                    {c.after && <span>{JSON.stringify(c.after[key] ?? null)}</span>}
+                                  </dd>
+                                </div>
+                              ))}
+                          </dl>
                         </div>
                       ))}
-                  </dl>
+                    </details>
+                  )}
                 </div>
-              ))}
-            </details>
-          </li>
-        ))}
-      </ol>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        !error && (
+          <p className="list-empty">
+            {active ? "No activity matches these filters." : "No recorded activity yet."}
+          </p>
+        )
+      )}
       <div className="pagination">
-        <span className="muted small">{page.total} operations</span>
-        {cursor > 0 && (
-          <Button onClick={() => setCursor(Math.max(0, cursor - 25))}>Previous</Button>
-        )}
-        {page.next_cursor !== null && (
-          <Button onClick={() => setCursor(page.next_cursor ?? 0)}>Next</Button>
-        )}
+        <span className="muted small">
+          {page.total} operation{page.total === 1 ? "" : "s"}
+        </span>
+        <span className="pagination-buttons">
+          <Button disabled={cursor === 0} onClick={() => setCursor(Math.max(0, cursor - 25))}>
+            Previous
+          </Button>
+          <Button
+            disabled={page.next_cursor === null}
+            onClick={() => setCursor(page.next_cursor ?? 0)}
+          >
+            Next
+          </Button>
+        </span>
       </div>
     </div>
   );

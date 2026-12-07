@@ -12,6 +12,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
 import type { ResourceGrants } from "../shared/resource-grants.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 import { fullControls } from "./fixtures/tower-controls.ts";
 
 async function setup() {
@@ -31,7 +32,7 @@ async function setup() {
   const owner = auth.principal(new Request(auth.baseUrl, { headers: { cookie } }))!;
   let n = 0;
   const call = (name: Operation, input: Record<string, unknown> = {}, p = owner) =>
-    w.dispatch(name, input, p) as Promise<any>;
+    withFixturePublisher(w, name, input, p) as Promise<any>;
   const write = (name: Operation, input: Record<string, unknown> = {}, p = owner) =>
     call(name, { operation_key: `op-${++n}`, ...input }, p);
   const a = await write("projects_create", { name: "A" }),
@@ -375,6 +376,7 @@ test("agent artifact contributions inherit their task project without an Unassig
       "tasks:write",
       "artifacts:read",
       "artifacts:contribute",
+      "docs:publish",
       "sessions:read",
     ]);
     const artifact = await f.write(

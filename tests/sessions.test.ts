@@ -14,6 +14,7 @@ import {
   type SessionRuntime,
 } from "../shared/contracts.ts";
 import { AcpPeer } from "./fixtures/acp-peer.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 import { fixtureAgent, fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
 async function until(check: () => boolean) {
@@ -305,7 +306,8 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       }),
     );
     await until(() => !!w.one("SELECT 1 FROM tower_records WHERE tower_id='tower-terminal'"));
-    const artifact = (await w.dispatch(
+    const artifact = (await withFixturePublisher(
+      w,
       "docs_create",
       { kind: "html", title: "Review", operation_key: randomUUID() },
       owner,

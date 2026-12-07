@@ -9,6 +9,7 @@ import { Workspace } from "../server/workspace.ts";
 import { UPLOAD_LIMITS } from "../shared/artifact-limits.ts";
 import type { Artifact, ArtifactUpload, ArtifactVersion } from "../shared/artifacts.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 const MiB = 1024 * 1024;
@@ -30,7 +31,8 @@ async function withWorkspace(
   let now = new Date("2026-01-01T00:00:00Z");
   const w = new Workspace(db, () => now, undefined, { dataDir: root });
   const call = async <T>(name: Operation, input: Record<string, unknown>) =>
-    (await w.dispatch(
+    (await withFixturePublisher(
+      w,
       name,
       {
         ...(operations[name].write && name !== "docs_upload"

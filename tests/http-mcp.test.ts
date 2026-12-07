@@ -105,7 +105,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     );
     const inventory = await client.listTools();
     const names = inventory.tools.map((tool) => tool.name);
-    expect(names).toHaveLength(66);
+    expect(names).toHaveLength(72);
     for (const name of [
       "docs_trash",
       "docs_restore",
@@ -167,11 +167,11 @@ test("public MCP exposes work tools and rejects private operations before dispat
     }
     expect(dispatch).not.toHaveBeenCalled();
     const broadMcp: Principal = {
-      id: "old-broad-grant",
+      id: "separate-publisher",
       kind: "client",
       resources: fixtureResources,
       inlet: "mcp",
-      scopes: ["admin"],
+      scopes: ["admin", "docs:publish"],
     };
     for (const name of removed)
       await expect(s.w.dispatch(name, {}, broadMcp)).rejects.toMatchObject({ code: "not_found" });

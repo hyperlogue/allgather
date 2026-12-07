@@ -11,6 +11,7 @@ import { Workspace } from "../server/workspace.ts";
 import type { Machine, Operation, SessionCommand, SessionRuntime } from "../shared/contracts.ts";
 import type { MachineScope } from "../shared/tower-acp.ts";
 import { AcpPeer } from "./fixtures/acp-peer.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 import { fixtureAgent, fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
 async function fixture() {
@@ -29,7 +30,7 @@ async function fixture() {
   const call = <T>(name: Operation, a: Record<string, unknown> = {}) =>
     w.execute(name, { operation_key: randomUUID(), ...a }, owner) as T;
   const artifactCall = <T>(name: Operation, a: Record<string, unknown>, p = owner) =>
-    w.dispatch(name, { operation_key: randomUUID(), ...a }, p) as Promise<T>;
+    withFixturePublisher(w, name, { operation_key: randomUUID(), ...a }, p) as Promise<T>;
   const m = call<Machine>("machines_create", { name: "Notification fixture" });
   const connect = (scopes: MachineScope[] = ["read", "send", "acp:control"]) => {
     const key = w.executions.issueCredential(m.id, "Fixture", scopes),

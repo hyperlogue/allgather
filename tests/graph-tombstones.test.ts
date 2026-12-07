@@ -12,6 +12,7 @@ import {
   type Project,
   type Task,
 } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 test("deleted threads and artifacts retain both link directions and project access without retaining comment contents", async () => {
@@ -20,7 +21,8 @@ test("deleted threads and artifacts retain both link directions and project acce
   let db = openDatabase(path),
     w = new Workspace(db, undefined, undefined, { dataDir: dir });
   const call = <T>(name: Operation, input: Record<string, unknown>, p = owner) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       p,

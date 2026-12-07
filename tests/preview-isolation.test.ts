@@ -10,6 +10,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Artifact, ArtifactPreviewContext } from "../shared/artifacts.ts";
 import { operations, type Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 const app = "https://app.example";
@@ -25,7 +26,8 @@ async function fixture() {
     base64: Buffer.from(body).toString("base64"),
   });
   const call = <T>(name: "docs_create" | "docs_publish", input: object) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,

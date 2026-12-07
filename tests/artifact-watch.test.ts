@@ -10,6 +10,7 @@ import { Auth } from "../server/auth.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const base = "https://allgather.example";
 const owner: Principal = { id: "owner", kind: "owner", inlet: "api", scopes: ["admin"] };
@@ -24,7 +25,7 @@ async function fixture() {
     app.fetch(r),
   );
   const call = (name: Operation, input: Record<string, unknown> = {}) =>
-    w.dispatch(name, { operation_key: randomUUID(), ...input }, owner) as Promise<any>;
+    withFixturePublisher(w, name, { operation_key: randomUUID(), ...input }, owner) as Promise<any>;
   const artifact = await call("docs_create", { kind: "files" });
   const watch = async (timeout_ms = 1000, key = token) => {
     const response = await app.fetch(

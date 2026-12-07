@@ -6,6 +6,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Artifact } from "../shared/artifacts.ts";
 import type { Operation, Page, Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 test("tag branches count visible documents once and use literal segment and prefix filters", async () => {
   const root = mkdtempSync(join(tmpdir(), "library-tags-"));
@@ -15,7 +16,8 @@ test("tag branches count visible documents once and use literal segment and pref
     });
   const owner: Principal = { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] };
   const call = <T>(op: Operation, args: Record<string, unknown>) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       op,
       {
         ...(op === "docs_tags" || op === "docs_list" ? {} : { operation_key: crypto.randomUUID() }),

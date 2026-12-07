@@ -65,7 +65,10 @@ export function artifactApi(
     if (!p) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     if (
       !(write
-        ? can(p, "artifacts:contribute") || can(p, "docs:manage") || can(p, "docs:purge")
+        ? can(p, "docs:publish") ||
+          can(p, "artifacts:contribute") ||
+          can(p, "docs:manage") ||
+          can(p, "docs:purge")
         : can(p, "artifacts:read"))
     )
       throw new AppError("forbidden", "Artifact access is not granted", 403);
@@ -223,6 +226,7 @@ export function artifactApi(
           title: b.title,
           project_id: b.projectId,
           meta: b.meta,
+          tags: b.tags,
           remote_url: b.remoteUrl,
         },
         b,

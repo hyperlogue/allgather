@@ -573,7 +573,7 @@ export const operations = {
       task_id: id.optional(),
       listen: z.boolean().default(true),
     }),
-    "artifacts:contribute",
+    "docs:publish",
     "Publish an immutable complete file/HTML capture or standalone diff. content is {kind:'files'|'html', files:[{path, mediaType, base64}]} or {kind:'diff', patch}; html needs a root index.html. A file may give parts (ordered SHA-256 hashes from docs_upload) instead of base64; files can be up to 256 MiB.",
     true,
   ),
@@ -585,7 +585,7 @@ export const operations = {
         .min(1)
         .max(Math.ceil(UPLOAD_LIMITS.partBytes / 3) * 4),
     }),
-    "artifacts:contribute",
+    "docs:publish",
     "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
     true,
   ),

@@ -40,9 +40,10 @@ export const permissions = {
   "artifacts:read": permission("Artifacts", "Read artifacts, source files and reviews", true),
   "artifacts:contribute": permission(
     "Artifacts",
-    "Publish artifacts and contribute review comments",
+    "Create documents, edit Pages, organize tags and discuss work",
     true,
   ),
+  "docs:publish": permission("Library", "Publish immutable artifact content as an agent"),
   "docs:manage": permission("Library", "Recover documents and manage discussion threads"),
   "docs:purge": permission(
     "Unrecoverable operations",

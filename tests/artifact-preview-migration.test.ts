@@ -8,6 +8,7 @@ import { openDatabase, SCHEMA_VERSION } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Artifact } from "../shared/artifacts.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 
@@ -20,7 +21,8 @@ test("version 41 stores drop resource versions without rewriting published files
   const caller =
     (w: Workspace) =>
     <T>(name: Operation, input: Record<string, unknown>) =>
-      w.dispatch(
+      withFixturePublisher(
+        w,
         name,
         { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
         owner,

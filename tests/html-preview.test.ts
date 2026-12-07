@@ -8,6 +8,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Artifact } from "../shared/artifacts.ts";
 import { operations, type Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
 const splice = async (html: string, placement?: "first" | "last") => {
@@ -61,7 +62,8 @@ test("every version of unchanged bytes reuses one prepared template", async () =
     w = new Workspace(db, undefined, undefined, { dataDir: root }),
     app = "http://localhost:4390";
   const call = <T>(name: "docs_create" | "docs_publish", input: object) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,

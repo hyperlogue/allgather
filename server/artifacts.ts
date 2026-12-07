@@ -155,6 +155,21 @@ export class Artifacts {
     this.w.access.inputs(name, a);
     try {
       if (!definition.write) return await this.read(name, a);
+      const publishing =
+        name === "docs_publish" ||
+        name === "docs_upload" ||
+        (name === "docs_create" && a.kind !== "page");
+      if (
+        publishing &&
+        (p.inlet === "browser" ||
+          !p.scopes.includes("docs:publish") ||
+          this.actor(p, a).role !== "agent")
+      )
+        throw new AppError(
+          "agent_publication_required",
+          "Artifact publication requires an agent session with an explicit docs:publish grant",
+          403,
+        );
       if (name === "docs_upload") {
         const bytes = Buffer.from(String(a.data), "base64");
         if (bytes.toString("base64") !== a.data)

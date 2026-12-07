@@ -19,6 +19,7 @@ import {
   type Project,
   type Task,
 } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] },
   agent: Principal = {
@@ -26,7 +27,7 @@ const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes:
     kind: "client",
     resources: fixtureResources,
     inlet: "mcp",
-    scopes: ["artifacts:read", "artifacts:contribute"],
+    scopes: ["artifacts:read", "artifacts:contribute", "docs:publish"],
   };
 test("multiple agents publish shared artifacts and reply across human and agent threads", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-artifact-agents-")),
@@ -35,7 +36,8 @@ test("multiple agents publish shared artifacts and reply across human and agent 
   const first: Principal = { ...agent, id: "first-agent" },
     second: Principal = { ...agent, id: "second-agent" };
   const call = <T>(name: Operation, input: Record<string, unknown>, principal = owner) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       principal,
@@ -177,7 +179,8 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
   let now = new Date("2026-01-01T00:00:00Z");
   const w = new Workspace(db, () => now, undefined, { dataDir: root });
   const call = async <T>(name: Operation, input: Record<string, unknown> = {}, principal = owner) =>
-    (await w.dispatch(
+    (await withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       principal,
@@ -339,7 +342,8 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
     db = openDatabase(":memory:"),
     w = new Workspace(db, undefined, undefined, { dataDir: root });
   const call = <T>(name: Operation, input: Record<string, unknown>, principal = owner) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       principal,
@@ -384,7 +388,9 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
       task_id: "missing-task",
       operation_key: "failed-evidence",
     };
-    await expect(call("docs_publish", failed)).rejects.toThrow("Task not found");
+    await expect(call("docs_publish", failed)).rejects.toMatchObject({
+      code: "resource_not_granted",
+    });
     expect(w.artifacts!.store.versions(a.id)).toHaveLength(1);
     expect(w.artifacts!.store.get(a.id).nextSeq).toBe(2);
     expect(w.one("SELECT id FROM entities WHERE id=?", `${a.id}@2`)).toBeNull();
@@ -407,7 +413,8 @@ test("artifact lists and search accept several projects", async () => {
     db = openDatabase(":memory:");
   const w = new Workspace(db, undefined, undefined, { dataDir: root });
   const call = <T>(name: Operation, input: Record<string, unknown>) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,
@@ -437,7 +444,8 @@ test("trash and restore signal a library reload with the committed row state", a
   let changes = 0;
   const w = new Workspace(db, undefined, () => changes++, { dataDir: root });
   const call = <T>(name: Operation, input: Record<string, unknown>) =>
-    w.dispatch(
+    withFixturePublisher(
+      w,
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,

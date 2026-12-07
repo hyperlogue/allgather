@@ -19,7 +19,9 @@ export async function fixtureAgent(
   const auth = new Auth(w.db, origin);
   const app = createApp(w, auth, new Updates());
   const cookie = fixtureBrowserCookie(w.db, origin);
-  const token = await fixtureApiToken(origin, cookie, ["admin"], (request) => app.fetch(request));
+  const token = await fixtureApiToken(origin, cookie, ["admin", "docs:publish"], (request) =>
+    app.fetch(request),
+  );
   const principal = auth.principal(
     new Request(origin, { headers: { authorization: `Bearer ${token}` } }),
   );

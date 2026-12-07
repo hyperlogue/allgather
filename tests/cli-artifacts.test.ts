@@ -40,12 +40,20 @@ async function harness() {
     ALLGATHER_TOKEN: await fixtureApiToken(
       running.settings.ownerUrl,
       await fixtureLogin(join(root, "state"), running.settings.ownerUrl),
+      ["admin", "docs:publish"],
     ),
   };
   const invoke = async (args: string[], stdin?: string) => {
     const child = Bun.spawn([process.execPath, "--no-env-file", cli, "doc", ...args], {
       cwd: root,
-      env,
+      env: ["create", "publish"].includes(args[0])
+        ? {
+            ...env,
+            ALLGATHER_OPERATOR_KIND: "agent",
+            ALLGATHER_SESSION: "fixture-publisher",
+            ALLGATHER_AGENT_TYPE: "fixture",
+          }
+        : env,
       stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
@@ -348,7 +356,7 @@ test(
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);
     const trashed = await invoke(["trash", id]);
     expect(trashed.code).toBe(0);
-    expect(trashed.out.toString()).toBe(`Trashed ${id} · notification none\n`);
+    expect(trashed.out.toString()).toBe(`Trashed ${id} · notification failed\n`);
     expect((await invoke(["watch", id, "--timeout", "0.001"])).code).toBe(0);
     expect((await ok("restore", id, "--json")).event.event).toBe("restored");
     expect((await invoke(["thread-delete", thread.id])).out.toString()).toBe(

@@ -7,6 +7,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Artifact } from "../shared/artifacts.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
+import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 test("keeping the latest publication makes an independent copy and honors the original Trash deadline", async () => {
   const root = mkdtempSync(join(tmpdir(), "library-trash-"));
@@ -17,7 +18,7 @@ test("keeping the latest publication makes an independent copy and honors the or
     new Workspace(db, () => now, undefined, { dataDir: root, trashTtlDays: days });
   let w = workspace(7);
   const call = <T>(name: Operation, input: Record<string, unknown>) =>
-    w.dispatch(name, { operation_key: randomUUID(), ...input }, actor) as Promise<T>;
+    withFixturePublisher(w, name, { operation_key: randomUUID(), ...input }, actor) as Promise<T>;
   try {
     const a = await call<Artifact>("docs_create", { kind: "files", title: "Release brief" });
     for (const [i, content] of ["first", "second"].entries())

@@ -103,3 +103,24 @@ function addText(doc: Y.Doc, text: string) {
   chars.insert(0, text);
   p.insert(0, [chars]);
 }
+
+test("browser ownership and a general CLI grant cannot publish by asserting an agent identity", async () => {
+  const root = mkdtempSync(join(tmpdir(), "publisher-")),
+    db = openDatabase(":memory:"),
+    w = new Workspace(db, undefined, undefined, { dataDir: root });
+  try {
+    const input = {
+      kind: "files",
+      operation_key: crypto.randomUUID(),
+      operator_kind: "agent",
+      session_id: "pretend",
+    };
+    for (const inlet of ["browser", "api"] as const)
+      await expect(
+        w.dispatch("docs_create", input, { kind: "owner", id: "owner", inlet, scopes: ["admin"] }),
+      ).rejects.toMatchObject({ code: "agent_publication_required" });
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

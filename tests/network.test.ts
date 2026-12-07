@@ -75,7 +75,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
     );
     expect((await request("private", "/api/session")).status).toBe(200);
     const artifactHost = { host: "abc.artifacts.example" };
-    for (const path of ["/", "/api/session", "/v/1/index.html", "/artifact-workspace/item"]) {
+    for (const path of ["/", "/api/session", "/v/1/index.html", "/doc/item"]) {
       const content = await request("private", path, { headers: artifactHost });
       expect([path, content.status]).toEqual([path, 401]);
       expect(await content.text()).toBe("Preview session expired or unavailable");
@@ -128,7 +128,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       "/api/tower/invitations",
       "/tower",
       "/oauth/register-cli",
-      "/artifact-workspace/item",
+      "/doc/item",
       "/v/1/index.html",
       "/health",
     ]) {

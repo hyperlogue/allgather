@@ -16,7 +16,7 @@ export async function watchArtifact(
     throw new Error("--timeout must be nonnegative seconds within 24 days");
   const timeout = seconds ? Math.max(1, Math.ceil(seconds * 1000)) : 0;
   const response = await client.request(
-    `/api/artifacts/${encodeURIComponent(id)}/watch`,
+    `/api/docs/${encodeURIComponent(id)}/watch`,
     { ...watchOperator(client), timeout_ms: timeout },
     {
       stream: true,

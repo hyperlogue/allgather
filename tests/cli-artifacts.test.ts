@@ -43,7 +43,7 @@ async function harness() {
     ),
   };
   const invoke = async (args: string[], stdin?: string) => {
-    const child = Bun.spawn([process.execPath, "--no-env-file", cli, "artifact", ...args], {
+    const child = Bun.spawn([process.execPath, "--no-env-file", cli, "doc", ...args], {
       cwd: root,
       env,
       stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
@@ -106,7 +106,7 @@ test(
     );
     const id = created.id;
     expect(created.publication.seq).toBe(1);
-    expect(created.url).toBe(`${running.settings.ownerUrl}/?view=artifacts&artifact=${id}`);
+    expect(created.url).toBe(`${running.settings.ownerUrl}/?view=library&doc=${id}`);
     expect(
       (
         await ok(
@@ -342,7 +342,7 @@ test(
     ).toBe(10);
     expect(
       running.workspace.one(
-        "SELECT operator_id,operator_kind,session_id FROM audit_operations WHERE operation='artifact_comments_ack' ORDER BY rowid DESC LIMIT 1",
+        "SELECT operator_id,operator_kind,session_id FROM audit_operations WHERE operation='doc_comments_ack' ORDER BY rowid DESC LIMIT 1",
       ),
     ).toMatchObject({ operator_id: "operator-owner", operator_kind: "user", session_id: null });
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);

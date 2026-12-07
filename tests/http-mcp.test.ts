@@ -107,9 +107,9 @@ test("public MCP exposes work tools and rejects private operations before dispat
     const names = inventory.tools.map((tool) => tool.name);
     expect(names).toHaveLength(66);
     for (const name of [
-      "artifacts_trash",
-      "artifacts_restore",
-      "artifacts_delete",
+      "docs_trash",
+      "docs_restore",
+      "docs_delete",
       "tasks_create",
       "tasks_ready",
       "requests_get",
@@ -119,9 +119,9 @@ test("public MCP exposes work tools and rejects private operations before dispat
       "session_prompt",
       "session_cancel",
       "session_resume",
-      "artifacts_publish",
-      "artifact_threads_add",
-      "artifact_comments_add",
+      "docs_publish",
+      "doc_threads_add",
+      "doc_comments_add",
       "session_transcript_events",
     ])
       expect(names).toContain(name);
@@ -145,16 +145,16 @@ test("public MCP exposes work tools and rejects private operations before dispat
       "session_requests",
       "session_reply",
       "session_reconcile",
-      "artifact_threads_delete",
-      "artifact_comments_fetch",
-      "artifact_comments_ack",
-      "artifacts_listen",
-      "artifacts_unlisten",
-      "artifacts_submit",
-      "artifacts_watchers",
-      "artifacts_usage",
-      "artifacts_viewed",
-      "artifacts_mark_viewed",
+      "doc_threads_delete",
+      "doc_comments_fetch",
+      "doc_comments_ack",
+      "docs_listen",
+      "docs_unlisten",
+      "docs_submit",
+      "docs_watchers",
+      "docs_usage",
+      "docs_viewed",
+      "docs_mark_viewed",
       ...(Object.keys(operations).filter((name) =>
         ["admin", "repositories:write"].includes(operations[name as Operation].scope),
       ) as Operation[]),
@@ -196,7 +196,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     );
     expect(unsupportedScope.status).toBe(400);
     const created = await client.callTool({
-      name: "artifacts_create",
+      name: "docs_create",
       arguments: {
         kind: "html",
         title: "Remote contribution",
@@ -223,17 +223,17 @@ test("public MCP exposes work tools and rejects private operations before dispat
       },
     };
     expect(
-      inventory.tools.find((tool) => tool.name === "artifacts_publish")!.inputSchema.properties,
+      inventory.tools.find((tool) => tool.name === "docs_publish")!.inputSchema.properties,
     ).not.toHaveProperty("listen");
     expect(
       (
         await client.callTool({
-          name: "artifacts_publish",
+          name: "docs_publish",
           arguments: { ...publish, listen: true },
         })
       ).isError,
     ).toBe(true);
-    const published = await client.callTool({ name: "artifacts_publish", arguments: publish });
+    const published = await client.callTool({ name: "docs_publish", arguments: publish });
     expect(published.isError).not.toBe(true);
     const large = Buffer.alloc(3 * 1024 * 1024 + 7);
     for (let i = 0; i < large.length; i++) large[i] = (i * 31) % 251;
@@ -241,7 +241,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     const parts: string[] = [];
     for (const half of halves) {
       const uploaded = await client.callTool({
-        name: "artifacts_upload",
+        name: "docs_upload",
         arguments: {
           artifact_id: artifact.id,
           session_id: "remote-review",
@@ -252,7 +252,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
       parts.push((uploaded.structuredContent as { result: { hash: string } }).result.hash);
     }
     const staged = await client.callTool({
-      name: "artifacts_publish",
+      name: "docs_publish",
       arguments: {
         ...publish,
         expected_seq: 1,
@@ -272,7 +272,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     ).toBe(true);
     await expect(
       s.w.dispatch(
-        "artifacts_publish",
+        "docs_publish",
         {
           ...publish,
           expected_seq: 2,
@@ -289,7 +289,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
       message: expect.stringContaining("upload it again"),
     });
     const opened = await client.callTool({
-      name: "artifact_threads_add",
+      name: "doc_threads_add",
       arguments: {
         artifact_id: artifact.id,
         session_id: "remote-review",
@@ -307,18 +307,18 @@ test("public MCP exposes work tools and rejects private operations before dispat
       input: { status: "resolved" },
     };
     expect(
-      (await client.callTool({ name: "artifact_threads_edit", arguments: resolution })).isError,
+      (await client.callTool({ name: "doc_threads_edit", arguments: resolution })).isError,
     ).toBe(true);
-    await expect(s.w.dispatch("artifact_threads_edit", resolution, broadMcp)).rejects.toMatchObject(
-      { code: "forbidden" },
-    );
+    await expect(s.w.dispatch("doc_threads_edit", resolution, broadMcp)).rejects.toMatchObject({
+      code: "forbidden",
+    });
     expect(s.w.artifacts!.conversations.get(thread.id).status).toBe("open");
     expect(subscribe).not.toHaveBeenCalled();
     expect(s.w.all("SELECT id FROM artifact_notifications")).toEqual([]);
     expect(
       (
         await s.req(
-          "/api/operations/artifacts_trash",
+          "/api/operations/docs_trash",
           { artifact_id: artifact.id, operation_key: randomUUID() },
           {
             cookie: grant.cookie,

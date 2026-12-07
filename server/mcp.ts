@@ -21,8 +21,8 @@ export async function mcpResponse(request: Request, workspace: Workspace, princi
       {
         description: operation.description,
         inputSchema:
-          name === "artifacts_publish"
-            ? operations.artifacts_publish.schema.omit({ listen: true })
+          name === "docs_publish"
+            ? operations.docs_publish.schema.omit({ listen: true })
             : name === "session_resume"
               ? operations.session_resume.schema.omit({ force: true })
               : operation.schema,
@@ -36,7 +36,7 @@ export async function mcpResponse(request: Request, workspace: Workspace, princi
       async (input: unknown) => {
         try {
           const args =
-            name === "artifacts_publish"
+            name === "docs_publish"
               ? { ...(input as Record<string, unknown>), listen: false }
               : input;
           const result = await workspace.dispatch(name, args, principal, {

@@ -91,5 +91,5 @@ export class ArtifactClient {
   }
 }
 
-export const artifactApiPath = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
+export const artifactApiPath = (id: string) => `/api/docs/${encodeURIComponent(id)}`;
 export const threadApiPath = (id: string) => `/api/threads/${encodeURIComponent(id)}`;

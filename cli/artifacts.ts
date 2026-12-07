@@ -83,10 +83,10 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     if (!id) throw new Error("Supply an artifact or thread ID");
     return encodeURIComponent(id);
   };
-  const base = () => `/api/artifacts/${requireId()}`;
+  const base = () => `/api/docs/${requireId()}`;
   const inputFile = () => (f.input ? JSON.parse(readText(String(f.input))) : {});
   const body = () => (f["body-file"] ? readText(String(f["body-file"])) : text("body"));
-  const detail = () => client.call<ArtifactDetail>("artifacts_get", { artifact_id: id });
+  const detail = () => client.call<ArtifactDetail>("docs_get", { artifact_id: id });
   const version = async () =>
     f.version ? Number(f.version) : ((await detail()).versions.at(-1)?.seq ?? 0);
   const capture = async (kind: string) => {
@@ -133,12 +133,12 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   ) => {
     try {
       const staged = await stageLargeFiles(content, async (data) => {
-        const uploaded = (await call("artifacts_upload", { artifact_id: artifactId, data })) as {
+        const uploaded = (await call("docs_upload", { artifact_id: artifactId, data })) as {
           hash: string;
         };
         return uploaded.hash;
       });
-      const result = await call("artifacts_publish", {
+      const result = await call("docs_publish", {
         operation_key: publicationKey,
         artifact_id: artifactId,
         expected_seq: expected,
@@ -151,7 +151,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       warnListen(result);
       return {
         ...(result as Record<string, unknown>),
-        url: `${client.url}/?view=artifacts&artifact=${encodeURIComponent(artifactId)}`,
+        url: `${client.url}/?view=library&doc=${encodeURIComponent(artifactId)}`,
       };
     } catch (error) {
       console.error(
@@ -189,7 +189,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       : (await detectPublisherRemote(process.cwd())).remote?.url;
     let artifact: { id: string };
     try {
-      artifact = (await call("artifacts_create", {
+      artifact = (await call("docs_create", {
         kind,
         title: text("title"),
         project_id: text("project"),
@@ -213,7 +213,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       print({
         ...artifact,
         publication: await publish(artifact.id, content, 0, phaseKey("publish")),
-        url: `${client.url}/?view=artifacts&artifact=${encodeURIComponent(artifact.id)}`,
+        url: `${client.url}/?view=library&doc=${encodeURIComponent(artifact.id)}`,
       });
     return;
   }
@@ -236,7 +236,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       meta.session = client.operator.session_id;
     }
     print(
-      await client.call(verb === "list" ? "artifacts_list" : "artifacts_search", {
+      await client.call(verb === "list" ? "docs_list" : "docs_search", {
         project_id: text("project"),
         state: text("state"),
         kind: text("kind"),
@@ -266,7 +266,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "thread-delete") {
-    report(await call("artifact_threads_delete", { thread_id: id }), () => `Deleted ${id}`);
+    report(await call("doc_threads_delete", { thread_id: id }), () => `Deleted ${id}`);
     return;
   }
   if (verb === "show") {
@@ -275,7 +275,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   }
   if (verb === "files") {
     report(
-      await client.call<ArtifactFile[]>("artifacts_files", {
+      await client.call<ArtifactFile[]>("docs_files", {
         artifact_id: id,
         version_seq: await version(),
       }),
@@ -294,7 +294,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       return;
     }
     print(
-      await client.call("artifacts_read_file", {
+      await client.call("docs_read_file", {
         artifact_id: id,
         version_seq: await version(),
         path: (f.path as string[])?.[0],
@@ -344,14 +344,14 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     await writeOutput(`${output}\n`);
     if (verb === "watch" && (await detail()).state === "trashed") return false;
     if (result.acknowledgment && !f.all && !f["no-ack"]) {
-      await call("artifact_comments_ack", {
+      await call("doc_comments_ack", {
         artifact_id: id,
         receipt: result.acknowledgment,
         ...(verb === "watch" ? watchOperator(client) : {}),
       });
       if (subscribe && client.operator.operator_kind === "agent") {
         try {
-          await call("artifacts_listen", {
+          await call("docs_listen", {
             artifact_id: id,
             mode: "explicit",
             operation_key: phaseKey("listen"),
@@ -404,7 +404,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "comment-show") {
-    print(await client.call("artifact_comments_get", { comment_id: id }));
+    print(await client.call("doc_comments_get", { comment_id: id }));
     return;
   }
   if (
@@ -438,7 +438,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         const latest =
           f["expected-seq"] === undefined
             ? (
-                await client.call<ArtifactDetail>("artifacts_get", {
+                await client.call<ArtifactDetail>("docs_get", {
                   artifact_id: thread.artifactId,
                 })
               ).versions.at(-1)?.seq
@@ -464,12 +464,12 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     try {
       const result = await call(
         verb === "thread-add"
-          ? "artifact_threads_add"
+          ? "doc_threads_add"
           : verb === "comment"
-            ? "artifact_comments_add"
+            ? "doc_comments_add"
             : verb === "thread-edit"
-              ? "artifact_threads_edit"
-              : "artifact_comments_edit",
+              ? "doc_threads_edit"
+              : "doc_comments_edit",
         { artifact_id: id, thread_id: id, comment_id: id, input },
       );
       if (verb === "thread-add")
@@ -496,7 +496,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   }
   if (verb === "claim" || verb === "release") {
     report(
-      (await call(verb === "claim" ? "artifact_threads_claim" : "artifact_threads_release", {
+      (await call(verb === "claim" ? "doc_threads_claim" : "doc_threads_release", {
         thread_ids: p.slice(2),
       })) as ArtifactClaim[] | { released: string[] },
       (result) =>
@@ -561,7 +561,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     if (!artifactId) throw new Error("Supply an artifact ID for bulk reanchoring");
     try {
       report(
-        (await call("artifact_threads_reanchor", {
+        (await call("doc_threads_reanchor", {
           artifact_id: artifactId,
           input,
         })) as ArtifactReanchorResult,
@@ -583,7 +583,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   }
   if (verb === "edit") {
     report(
-      (await call("artifacts_edit", {
+      (await call("docs_edit", {
         artifact_id: id,
         input: {
           ...inputFile(),
@@ -601,7 +601,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         ? (await detail()).latestVersion?.seq
         : Number(f["expected-seq"]);
     if (!expected) throw new Error("No version to keep");
-    const result = (await call("artifacts_keep_latest", {
+    const result = (await call("docs_keep_latest", {
       artifact_id: id,
       expected_seq: expected,
     })) as { replacementId: string };
@@ -609,7 +609,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (["trash", "restore", "delete", "listen", "unlisten", "submit", "watchers"].includes(verb)) {
-    const result = await call(`artifacts_${verb}` as Operation, {
+    const result = await call(`docs_${verb}` as Operation, {
       artifact_id: id,
       comment: body(),
       mode: text("mode") ?? "explicit",
@@ -629,7 +629,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "stat") {
-    print(await client.call("artifacts_usage", { window: text("window") ?? "daily" }));
+    print(await client.call("docs_usage", { window: text("window") ?? "daily" }));
     return;
   }
   if (verb === "gc") {
@@ -641,7 +641,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       input.ttlDays = Number(String(f.ttl).slice(0, -1));
       if (input.ttlDays > 36500) throw new Error("--ttl must be between 1d and 36500d");
     }
-    const result = (await call("artifacts_gc", { input: { ...input, dryRun: !f.apply } })) as {
+    const result = (await call("docs_gc", { input: { ...input, dryRun: !f.apply } })) as {
       failures: unknown[];
       cleanupError?: string;
     };

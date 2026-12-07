@@ -526,7 +526,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
               changed={changed}
               newProject={() => setNewProject(true)}
             />
-          ) : view === "artifacts" ? (
+          ) : view === "library" ? (
             <LibraryView key={routeRevision} scope={scope} refresh={refresh} changed={changed} />
           ) : view === "sessions" ? (
             <SessionsView key={routeRevision} scope={scope} refresh={refresh} changed={changed} />

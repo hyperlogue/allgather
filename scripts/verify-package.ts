@@ -141,7 +141,7 @@ try {
   writeFileSync(join(capture, "index.html"), "<h1>Packaged artifact</h1><p>Retained evidence.</p>");
   await invoke("artifact", "publish", artifact.id, "--root", capture, "--no-listen");
   const source = await fetch(
-    `${origin}/api/artifacts/${artifact.id}/versions/1/source?path=index.html`,
+    `${origin}/api/docs/${artifact.id}/versions/1/source?path=index.html`,
     { headers: { authorization: `Bearer ${key}` } },
   );
   if (!source.ok) throw new Error(`Packaged source rendering failed: ${await source.text()}`);

@@ -183,7 +183,7 @@ export function buildArtifactPrompt(
     )
   )
     notes.push(
-      "Quotes may be excerpts. Full captured lines: allgather artifact thread-source <thread-id>",
+      "Quotes may be excerpts. Full captured lines: allgather doc thread-source <thread-id>",
     );
   if (
     unsent &&
@@ -191,10 +191,10 @@ export function buildArtifactPrompt(
       (item) => !(item.comments[0]!.author.role === "human" && item.comments[0]!.sentAt === null),
     )
   )
-    notes.push(`Earlier messages: allgather artifact show ${detail.id}`);
+    notes.push(`Earlier messages: allgather doc show ${detail.id}`);
   if (commentAttachments(threads, unsent).length)
     notes.push(
-      `Download an image: allgather artifact image ${detail.id} --image <image-id> --output <file>`,
+      `Download an image: allgather doc image ${detail.id} --image <image-id> --output <file>`,
     );
   if (notes.length) lines.push("", "---", ...notes);
   return `${lines.join("\n")}\n`;
@@ -206,8 +206,7 @@ export function artifactNudgeText(nudge: ArtifactNudge): string {
   if (nudge.event === "trashed" && nudge.versionSeq !== undefined)
     lines[0] += ` at v${nudge.versionSeq}`;
   if (nudge.title) lines.push(`Artifact: ${nudge.title.slice(0, 500)}`);
-  if (nudge.event === "submitted")
-    lines.push(`Run: allgather artifact comments ${nudge.artifactId}`);
+  if (nudge.event === "submitted") lines.push(`Run: allgather doc comments ${nudge.artifactId}`);
   else {
     if (nudge.lifecycleEventId) lines.push(`Event: ${nudge.lifecycleEventId}`);
     if (nudge.comment) {
@@ -215,9 +214,7 @@ export function artifactNudgeText(nudge: ArtifactNudge): string {
       // message remains in the lifecycle history; keep the nudge bounded.
       lines.push("", "Comment:", nudge.comment.body.slice(0, 8000));
       if (nudge.comment.truncated || nudge.comment.body.length > 8000)
-        lines.push(
-          `… Read the complete Comment: allgather artifact comment-show ${nudge.comment.id}`,
-        );
+        lines.push(`… Read the complete Comment: allgather doc comment-show ${nudge.comment.id}`);
     }
   }
   return lines.join("\n");

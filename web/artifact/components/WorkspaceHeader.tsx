@@ -22,7 +22,7 @@ export function HeaderIconButton({ className, ...props }: ComponentPropsWithRef<
 export function WorkspaceHeader({
   children,
   tools,
-  homeHref = "/?view=artifacts",
+  homeHref = "/?view=library",
   onHome,
   embedded = false,
 }: {

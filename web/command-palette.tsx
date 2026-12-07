@@ -71,7 +71,7 @@ export function CommandPalette({
           ...scopeFilter(scope),
           limit: 4,
         }),
-        call<{ artifacts: Artifact[] }>("artifacts_search", {
+        call<{ artifacts: Artifact[] }>("docs_search", {
           query: text,
           ...scopeFilter(scope),
           limit: 4,
@@ -100,9 +100,9 @@ export function CommandPalette({
               id: a.id,
               title: a.title ?? a.id,
               group: "Library",
-              icon: "artifacts" as const,
+              icon: "library" as const,
               hint: a.kind,
-              run: () => go("artifacts", { artifact: a.id }),
+              run: () => go("library", { doc: a.id }),
             })),
           ]);
           setLoading(false);
@@ -215,7 +215,7 @@ export function CommandPalette({
           aria-activedescendant={results.length ? `palette-result-${index}` : undefined}
           value={query}
           maxLength={256}
-          placeholder="Search tasks, sessions, artifacts, or jump…"
+          placeholder="Search tasks, sessions, documents, or jump…"
           onChange={(e) => {
             setQuery(e.target.value);
             setSelected(0);

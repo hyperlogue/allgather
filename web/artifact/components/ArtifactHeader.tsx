@@ -739,9 +739,7 @@ export function ArtifactHeader({
       {trashOpen && (
         <ArtifactTrashDialog
           detail={detail}
-          openCopy={(id) =>
-            chrome?.onOpenArtifact?.(id, `/artifact-workspace/${encodeURIComponent(id)}`)
-          }
+          openCopy={(id) => chrome?.onOpenArtifact?.(id, `/doc/${encodeURIComponent(id)}`)}
           onCancel={() => setTrashOpen(false)}
           onDone={(text) => {
             setTrashOpen(false);

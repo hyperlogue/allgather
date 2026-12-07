@@ -2,10 +2,10 @@ export type PreviewLinkAction =
   | { kind: "artifact"; id: string; href: string }
   | { kind: "open"; href: string; confirm: boolean };
 
-const artifactId = /^artifact_[\w-]{1,128}$/;
+const artifactId = /^doc_[A-Za-z0-9]{22}$/;
 
 function artifactLink(url: URL): { id: string; href: string } | null {
-  const workspace = /^\/artifact-workspace\/([^/]+)\/?$/.exec(url.pathname);
+  const workspace = /^\/doc\/([^/]+)\/?$/.exec(url.pathname);
   if (workspace) {
     let id: string;
     try {
@@ -14,14 +14,14 @@ function artifactLink(url: URL): { id: string; href: string } | null {
       return null;
     }
     if (!artifactId.test(id)) return null;
-    return { id, href: `/artifact-workspace/${id}${url.search}${url.hash}` };
+    return { id, href: `/doc/${id}${url.search}${url.hash}` };
   }
-  if (url.pathname !== "/" || url.searchParams.get("view") !== "artifacts") return null;
-  const id = url.searchParams.get("artifact");
+  if (url.pathname !== "/" || url.searchParams.get("view") !== "library") return null;
+  const id = url.searchParams.get("doc");
   if (!id || !artifactId.test(id)) return null;
   const version = url.searchParams.get("version");
   const search = version ? `?${new URLSearchParams({ version })}` : "";
-  return { id, href: `/artifact-workspace/${id}${search}${url.hash}` };
+  return { id, href: `/doc/${id}${search}${url.hash}` };
 }
 
 export function previewLinkAction(

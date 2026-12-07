@@ -2283,7 +2283,7 @@ details.blocker-row > summary {
   margin-top: var(--space-2);
   color: var(--text-muted);
 }
-.app-main[data-view="artifacts"] .task-toolbar {
+.app-main[data-view="library"] .task-toolbar {
   position: sticky;
   top: 0;
   z-index: 3;

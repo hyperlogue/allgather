@@ -48,13 +48,13 @@ test("multiple agents publish shared artifacts and reply across human and agent 
   });
   try {
     const artifact = await call<Artifact>(
-      "artifacts_create",
+      "docs_create",
       { kind: "html", title: "Shared review", session_id: "first-run" },
       first,
     );
-    expect(artifact.id).toMatch(/^artifact_[A-Za-z0-9]{22}$/);
+    expect(artifact.id).toMatch(/^doc_[A-Za-z0-9]{22}$/);
     const version = await call<ArtifactVersion>(
-      "artifacts_publish",
+      "docs_publish",
       {
         artifact_id: artifact.id,
         expected_seq: 0,
@@ -67,7 +67,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
     expect(version.publishedBy).toMatchObject({ role: "agent", sessionId: "first-run" });
     await expect(
       call(
-        "artifacts_publish",
+        "docs_publish",
         {
           artifact_id: artifact.id,
           expected_seq: 0,
@@ -79,7 +79,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
       ),
     ).rejects.toThrow("Publication conflict");
     const updated = await call<ArtifactVersion>(
-      "artifacts_publish",
+      "docs_publish",
       {
         artifact_id: artifact.id,
         expected_seq: 1,
@@ -93,17 +93,17 @@ test("multiple agents publish shared artifacts and reply across human and agent 
       seq: 2,
       publishedBy: { role: "agent", sessionId: "second-run" },
     });
-    const humanThread = await call<ArtifactThread>("artifact_threads_add", {
+    const humanThread = await call<ArtifactThread>("doc_threads_add", {
       artifact_id: artifact.id,
       input: { body: "Please review", target: { kind: "artifact" } },
     });
     await call(
-      "artifact_threads_claim",
+      "doc_threads_claim",
       { thread_ids: [humanThread.id], session_id: "first-run" },
       first,
     );
     const secondReply = await call<ArtifactComment>(
-      "artifact_comments_add",
+      "doc_comments_add",
       {
         thread_id: humanThread.id,
         session_id: "second-run",
@@ -113,7 +113,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
     );
     expect(w.artifacts!.conversations.get(humanThread.id).claim?.sessionId).toBe("first-run");
     const firstReply = await call<ArtifactComment>(
-      "artifact_comments_add",
+      "doc_comments_add",
       {
         thread_id: humanThread.id,
         session_id: "first-run",
@@ -128,7 +128,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
       [second, "second-run"],
     ] as const) {
       const thread = await call<ArtifactThread>(
-        "artifact_threads_add",
+        "doc_threads_add",
         {
           artifact_id: artifact.id,
           session_id: session,
@@ -138,7 +138,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
       );
       const other = session === "first-run" ? second : first;
       const reply = await call<ArtifactComment>(
-        "artifact_comments_add",
+        "doc_comments_add",
         {
           thread_id: thread.id,
           session_id: session === "first-run" ? "second-run" : "first-run",
@@ -150,7 +150,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
     }
     await expect(
       call(
-        "artifact_comments_edit",
+        "doc_comments_edit",
         {
           comment_id: firstReply.id,
           session_id: "second-run",
@@ -160,7 +160,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
       ),
     ).rejects.toThrow("only their own");
     const ownEdit = await call<ArtifactComment>(
-      "artifact_comments_edit",
+      "doc_comments_edit",
       { comment_id: firstReply.id, session_id: "first-run", input: { body: "Clarified my reply" } },
       first,
     );
@@ -185,7 +185,7 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
   try {
     const project = await call<Project>("projects_create", { name: "Example" }),
       task = await call<Task>("tasks_create", { project_id: project.id, title: "Design" }),
-      artifact = await call<Artifact>("artifacts_create", {
+      artifact = await call<Artifact>("docs_create", {
         kind: "html",
         title: "Plan",
         project_id: project.id,
@@ -204,12 +204,12 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
         task_id: task.id,
         operation_key: "publication-1",
       };
-    const version = await call<ArtifactVersion>("artifacts_publish", input);
+    const version = await call<ArtifactVersion>("docs_publish", input);
     expect(version.seq).toBe(1);
-    expect(await call<ArtifactVersion>("artifacts_publish", input)).toEqual(version);
+    expect(await call<ArtifactVersion>("docs_publish", input)).toEqual(version);
     expect(w.task(task.id).status).toBe("open");
-    expect(w.graph.relations(task.id).some((r) => r.target_id === `${artifact.id}@1`)).toBe(true);
-    const thread = await call<ArtifactThread>("artifact_threads_add", {
+    expect(w.graph.relations(task.id).some((r) => r.source_id === `${artifact.id}@1`)).toBe(true);
+    const thread = await call<ArtifactThread>("doc_threads_add", {
       artifact_id: artifact.id,
       input: {
         body: "Make the heading clear",
@@ -221,23 +221,19 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
         },
       },
     });
-    await call(
-      "artifact_threads_claim",
-      { thread_ids: [thread.id], session_id: "review-run" },
-      agent,
-    );
+    await call("doc_threads_claim", { thread_ids: [thread.id], session_id: "review-run" }, agent);
     expect(w.artifacts!.store.get(artifact.id).working).toBe(true);
     await expect(
-      call("artifact_threads_claim", { thread_ids: [thread.id], session_id: "other-run" }, agent),
+      call("doc_threads_claim", { thread_ids: [thread.id], session_id: "other-run" }, agent),
     ).rejects.toThrow("another agent");
-    const second = await call<ArtifactVersion>("artifacts_publish", {
+    const second = await call<ArtifactVersion>("docs_publish", {
       artifact_id: artifact.id,
       expected_seq: 1,
       content: { kind: "html", files: [file('<h1 id="title">Clear plan</h1>')] },
     });
     expect(second.seq).toBe(2);
     await call(
-      "artifact_comments_add",
+      "doc_comments_add",
       {
         thread_id: thread.id,
         session_id: "review-run",
@@ -260,7 +256,7 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
     expect(updated.claim).toBeNull();
     await expect(
       call(
-        "artifact_threads_edit",
+        "doc_threads_edit",
         {
           thread_id: thread.id,
           session_id: "review-run",
@@ -271,28 +267,28 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
       ),
     ).rejects.toThrow("owner");
     const snapshot = w.artifacts!.conversations.snapshot(artifact.id);
-    await call("artifact_threads_edit", {
+    await call("doc_threads_edit", {
       thread_id: thread.id,
       input: { body: "One more detail" },
     });
     await expect(
-      call("artifact_comments_ack", { artifact_id: artifact.id, receipt: snapshot.acknowledgment }),
+      call("doc_comments_ack", { artifact_id: artifact.id, receipt: snapshot.acknowledgment }),
     ).rejects.toThrow("changed");
-    await call("artifact_threads_edit", { thread_id: thread.id, input: { status: "resolved" } });
-    const trashed = await call<{ event: { comment: { id: string } } }>("artifacts_trash", {
+    await call("doc_threads_edit", { thread_id: thread.id, input: { status: "resolved" } });
+    const trashed = await call<{ event: { comment: { id: string } } }>("docs_trash", {
       artifact_id: artifact.id,
       comment: "Approved design",
     });
     expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
     await expect(
       call(
-        "artifact_comments_add",
+        "doc_comments_add",
         { thread_id: thread.id, session_id: "review-run", input: { body: "Too late" } },
         agent,
       ),
     ).rejects.toThrow("trashed");
-    await call("artifacts_restore", { artifact_id: artifact.id });
-    await call("artifact_comments_edit", {
+    await call("docs_restore", { artifact_id: artifact.id });
+    await call("doc_comments_edit", {
       comment_id: trashed.event.comment.id,
       input: { body: "Approved with the recorded correction" },
     });
@@ -304,9 +300,9 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
       data: Buffer.from(html).toString("base64"),
       name: "snapshot.html",
     });
-    await call("artifacts_trash", { artifact_id: artifact.id });
+    await call("docs_trash", { artifact_id: artifact.id });
     now = new Date("2026-03-01T00:00:00Z");
-    const gc = await call<{ deletedIds: string[] }>("artifacts_gc", { input: { ttlDays: 30 } });
+    const gc = await call<{ deletedIds: string[] }>("docs_gc", { input: { ttlDays: 30 } });
     expect(gc.deletedIds).toEqual([artifact.id]);
     expect((await w.blobs!.read(asset.blob_hash)).toString()).toBe(html);
     expect(w.graph.relations(task.id).length).toBeGreaterThan(0);
@@ -329,7 +325,7 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
     expect(w.all("SELECT * FROM artifact_activity").length).toBeGreaterThan(0);
     expect(
       w.one<{ n: number }>(
-        "SELECT COUNT(*) n FROM audit_operations WHERE operation='artifacts_publish'",
+        "SELECT COUNT(*) n FROM audit_operations WHERE operation='docs_publish'",
       )!.n,
     ).toBe(2);
   } finally {
@@ -355,8 +351,8 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
     ],
   });
   try {
-    const a = await call<Artifact>("artifacts_create", { kind: "html", title: "A" }),
-      b = await call<Artifact>("artifacts_create", { kind: "html", title: "B" });
+    const a = await call<Artifact>("docs_create", { kind: "html", title: "A" }),
+      b = await call<Artifact>("docs_create", { kind: "html", title: "B" });
     const inputs = [a, b].map((artifact, i) => ({
       artifact_id: artifact.id,
       expected_seq: 0,
@@ -365,13 +361,11 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
       operation_key: `parallel-${i}`,
     }));
     const results = await Promise.all(
-      inputs.map((input) => call<ArtifactVersion>("artifacts_publish", input, agent)),
+      inputs.map((input) => call<ArtifactVersion>("docs_publish", input, agent)),
     );
     expect(results.map((r) => r.seq)).toEqual([1, 1]);
     for (let i = 0; i < inputs.length; i++) {
-      expect(await call<ArtifactVersion>("artifacts_publish", inputs[i], agent)).toEqual(
-        results[i],
-      );
+      expect(await call<ArtifactVersion>("docs_publish", inputs[i], agent)).toEqual(results[i]);
       const audit = w.one<{ id: string; session_id: string }>(
         "SELECT id,session_id FROM audit_operations WHERE operation_key=?",
         `parallel-${i}`,
@@ -390,7 +384,7 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
       task_id: "missing-task",
       operation_key: "failed-evidence",
     };
-    await expect(call("artifacts_publish", failed)).rejects.toThrow("Task not found");
+    await expect(call("docs_publish", failed)).rejects.toThrow("Task not found");
     expect(w.artifacts!.store.versions(a.id)).toHaveLength(1);
     expect(w.artifacts!.store.get(a.id).nextSeq).toBe(2);
     expect(w.one("SELECT id FROM entities WHERE id=?", `${a.id}@2`)).toBeNull();
@@ -398,7 +392,7 @@ test("parallel artifact preparation keeps each audit/receipt atomic and rolls ba
       w.one("SELECT id FROM audit_operations WHERE operation_key='failed-evidence'"),
     ).toBeNull();
     expect(w.one("SELECT key FROM operations WHERE key='failed-evidence'")).toBeNull();
-    const published = await call<ArtifactVersion>("artifacts_publish", {
+    const published = await call<ArtifactVersion>("docs_publish", {
       ...failed,
       task_id: undefined,
     });
@@ -423,11 +417,11 @@ test("artifact lists and search accept several projects", async () => {
       ["One", "Two", "Three"].map((name) => call<Project>("projects_create", { name })),
     );
     for (const p of projects)
-      await call("artifacts_create", { kind: "html", title: `Review ${p.name}`, project_id: p.id });
+      await call("docs_create", { kind: "html", title: `Review ${p.name}`, project_id: p.id });
     const project_ids = [projects[0].id, projects[2].id];
-    const listed = await call<{ items: Artifact[] }>("artifacts_list", { project_ids });
+    const listed = await call<{ items: Artifact[] }>("docs_list", { project_ids });
     expect(listed.items.map((a) => a.title).sort()).toEqual(["Review One", "Review Three"]);
-    const found = await call<{ artifacts: Artifact[] }>("artifacts_search", {
+    const found = await call<{ artifacts: Artifact[] }>("docs_search", {
       query: "Review",
       project_ids,
     });
@@ -453,18 +447,18 @@ test("trash and restore signal a library reload with the committed row state", a
       await Promise.all(
         ["active", "trashed"].map(async (state) => [
           state,
-          (await call<{ items: Artifact[] }>("artifacts_list", { state })).items.map((a) => a.id),
+          (await call<{ items: Artifact[] }>("docs_list", { state })).items.map((a) => a.id),
         ]),
       ),
     );
   try {
-    const artifact = await call<Artifact>("artifacts_create", { kind: "html", title: "Shelf" });
+    const artifact = await call<Artifact>("docs_create", { kind: "html", title: "Shelf" });
     let before = changes;
-    await call("artifacts_trash", { artifact_id: artifact.id });
+    await call("docs_trash", { artifact_id: artifact.id });
     expect(changes).toBeGreaterThan(before);
     expect(await states()).toEqual({ active: [], trashed: [artifact.id] });
     before = changes;
-    await call("artifacts_restore", { artifact_id: artifact.id });
+    await call("docs_restore", { artifact_id: artifact.id });
     expect(changes).toBeGreaterThan(before);
     expect(await states()).toEqual({ active: [artifact.id], trashed: [] });
   } finally {

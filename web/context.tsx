@@ -28,7 +28,7 @@ function destination(e: Entity) {
   if (e.kind === "session") return `/?view=sessions&session=${encodeURIComponent(e.id)}`;
   if (e.kind.startsWith("artifact")) {
     const id = e.kind === "artifact" ? e.id : String(v?.artifactId ?? e.id.split("@")[0]);
-    return `/?view=artifacts&artifact=${encodeURIComponent(id)}${v?.seq ? `&version=${v.seq}` : ""}`;
+    return `/?view=library&doc=${encodeURIComponent(id)}${v?.seq ? `&version=${v.seq}` : ""}`;
   }
   return null;
 }
@@ -94,7 +94,12 @@ export function ContextDialog({ id, close }: { id: string; close: () => void }) 
                 <li key={r.id}>
                   <span>
                     <small>
-                      {r.type} · {other.kind.replaceAll("_", " ")}
+                      {r.type === "originated_from"
+                        ? r.source_id === data.entity.id
+                          ? "Origins"
+                          : "Led to"
+                        : r.type}{" "}
+                      · {other.kind.replaceAll("_", " ")}
                     </small>
                     <Button variant="quiet" onClick={() => setSelected(other.id)}>
                       {title(other)}

@@ -92,7 +92,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     );
     const [mainAssets, artifactAssets] = await Promise.all([
       loadAssets(page),
-      loadAssets(artifactPage, (path) => /^\/artifact-workspace\/[^/]+$/.test(path)),
+      loadAssets(artifactPage, (path) => /^\/doc\/[^/]+$/.test(path)),
     ]);
     const assets = async (request: Request) => {
       const response = await mainAssets(request);

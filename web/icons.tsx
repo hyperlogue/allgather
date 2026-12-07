@@ -13,7 +13,7 @@ const paths = {
       <path d="m4.5 6.5 2 1.5-2 1.5M8 10h3.5" />
     </>
   ),
-  artifacts: (
+  library: (
     <>
       <path d="M3 2h7l3 3v9H3zM10 2v3h3" />
     </>

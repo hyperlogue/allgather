@@ -144,9 +144,9 @@ try {
   )!;
   await b.evaluate(`(async()=>{
     const op=async(name,input)=>{const r=await fetch('/api/operations/'+name,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operation_key:crypto.randomUUID(),...input})});const data=await r.json();if(!r.ok)throw new Error(JSON.stringify(data));return data.result;};
-    const a=await op('artifacts_create',{kind:'html',title:'Deleted fixture review'});
+    const a=await op('docs_create',{kind:'html',title:'Deleted fixture review'});
     await op('links_add',{source_id:${JSON.stringify(taskForContext.id)},target_id:a.id,type:'produces'});
-    await op('artifacts_delete',{artifact_id:a.id});
+    await op('docs_delete',{artifact_id:a.id});
   })()`);
   await b.until(`!!document.querySelector('.context-row button')`);
   await b.evaluate(`document.querySelector('.context-row button').click()`);

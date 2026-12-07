@@ -84,7 +84,7 @@ function Publication({
             }
             let record = created;
             if (!record) {
-              record = await call<Artifact>("artifacts_create", {
+              record = await call<Artifact>("docs_create", {
                 kind,
                 title: title || undefined,
                 project_id: project || undefined,
@@ -93,7 +93,7 @@ function Publication({
               });
               setCreated(record);
             }
-            await call<ArtifactVersion>("artifacts_publish", {
+            await call<ArtifactVersion>("docs_publish", {
               artifact_id: record.id,
               expected_seq: record.latestVersion?.seq ?? 0,
               content,
@@ -195,9 +195,7 @@ export function LibraryView({
   const [page, setPage] = useState<Page<Artifact>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),
     [query, setQuery] = useState(""),
-    [selected, setSelected] = useState(
-      () => new URLSearchParams(location.search).get("artifact") ?? "",
-    ),
+    [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("doc") ?? ""),
     [detail, setDetail] = useState<Artifact | null>(null),
     [create, setCreate] = useState(false),
     [publish, setPublish] = useState(false),
@@ -210,7 +208,7 @@ export function LibraryView({
     setPublish(false);
     setContext(false);
     const url = new URL(location.href);
-    url.searchParams.delete("artifact");
+    url.searchParams.delete("doc");
     url.searchParams.delete("version");
     history.replaceState(null, "", url);
   }, []);
@@ -218,11 +216,13 @@ export function LibraryView({
   useEffect(() => {
     let live = true;
     const request = query
-      ? call<{ artifacts: Artifact[]; total: number; nextOffset: number | null }>(
-          "artifacts_search",
-          { query, ...scopeFilter(scope), state, cursor },
-        ).then((r) => ({ items: r.artifacts, total: r.total, next_cursor: r.nextOffset }))
-      : call<Page<Artifact>>("artifacts_list", { ...scopeFilter(scope), state, cursor });
+      ? call<{ artifacts: Artifact[]; total: number; nextOffset: number | null }>("docs_search", {
+          query,
+          ...scopeFilter(scope),
+          state,
+          cursor,
+        }).then((r) => ({ items: r.artifacts, total: r.total, next_cursor: r.nextOffset }))
+      : call<Page<Artifact>>("docs_list", { ...scopeFilter(scope), state, cursor });
     void request
       .then((p) => {
         if (live) {
@@ -239,7 +239,7 @@ export function LibraryView({
   useEffect(() => {
     let live = true;
     if (selected)
-      void call<Artifact>("artifacts_get", { artifact_id: selected })
+      void call<Artifact>("docs_get", { artifact_id: selected })
         .then((a) => live && setDetail(a))
         .catch((e) => live && setError(e.message));
     else setDetail(null);
@@ -252,8 +252,8 @@ export function LibraryView({
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === "allgather-artifact-open" && typeof e.data.id === "string") {
         const url = new URL(location.href);
-        url.searchParams.set("view", "artifacts");
-        url.searchParams.set("artifact", e.data.id);
+        url.searchParams.set("view", "library");
+        url.searchParams.set("doc", e.data.id);
         url.searchParams.delete("version");
         if (typeof e.data.version === "string") url.searchParams.set("version", e.data.version);
         history.replaceState(null, "", url);
@@ -279,8 +279,8 @@ export function LibraryView({
   const opened = (id: string) => {
     setSelected(id);
     const url = new URL(location.href);
-    url.searchParams.set("view", "artifacts");
-    url.searchParams.set("artifact", id);
+    url.searchParams.set("view", "library");
+    url.searchParams.set("doc", id);
     history.replaceState(null, "", url);
     changed();
   };
@@ -291,7 +291,7 @@ export function LibraryView({
         <iframe
           ref={frame}
           title="Artifact workspace"
-          src={`/artifact-workspace/${encodeURIComponent(selected)}${new URLSearchParams(location.search).has("version") ? `?version=${encodeURIComponent(new URLSearchParams(location.search).get("version") ?? "")}` : ""}`}
+          src={`/doc/${encodeURIComponent(selected)}${new URLSearchParams(location.search).has("version") ? `?version=${encodeURIComponent(new URLSearchParams(location.search).get("version") ?? "")}` : ""}`}
           className="artifact-frame"
         />
         {context && <ContextDialog id={selected} close={() => setContext(false)} />}

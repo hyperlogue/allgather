@@ -11,7 +11,7 @@ export const compactLayout = "(max-width: 760px)";
 export const scopedViews = [
   ["tasks", "Tasks"],
   ["sessions", "Sessions"],
-  ["artifacts", "Library"],
+  ["library", "Library"],
   ["history", "Git history"],
   ["activity", "Activity"],
 ] as const;

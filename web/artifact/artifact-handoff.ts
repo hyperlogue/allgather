@@ -172,5 +172,5 @@ export function commentFetchCommand(artifactId: string): string {
   const argument = /^[a-zA-Z0-9_-]+$/.test(artifactId)
     ? artifactId
     : `'${artifactId.replaceAll("'", "'\\''")}'`;
-  return `allgather artifact comments ${argument}`;
+  return `allgather doc comments ${argument}`;
 }

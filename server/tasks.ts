@@ -166,10 +166,10 @@ export class Tasks {
   private create(a: Input): Task {
     let projectId = a.project_id as string | undefined;
     if (!projectId && a.parent_id) projectId = this.raw(String(a.parent_id)).project_id;
-    if (!projectId && a.discovered_from) {
-      const source = this.w.graph.entity(String(a.discovered_from));
+    if (a.origin_id) {
+      const source = this.w.graph.entity(String(a.origin_id));
       this.w.access.require(this.w.graph.canRead(source, this.w.principal));
-      projectId = source.project_id ?? undefined;
+      projectId ??= source.project_id ?? undefined;
     }
     const project = projectId ? this.w.project(projectId) : this.w.fallbackProject();
     const sequence = this.w.one<{ task_sequence: number }>(
@@ -192,7 +192,7 @@ export class Tasks {
     );
     this.w.graph.ensure(id, "task", project.id);
     if (a.parent_id) this.parent(id, String(a.parent_id));
-    if (a.discovered_from) this.w.graph.add("discovered_from", id, String(a.discovered_from));
+    if (a.origin_id) this.w.graph.add("originated_from", id, String(a.origin_id));
     return this.get(id);
   }
   private move(t: Task, projectId: string) {

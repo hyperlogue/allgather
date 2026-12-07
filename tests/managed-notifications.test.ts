@@ -103,16 +103,16 @@ async function fixture() {
   };
   await peer.until(() => w.executions.runtime(r.session_id)?.state === "idle");
   const artifact = async () => {
-    const a = await artifactCall<{ id: string }>("artifacts_create", {
+    const a = await artifactCall<{ id: string }>("docs_create", {
       kind: "html",
       title: "Review fixture",
     });
     await artifactCall(
-      "artifacts_listen",
+      "docs_listen",
       { artifact_id: a.id, session_id: r.session_id, operator_kind: "agent" },
       agent,
     );
-    await artifactCall("artifact_threads_add", {
+    await artifactCall("doc_threads_add", {
       artifact_id: a.id,
       input: { body: "Please inspect the result", target: { kind: "artifact" } },
     });
@@ -154,7 +154,7 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
       content: [{ type: "text", text: "Existing work" }],
     });
     const submitted = await f.artifactCall<{ notification: { command_id: string; route: string } }>(
-      "artifacts_submit",
+      "docs_submit",
       { artifact_id: artifact },
     );
     const id = submitted.notification.command_id;
@@ -210,7 +210,7 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
     });
     const repeated = await f.artifactCall<{
       notification: { state: string; repeated: boolean; command_id: string };
-    }>("artifacts_submit", { artifact_id: artifact });
+    }>("docs_submit", { artifact_id: artifact });
     expect(repeated.notification).toMatchObject({ state: "sent", repeated: true, command_id: id });
     expect(
       f.w.all("SELECT * FROM artifact_notifications WHERE artifact_id=?", artifact),
@@ -230,7 +230,7 @@ test("managed notification needs caller control, machine consent, and a current 
     const artifact = await f.artifact();
     await expect(
       f.artifactCall(
-        "artifacts_submit",
+        "docs_submit",
         { artifact_id: artifact },
         {
           id: "writer",
@@ -244,7 +244,7 @@ test("managed notification needs caller control, machine consent, and a current 
     expect(f.w.all("SELECT * FROM artifact_notifications")).toHaveLength(0);
     f.reconnect(["read", "send"]);
     const noConsent = await f.artifactCall<{ notification: { command_id: string } }>(
-      "artifacts_submit",
+      "docs_submit",
       { artifact_id: artifact },
     );
     expect(f.w.executions.command(noConsent.notification.command_id).state).toBe("failed");
@@ -264,12 +264,11 @@ test("managed notification needs caller control, machine consent, and a current 
       target_session_id: f.r.session_id,
       content: [{ type: "text", text: "Hold" }],
     });
-    const queued = await f.artifactCall<{ notification: { command_id: string } }>(
-      "artifacts_submit",
-      { artifact_id: other },
-    );
+    const queued = await f.artifactCall<{ notification: { command_id: string } }>("docs_submit", {
+      artifact_id: other,
+    });
     await f.artifactCall(
-      "artifacts_unlisten",
+      "docs_unlisten",
       { artifact_id: other, session_id: f.r.session_id, operator_kind: "agent" },
       f.agent,
     );
@@ -287,10 +286,11 @@ test("trash waits for managed admission and retains separate turn outcome", asyn
   const f = await fixture();
   try {
     const artifact = await f.artifact();
-    const trashing = f.artifactCall<{ notification: { acknowledgement: string } }>(
-      "artifacts_trash",
-      { artifact_id: artifact, comment: "Proceed with review", operation_key: "trash-managed" },
-    );
+    const trashing = f.artifactCall<{ notification: { acknowledgement: string } }>("docs_trash", {
+      artifact_id: artifact,
+      comment: "Proceed with review",
+      operation_key: "trash-managed",
+    });
     const n = f.w.one<{ command_id: string; envelope: string }>(
       "SELECT command_id,envelope FROM artifact_notifications WHERE artifact_id=?",
       artifact,
@@ -328,7 +328,7 @@ test("trash timeout cancels an undispatched managed prompt", async () => {
       content: [{ type: "text", text: "Hold" }],
     });
     const result = f
-      .artifactCall("artifacts_trash", {
+      .artifactCall("docs_trash", {
         artifact_id: artifact,
         comment: "Trash after review",
         operation_key: "trash-timeout",
@@ -366,10 +366,9 @@ test("managed generation loss and native aliases never fall back to generic mess
       target_session_id: f.r.session_id,
       content: [{ type: "text", text: "Hold" }],
     });
-    const queued = await f.artifactCall<{ notification: { command_id: string } }>(
-      "artifacts_submit",
-      { artifact_id: artifact },
-    );
+    const queued = await f.artifactCall<{ notification: { command_id: string } }>("docs_submit", {
+      artifact_id: artifact,
+    });
     f.w.run("UPDATE session_runtimes SET state='error',fenced=1,connected=0 WHERE id=?", f.r.id);
     f.tower.wake();
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("failed");
@@ -412,7 +411,7 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
   try {
     const id = await f.artifact();
     await f.artifactCall(
-      "artifacts_listen",
+      "docs_listen",
       { artifact_id: id, mode: "fallback", operator_kind: "agent", session_id: f.r.session_id },
       f.agent,
     );
@@ -420,26 +419,25 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
       target_session_id: f.r.session_id,
       content: [{ type: "text", text: "Busy" }],
     });
-    const queued = await f.artifactCall<{ notification: { command_id: string } }>(
-      "artifacts_submit",
-      { artifact_id: id },
-    );
+    const queued = await f.artifactCall<{ notification: { command_id: string } }>("docs_submit", {
+      artifact_id: id,
+    });
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("queued");
     const watches = f.w.artifacts!.watches;
     const immediate = watches.open(id, f.owner, { operator_kind: "user" }, 1000);
     expect(await immediate.result).toEqual({ result: "comments" });
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("failed");
-    await f.artifactCall("artifact_comments_ack", {
+    await f.artifactCall("doc_comments_ack", {
       artifact_id: id,
       receipt: f.w.artifacts!.conversations.snapshot(id).acknowledgment,
     });
     const waiting = watches.open(id, f.owner, { operator_kind: "user" }, 1000);
-    await f.artifactCall("artifact_threads_add", {
+    await f.artifactCall("doc_threads_add", {
       artifact_id: id,
       input: { body: "New review", target: { kind: "artifact" } },
     });
     const before = f.w.all("SELECT id FROM artifact_notifications").length;
-    expect(await f.artifactCall("artifacts_submit", { artifact_id: id })).toMatchObject({
+    expect(await f.artifactCall("docs_submit", { artifact_id: id })).toMatchObject({
       notification: { state: "sent" },
     });
     expect(await waiting.result).toEqual({ result: "comments" });
@@ -455,7 +453,7 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
 test("a Trash operation without a comment notifies the retained listener of the trashed version", async () => {
   const f = await fixture();
   try {
-    const { id } = await f.artifactCall<{ id: string }>("artifacts_create", {
+    const { id } = await f.artifactCall<{ id: string }>("docs_create", {
       kind: "html",
       title: "Quiet trash",
     });
@@ -470,7 +468,7 @@ test("a Trash operation without a comment notifies the retained listener of the 
       ],
     };
     await f.artifactCall(
-      "artifacts_publish",
+      "docs_publish",
       {
         artifact_id: id,
         expected_seq: 0,
@@ -482,10 +480,10 @@ test("a Trash operation without a comment notifies the retained listener of the 
     );
     const fallback = f.w.artifacts!.notifications.selected(id)?.subscription;
     expect(fallback?.mode).toBe("fallback");
-    await f.artifactCall("artifacts_publish", { artifact_id: id, expected_seq: 1, content });
+    await f.artifactCall("docs_publish", { artifact_id: id, expected_seq: 1, content });
     expect(f.w.artifacts!.notifications.selected(id)?.subscription.id).toBe(fallback!.id);
 
-    const trashing = f.artifactCall<{ notification: { state: string } }>("artifacts_trash", {
+    const trashing = f.artifactCall<{ notification: { state: string } }>("docs_trash", {
       artifact_id: id,
       operation_key: "trash-quiet",
     });
@@ -511,14 +509,14 @@ test("a Trash operation without a comment proceeds when the listener cannot be r
     const commented = await f.artifact();
     f.connection.socket.close();
     const trashed = await f.artifactCall<{ notification: { state: string; error: string } }>(
-      "artifacts_trash",
+      "docs_trash",
       { artifact_id: id, operation_key: "trash-offline" },
     );
     expect(trashed.notification).toMatchObject({ state: "failed" });
     expect(trashed.notification.error).toContain("offline");
     expect(f.w.artifacts!.store.get(id).state).toBe("trashed");
     await expect(
-      f.artifactCall("artifacts_trash", {
+      f.artifactCall("docs_trash", {
         artifact_id: commented,
         comment: "Needs the agent",
         operation_key: "trash-offline-comment",

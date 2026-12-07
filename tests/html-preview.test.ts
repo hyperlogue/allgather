@@ -60,7 +60,7 @@ test("every version of unchanged bytes reuses one prepared template", async () =
     db = openDatabase(":memory:"),
     w = new Workspace(db, undefined, undefined, { dataDir: root }),
     app = "http://localhost:4390";
-  const call = <T>(name: "artifacts_create" | "artifacts_publish", input: object) =>
+  const call = <T>(name: "docs_create" | "docs_publish", input: object) =>
     w.dispatch(
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
@@ -79,9 +79,9 @@ test("every version of unchanged bytes reuses one prepared template", async () =
   };
   const transform = spyOn(HTMLRewriter.prototype, "transform");
   try {
-    const artifact = await call<Artifact>("artifacts_create", { kind: "files", title: "Nested" });
+    const artifact = await call<Artifact>("docs_create", { kind: "files", title: "Nested" });
     for (const expected_seq of [0, 1])
-      await call("artifacts_publish", {
+      await call("docs_publish", {
         artifact_id: artifact.id,
         expected_seq,
         listen: false,

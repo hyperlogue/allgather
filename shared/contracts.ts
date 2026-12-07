@@ -449,7 +449,7 @@ export const operations = {
     "sessions:read",
     "Find this connection's tracked approval requests and their private owner-review links.",
   ),
-  artifacts_list: spec(
+  docs_list: spec(
     z.object({
       state: z.enum(["active", "trashed"]).optional(),
       kind: z.enum(["files", "html", "diff"]).optional(),
@@ -460,12 +460,12 @@ export const operations = {
     "artifacts:read",
     "List retained artifacts.",
   ),
-  artifacts_get: spec(
+  docs_get: spec(
     z.object({ artifact_id: id }),
     "artifacts:read",
     "Read artifact versions, discussion, and lifecycle history.",
   ),
-  artifacts_create: spec(
+  docs_create: spec(
     z.object({
       ...key,
       kind: z.enum(["files", "html", "diff"]),
@@ -479,7 +479,7 @@ export const operations = {
     "Create an artifact with shared project and optional task context.",
     true,
   ),
-  artifacts_publish: spec(
+  docs_publish: spec(
     z.object({
       ...key,
       artifact_id: id,
@@ -492,10 +492,10 @@ export const operations = {
       listen: z.boolean().default(true),
     }),
     "artifacts:contribute",
-    "Publish an immutable complete file/HTML capture or standalone diff. content is {kind:'files'|'html', files:[{path, mediaType, base64}]} or {kind:'diff', patch}; html needs a root index.html. A file may give parts (ordered SHA-256 hashes from artifacts_upload) instead of base64; files can be up to 256 MiB.",
+    "Publish an immutable complete file/HTML capture or standalone diff. content is {kind:'files'|'html', files:[{path, mediaType, base64}]} or {kind:'diff', patch}; html needs a root index.html. A file may give parts (ordered SHA-256 hashes from docs_upload) instead of base64; files can be up to 256 MiB.",
     true,
   ),
-  artifacts_upload: spec(
+  docs_upload: spec(
     z.object({
       artifact_id: id,
       data: z
@@ -504,28 +504,28 @@ export const operations = {
         .max(Math.ceil(UPLOAD_LIMITS.partBytes / 3) * 4),
     }),
     "artifacts:contribute",
-    "Stage one part of a file for artifacts_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
+    "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
     true,
   ),
-  artifacts_edit: spec(
+  docs_edit: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Edit artifact metadata.",
     true,
   ),
-  artifacts_delete: spec(
+  docs_delete: spec(
     z.object({ ...key, artifact_id: id }),
     "docs:purge",
     "Delete artifact content. Deleted identity, context links, and usage history remain.",
     true,
   ),
-  artifacts_trash: spec(
+  docs_trash: spec(
     z.object({ ...key, artifact_id: id, comment: note.optional() }),
     "docs:purge",
     "Trash an artifact with an optional separate comment.",
     true,
   ),
-  artifacts_keep_latest: spec(
+  docs_keep_latest: spec(
     z.object({
       ...key,
       artifact_id: id,
@@ -536,18 +536,18 @@ export const operations = {
     "Keep the latest publication as version one of a new document and move the original to Trash.",
     true,
   ),
-  artifacts_restore: spec(
+  docs_restore: spec(
     z.object({ ...key, artifact_id: id }),
     "docs:manage",
     "Restore a Trash operationed artifact.",
     true,
   ),
-  artifacts_files: spec(
+  docs_files: spec(
     z.object({ artifact_id: id, version_seq: z.number().int().positive() }),
     "artifacts:read",
     "List exact captured file membership.",
   ),
-  artifacts_read_file: spec(
+  docs_read_file: spec(
     z.object({
       artifact_id: id,
       version_seq: z.number().int().positive(),
@@ -558,7 +558,7 @@ export const operations = {
     "artifacts:read",
     "Read a bounded range of captured UTF-8 source lines.",
   ),
-  artifacts_search: spec(
+  docs_search: spec(
     z.object({
       query: z.string().min(1).max(256),
       history: z.enum(["latest", "all"]).default("latest"),
@@ -572,71 +572,71 @@ export const operations = {
     "artifacts:read",
     "Search retained artifact content and conversations.",
   ),
-  artifact_threads_add: spec(
+  doc_threads_add: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Create a native artifact/source/rendered/diff/media review thread.",
     true,
   ),
-  artifact_threads_edit: spec(
+  doc_threads_edit: spec(
     z.object({ ...key, thread_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Edit a thread message. Only the owner can change resolution.",
     true,
   ),
-  artifact_threads_delete: spec(
+  doc_threads_delete: spec(
     z.object({ ...key, thread_id: id }),
     "docs:manage",
     "Delete an editable thread and its replies.",
     true,
   ),
-  artifact_comments_add: spec(
+  doc_comments_add: spec(
     z.object({ ...key, thread_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Reply with optional attachments and a guarded fix/re-anchor target.",
     true,
   ),
-  artifact_comments_edit: spec(
+  doc_comments_edit: spec(
     z.object({ ...key, comment_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Edit a native artifact comment with r3 author rules.",
     true,
   ),
-  artifact_comments_get: spec(
+  doc_comments_get: spec(
     z.object({ comment_id: id }),
     "artifacts:read",
     "Read an opening, follow-up, or trash comment.",
   ),
-  artifact_comments_fetch: spec(
+  doc_comments_fetch: spec(
     z.object({ artifact_id: id, threads: z.array(id).max(100).optional() }),
     "artifacts:read",
     "Fetch undelivered discussion and its exact acknowledgment fingerprint. Does not mark it delivered.",
   ),
-  artifact_comments_ack: spec(
+  doc_comments_ack: spec(
     z.object({ ...key, artifact_id: id, receipt: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Acknowledge the exact discussion snapshot after successful output.",
     true,
   ),
-  artifact_threads_claim: spec(
+  doc_threads_claim: spec(
     z.object({ ...key, thread_ids: z.array(id).min(1).max(100) }),
     "artifacts:contribute",
     "Claim review threads for the declared agent session.",
     true,
   ),
-  artifact_threads_release: spec(
+  doc_threads_release: spec(
     z.object({ ...key, thread_ids: z.array(id).min(1).max(100) }),
     "artifacts:contribute",
     "Release this agent session’s review claims.",
     true,
   ),
-  artifact_threads_reanchor: spec(
+  doc_threads_reanchor: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Move current thread anchors in an atomic guarded batch. Original evidence remains immutable.",
     true,
   ),
-  artifacts_listen: spec(
+  docs_listen: spec(
     z.object({
       ...key,
       artifact_id: id,
@@ -646,36 +646,36 @@ export const operations = {
     "Subscribe this agent session to artifact notifications through Tower. Requires artifact read access.",
     true,
   ),
-  artifacts_unlisten: spec(
+  docs_unlisten: spec(
     z.object({ ...key, artifact_id: id }),
     "artifacts:notify",
     "End this session’s artifact notification subscription.",
     true,
   ),
-  artifacts_submit: spec(
+  docs_submit: spec(
     z.object({ ...key, artifact_id: id }),
     "artifacts:contribute",
     "Queue a review notification. Managed recipients also require session control and explicit machine consent.",
     true,
   ),
-  artifacts_watchers: spec(
+  docs_watchers: spec(
     z.object({ artifact_id: id }),
     "artifacts:read",
     "Read the selected review notification destination and connection state.",
   ),
-  artifacts_usage: spec(
+  docs_usage: spec(
     z.object({ window: z.enum(["daily", "weekly"]).default("daily") }),
     "artifacts:read",
     "Read artifact usage and trashed retention eligibility.",
   ),
-  artifacts_gc: spec(
+  docs_gc: spec(
     z.object({ ...key, input: z.record(z.string(), z.unknown()) }),
     "admin",
     "Clean expired trashed artifacts and unreferenced blobs. Shared session assets remain.",
     true,
   ),
-  artifacts_viewed: spec(z.object({ artifact_id: id }), "artifacts:read", "Read viewed marks."),
-  artifacts_mark_viewed: spec(
+  docs_viewed: spec(z.object({ artifact_id: id }), "artifacts:read", "Read viewed marks."),
+  docs_mark_viewed: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
     "Set a viewed mark.",
@@ -930,7 +930,7 @@ export const operations = {
       project_id: id.optional(),
       ...taskFields,
       parent_id: id.nullable().optional(),
-      discovered_from: id.optional(),
+      origin_id: id.optional(),
     }),
     "tasks:write",
     "Create open work. Omitted project uses the parent or source task project, otherwise the fallback project. A task with children is an epic.",

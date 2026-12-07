@@ -23,8 +23,8 @@ const dispatch = <T>(name: string, input: Record<string, unknown>) =>
     owner,
   ) as Promise<T>;
 const publish = async (kind: "html" | "files", title: string, path: string, body: string) => {
-  const artifact = await dispatch<{ id: string }>("artifacts_create", { kind, title });
-  await dispatch("artifacts_publish", {
+  const artifact = await dispatch<{ id: string }>("docs_create", { kind, title });
+  await dispatch("docs_publish", {
     artifact_id: artifact.id,
     expected_seq: 0,
     content: {
@@ -46,7 +46,7 @@ try {
   const page = `<!doctype html><html><body>
 <h1 id="open-heading">Open heading</h1><p id="resolved-paragraph">Resolved paragraph</p>
 <a id="external" href="https://example.invalid/leak?d=secret">External</a>
-<a id="internal" href="/artifact-workspace/${target}">Internal</a>
+<a id="internal" href="/doc/${target}">Internal</a>
 <script type="module">import allgather, { r3 } from "/allgather/utility.js";import legacy from "/r3/utility.js";window.sameUtility=allgather===r3&&legacy===allgather;window.modes=[];allgather.onCommentModeChange((mode)=>window.modes.push(mode));window.r3=allgather;window.previewReady=true;</script>
 </body></html>`;
   const source = await publish("html", "Preview links", "index.html", page);
@@ -56,15 +56,15 @@ try {
     path: "index.html",
     locator: { selector },
   });
-  await dispatch("artifact_threads_add", {
+  await dispatch("doc_threads_add", {
     artifact_id: source,
     input: { body: "Open marker", target: rendered("#open-heading") },
   });
-  const resolved = await dispatch<{ id: string }>("artifact_threads_add", {
+  const resolved = await dispatch<{ id: string }>("doc_threads_add", {
     artifact_id: source,
     input: { body: "Resolved marker", target: rendered("#resolved-paragraph") },
   });
-  await dispatch("artifact_threads_edit", {
+  await dispatch("doc_threads_edit", {
     thread_id: resolved.id,
     input: { status: "resolved" },
   });
@@ -92,7 +92,7 @@ try {
   };
   const open = async (id: string, ready: string) => {
     await b.command("Page.navigate", {
-      url: `${running.settings.ownerUrl}/artifact-workspace/${id}`,
+      url: `${running.settings.ownerUrl}/doc/${id}`,
     });
     await b.until(
       `!!document.querySelector('[data-artifact-title]')&&(!!document.querySelector('iframe')||!![...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue'))`,
@@ -227,10 +227,10 @@ try {
     ["https://example.invalid/leak?d=secret", "_blank", "noopener,noreferrer"],
   ]);
   await click(context, "#internal");
-  await b.until(`location.pathname===${JSON.stringify(`/artifact-workspace/${target}`)}`);
+  await b.until(`location.pathname===${JSON.stringify(`/doc/${target}`)}`);
 
   await b.command("Page.navigate", {
-    url: `${running.settings.ownerUrl}/?view=artifacts&artifact=${source}`,
+    url: `${running.settings.ownerUrl}/?view=library&doc=${source}`,
   });
   await b.until(`!!document.querySelector('iframe.artifact-frame')`);
   context = await frameContext("window.previewReady===true&&!!document.querySelector('#internal')");

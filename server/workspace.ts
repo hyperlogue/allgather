@@ -233,7 +233,7 @@ export class Workspace {
       throw new AppError("not_found", "Operation is not available through MCP", 404);
     if (this.approvals.requires(name, principal))
       return this.approvals.request(name, input, principal, options);
-    if (/^artifacts?_/.test(name)) {
+    if (/^docs?_/.test(name)) {
       if (!this.artifacts)
         throw new AppError("storage_unavailable", "Artifact storage is not configured", 503);
       return this.artifacts.run(name, input, principal);

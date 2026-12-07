@@ -26,7 +26,7 @@ export async function verifyArtifactBrowser(
     );
     await b.until(`!!document.querySelector('input[name="theme"][value="dark"]')`);
     await b.evaluate(`document.querySelector('input[name="theme"][value="dark"]').click()`);
-    await b.command("Page.navigate", { url: `${origin}/artifact-workspace/${id}` });
+    await b.command("Page.navigate", { url: `${origin}/doc/${id}` });
     await b.until(`document.documentElement.classList.contains('dark')`);
     await b.until(
       `!!document.querySelector('[aria-label="Capture area"]')||!![...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue')`,
@@ -58,7 +58,7 @@ export async function verifyArtifactBrowser(
     );
     try {
       await b.until(
-        `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify("allgather artifact comments " + id)})`,
+        `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify("allgather doc comments " + id)})`,
       );
     } catch (e) {
       console.log(

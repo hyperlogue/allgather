@@ -24,15 +24,15 @@ async function fixture() {
     mediaType,
     base64: Buffer.from(body).toString("base64"),
   });
-  const call = <T>(name: "artifacts_create" | "artifacts_publish", input: object) =>
+  const call = <T>(name: "docs_create" | "docs_publish", input: object) =>
     w.dispatch(
       name,
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,
     ) as Promise<T>;
-  const html = await call<Artifact>("artifacts_create", { kind: "html", title: "Isolation" });
+  const html = await call<Artifact>("docs_create", { kind: "html", title: "Isolation" });
   for (const expected_seq of [0, 1])
-    await call("artifacts_publish", {
+    await call("docs_publish", {
       artifact_id: html.id,
       expected_seq,
       listen: false,
@@ -45,8 +45,8 @@ async function fixture() {
         ],
       },
     });
-  const files = await call<Artifact>("artifacts_create", { kind: "files", title: "Media" });
-  await call("artifacts_publish", {
+  const files = await call<Artifact>("docs_create", { kind: "files", title: "Media" });
+  await call("docs_publish", {
     artifact_id: files.id,
     expected_seq: 0,
     listen: false,

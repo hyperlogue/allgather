@@ -269,7 +269,7 @@ test("grant reductions also retire artifact notification authority from existing
     s = setup(root);
   try {
     const artifact = await (
-      await s.send("/api/operations/artifacts_create", {
+      await s.send("/api/operations/docs_create", {
         title: "Fixture",
         kind: "html",
         operation_key: "artifact",

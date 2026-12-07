@@ -306,12 +306,12 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     );
     await until(() => !!w.one("SELECT 1 FROM tower_records WHERE tower_id='tower-terminal'"));
     const artifact = (await w.dispatch(
-      "artifacts_create",
+      "docs_create",
       { kind: "html", title: "Review", operation_key: randomUUID() },
       owner,
     )) as { id: string };
     await w.dispatch(
-      "artifacts_listen",
+      "docs_listen",
       {
         artifact_id: artifact.id,
         session_id: "terminal-session",
@@ -321,7 +321,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       await fixtureAgent(w, server.settings.ownerUrl),
     );
     await w.dispatch(
-      "artifact_threads_add",
+      "doc_threads_add",
       {
         artifact_id: artifact.id,
         input: { body: "Please revise", target: { kind: "artifact" } },
@@ -330,7 +330,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       owner,
     );
     await w.dispatch(
-      "artifacts_submit",
+      "docs_submit",
       { artifact_id: artifact.id, operation_key: randomUUID() },
       owner,
     );
@@ -362,13 +362,13 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       message: expect.stringContaining("may hold or refuse"),
     });
     await w.dispatch(
-      "artifacts_submit",
+      "docs_submit",
       { artifact_id: artifact.id, operation_key: randomUUID() },
       owner,
     );
     expect(received.filter((m) => m.method === "message.send")).toHaveLength(1);
     const trashing = w.dispatch(
-      "artifacts_trash",
+      "docs_trash",
       {
         artifact_id: artifact.id,
         comment: "Proceed with implementation",

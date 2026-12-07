@@ -32,7 +32,7 @@ export type AttachmentInput =
   | { base64: string; mediaType: "image/png" | "image/jpeg"; capture?: AttachmentCapture };
 
 export const attachmentPath = (artifactId: string, id: string) =>
-  `/api/artifacts/${encodeURIComponent(artifactId)}/attachments/${encodeURIComponent(id)}`;
+  `/api/docs/${encodeURIComponent(artifactId)}/attachments/${encodeURIComponent(id)}`;
 
 export function hasMessageContent(
   message: { body: string; attachments?: readonly unknown[] } | null | undefined,

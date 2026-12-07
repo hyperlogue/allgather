@@ -47,7 +47,7 @@ export function artifactApi(
     const p = auth.principal(c.req.raw);
     if (!p) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     return w.access.run(p, async () => {
-      const artifact = /^\/api\/artifacts\/([^/]+)/.exec(c.req.path)?.[1];
+      const artifact = /^\/api\/docs\/([^/]+)/.exec(c.req.path)?.[1];
       if (artifact && artifact !== "trash") {
         const id = decodeURIComponent(artifact);
         if (p.kind === "owner" && !w.access.artifact(id))
@@ -108,7 +108,7 @@ export function artifactApi(
       e instanceof AppError || e instanceof ArtifactError ? e.status : 500,
     ),
   );
-  api.post("/api/artifacts/:id/watch", async (c) => {
+  api.post("/api/docs/:id/watch", async (c) => {
     const id = param(c, "id"),
       p = principal(c);
     const parsed = z
@@ -182,7 +182,7 @@ export function artifactApi(
       }
     });
   });
-  get("/api/artifacts", (c) =>
+  get("/api/docs", (c) =>
     json(
       service.store.list({
         state: c.req.query("state") as "active" | "trashed" | undefined,
@@ -191,7 +191,7 @@ export function artifactApi(
       }),
     ),
   );
-  get("/api/artifacts/:id", (c) =>
+  get("/api/docs/:id", (c) =>
     artifactJsonResponse(
       c.req.raw,
       c.req.query("view") === "summary"
@@ -210,14 +210,14 @@ export function artifactApi(
   );
   api.post("/api/gc", async (c) => {
     const b = await body(c);
-    return json(await write(c, "artifacts_gc", { input: b }, b));
+    return json(await write(c, "docs_gc", { input: b }, b));
   });
-  api.post("/api/artifacts", async (c) => {
+  api.post("/api/docs", async (c) => {
     const b = await body(c);
     return json(
       await write(
         c,
-        "artifacts_create",
+        "docs_create",
         {
           kind: b.kind,
           title: b.title,
@@ -230,30 +230,30 @@ export function artifactApi(
       201,
     );
   });
-  api.patch("/api/artifacts/:id", async (c) => {
+  api.patch("/api/docs/:id", async (c) => {
     const b = await body(c);
-    return json(await write(c, "artifacts_edit", { artifact_id: param(c, "id"), input: b }, b));
+    return json(await write(c, "docs_edit", { artifact_id: param(c, "id"), input: b }, b));
   });
-  api.post("/api/artifacts/:id/keep-latest", async (c) => {
+  api.post("/api/docs/:id/keep-latest", async (c) => {
     const b = await body(c);
     return json(
       await write(
         c,
-        "artifacts_keep_latest",
+        "docs_keep_latest",
         { artifact_id: param(c, "id"), expected_seq: b.expectedSeq, comment: b.comment },
         b,
       ),
     );
   });
-  api.delete("/api/artifacts/:id", async (c) =>
-    json(await write(c, "artifacts_delete", { artifact_id: param(c, "id") })),
+  api.delete("/api/docs/:id", async (c) =>
+    json(await write(c, "docs_delete", { artifact_id: param(c, "id") })),
   );
-  api.post("/api/artifacts/:id/versions", async (c) => {
+  api.post("/api/docs/:id/versions", async (c) => {
     const b = await body(c, 192 * 1024 * 1024);
     return json(
       await write(
         c,
-        "artifacts_publish",
+        "docs_publish",
         {
           artifact_id: param(c, "id"),
           expected_seq: b.expectedSeq,
@@ -268,14 +268,12 @@ export function artifactApi(
       201,
     );
   });
-  get("/api/artifacts/:id/versions", (c) => json(service.store.versions(param(c, "id"))));
-  get("/api/artifacts/:id/versions/:seq", (c) =>
-    json(service.store.version(param(c, "id"), seq(c))),
-  );
-  get("/api/artifacts/:id/versions/:seq/files", (c) =>
+  get("/api/docs/:id/versions", (c) => json(service.store.versions(param(c, "id"))));
+  get("/api/docs/:id/versions/:seq", (c) => json(service.store.version(param(c, "id"), seq(c))));
+  get("/api/docs/:id/versions/:seq/files", (c) =>
     json(service.store.files(param(c, "id"), seq(c))),
   );
-  get("/api/artifacts/:id/versions/:seq/source", (c) =>
+  get("/api/docs/:id/versions/:seq/source", (c) =>
     artifactSourceResponse(
       service.store,
       c.req.raw,
@@ -285,7 +283,7 @@ export function artifactApi(
       c.req.query("theme"),
     ),
   );
-  get("/api/artifacts/:id/versions/:seq/resource", (c) =>
+  get("/api/docs/:id/versions/:seq/resource", (c) =>
     artifactResourceResponse(
       service.store,
       c.req.raw,
@@ -295,7 +293,7 @@ export function artifactApi(
     ),
   );
   get(
-    "/api/artifacts/:id/versions/:seq/patch",
+    "/api/docs/:id/versions/:seq/patch",
     (c) =>
       new Response(service.store.patch(param(c, "id"), seq(c)), {
         headers: {
@@ -305,13 +303,13 @@ export function artifactApi(
         },
       }),
   );
-  get("/api/artifacts/:id/versions/:seq/diff", async (c) =>
+  get("/api/docs/:id/versions/:seq/diff", async (c) =>
     artifactJsonResponse(
       c.req.raw,
       await renderStoredPatch(service.store.patch(param(c, "id"), seq(c)), c.req.query("theme")),
     ),
   );
-  get("/api/artifacts/:id/versions/:seq/diff-context", async (c) => {
+  get("/api/docs/:id/versions/:seq/diff-context", async (c) => {
     const path = requireArtifactPath(c.req.query("path")),
       lines = await storedPatchContext(
         service.store.patch(param(c, "id"), seq(c)),
@@ -323,7 +321,7 @@ export function artifactApi(
     if (!lines) throw new ArtifactError("Captured context not found", 404);
     return artifactJsonResponse(c.req.raw, { path, lines });
   });
-  api.post("/api/artifacts/:id/versions/:seq/previews", async (c) => {
+  api.post("/api/docs/:id/versions/:seq/previews", async (c) => {
     principal(c);
     const b = await artifactJson(c.req.raw, 4096);
     return json(
@@ -337,7 +335,7 @@ export function artifactApi(
       201,
     );
   });
-  get("/api/artifacts/:id/attachments/:image", async (c) => {
+  get("/api/docs/:id/attachments/:image", async (c) => {
     const { attachment, bytes } = await service.store.attachments.read(
       param(c, "id"),
       param(c, "image"),
@@ -352,7 +350,7 @@ export function artifactApi(
       },
     });
   });
-  get("/api/artifacts/:id/threads", (c) =>
+  get("/api/docs/:id/threads", (c) =>
     artifactJsonResponse(c.req.raw, service.conversations.list(param(c, "id"))),
   );
   get("/api/threads/:id", (c) => json(service.conversations.get(param(c, "id"))));
@@ -367,44 +365,40 @@ export function artifactApi(
       ),
     ),
   );
-  api.post("/api/artifacts/:id/threads", async (c) => {
+  api.post("/api/docs/:id/threads", async (c) => {
     const b = await body(c);
     return json(
-      await write(c, "artifact_threads_add", { artifact_id: param(c, "id"), input: b }, b),
+      await write(c, "doc_threads_add", { artifact_id: param(c, "id"), input: b }, b),
       201,
     );
   });
   api.patch("/api/threads/:id", async (c) => {
     const b = await body(c);
-    return json(
-      await write(c, "artifact_threads_edit", { thread_id: param(c, "id"), input: b }, b),
-    );
+    return json(await write(c, "doc_threads_edit", { thread_id: param(c, "id"), input: b }, b));
   });
   api.delete("/api/threads/:id", async (c) => {
     const b = await body(c);
-    return json(await write(c, "artifact_threads_delete", { thread_id: param(c, "id") }, b));
+    return json(await write(c, "doc_threads_delete", { thread_id: param(c, "id") }, b));
   });
   api.post("/api/threads/:id/comments", async (c) => {
     const b = await body(c);
     return json(
-      await write(c, "artifact_comments_add", { thread_id: param(c, "id"), input: b }, b),
+      await write(c, "doc_comments_add", { thread_id: param(c, "id"), input: b }, b),
       201,
     );
   });
   get("/api/comments/:id", (c) => json(service.conversations.comment(param(c, "id"))));
   api.patch("/api/comments/:id", async (c) => {
     const b = await body(c);
-    return json(
-      await write(c, "artifact_comments_edit", { comment_id: param(c, "id"), input: b }, b),
-    );
+    return json(await write(c, "doc_comments_edit", { comment_id: param(c, "id"), input: b }, b));
   });
-  api.post("/api/artifacts/:id/thread-anchors", async (c) => {
+  api.post("/api/docs/:id/thread-anchors", async (c) => {
     const b = await body(c);
     return json(
-      await write(c, "artifact_threads_reanchor", { artifact_id: param(c, "id"), input: b }, b),
+      await write(c, "doc_threads_reanchor", { artifact_id: param(c, "id"), input: b }, b),
     );
   });
-  get("/api/artifacts/:id/comments/pending", (c) => {
+  get("/api/docs/:id/comments/pending", (c) => {
     const id = param(c, "id"),
       s = service.conversations.snapshot(id, c.req.query("threads")?.split(","));
     return json({
@@ -414,7 +408,7 @@ export function artifactApi(
       attachments: commentAttachments(s.threads, true),
     });
   });
-  get("/api/artifacts/:id/comments/history", (c) => {
+  get("/api/docs/:id/comments/history", (c) => {
     const id = param(c, "id"),
       threads = service.conversations.list(id),
       comments = service.conversations.artifactComments(id);
@@ -426,29 +420,24 @@ export function artifactApi(
       attachments: commentAttachments(threads),
     });
   });
-  api.post("/api/artifacts/:id/comments/acknowledge", async (c) => {
+  api.post("/api/docs/:id/comments/acknowledge", async (c) => {
     const b = await body(c),
-      result = await write(
-        c,
-        "artifact_comments_ack",
-        { artifact_id: param(c, "id"), receipt: b },
-        b,
-      );
+      result = await write(c, "doc_comments_ack", { artifact_id: param(c, "id"), receipt: b }, b);
     return json({ acknowledgedCount: Array.isArray(result) ? result.length : 0 });
   });
-  api.post("/api/artifacts/:id/lifecycle", async (c) => {
+  api.post("/api/docs/:id/lifecycle", async (c) => {
     const b = await body(c);
     if (!["trashed", "restored"].includes(String(b.event)))
       throw new ArtifactError("Invalid lifecycle event");
     const result = (await write(
       c,
-      b.event === "trashed" ? "artifacts_trash" : "artifacts_restore",
+      b.event === "trashed" ? "docs_trash" : "docs_restore",
       { artifact_id: param(c, "id"), comment: (b.comment as Input | undefined)?.body },
       b,
     )) as Input;
     return json(result);
   });
-  api.post("/api/artifacts/trash", async (c) => {
+  api.post("/api/docs/trash", async (c) => {
     const b = await body(c);
     if (!Array.isArray(b.items) || b.items.length > 100)
       throw new ArtifactError("Supply up to 100 trash items");
@@ -457,7 +446,7 @@ export function artifactApi(
       try {
         const result = (await write(
           c,
-          "artifacts_trash",
+          "docs_trash",
           { artifact_id: item.id, comment: (b.comment as Input | undefined)?.body },
           { ...b, operationKey: item.operationKey },
         )) as { event: { id: string }; replayed: boolean; notification: { state: string } };
@@ -488,16 +477,14 @@ export function artifactApi(
     }
     return json({ results });
   });
-  get("/api/artifacts/:id/watchers", (c) => json(service.notifications.watchers(param(c, "id"))));
-  api.post("/api/artifacts/:id/submit", async (c) =>
-    json(await write(c, "artifacts_submit", { artifact_id: param(c, "id") })),
+  get("/api/docs/:id/watchers", (c) => json(service.notifications.watchers(param(c, "id"))));
+  api.post("/api/docs/:id/submit", async (c) =>
+    json(await write(c, "docs_submit", { artifact_id: param(c, "id") })),
   );
-  get("/api/artifacts/:id/viewed", (c) => json(service.store.viewed(param(c, "id"))));
-  api.put("/api/artifacts/:id/viewed", async (c) => {
+  get("/api/docs/:id/viewed", (c) => json(service.store.viewed(param(c, "id"))));
+  api.put("/api/docs/:id/viewed", async (c) => {
     const b = await body(c);
-    return json(
-      await write(c, "artifacts_mark_viewed", { artifact_id: param(c, "id"), input: b }, b),
-    );
+    return json(await write(c, "docs_mark_viewed", { artifact_id: param(c, "id"), input: b }, b));
   });
   return api;
 }

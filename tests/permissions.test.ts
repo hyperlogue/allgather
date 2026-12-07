@@ -45,10 +45,10 @@ test("artifact contribution, project writes and repository settings do not share
   };
   try {
     for (const name of [
-      "artifacts_delete",
-      "artifacts_trash",
-      "artifacts_restore",
-      "artifact_threads_delete",
+      "docs_delete",
+      "docs_trash",
+      "docs_restore",
+      "doc_threads_delete",
       "projects_create",
       "projects_update",
       "repositories_create",
@@ -69,13 +69,13 @@ test("artifact contribution, project writes and repository settings do not share
       expect(mcpOperationScopes).toContain(scope);
       expect(permissions[scope].defaultAllowed).toBe(false);
     }
-    for (const op of ["artifacts_trash", "artifacts_delete"] as const)
+    for (const op of ["docs_trash", "docs_delete"] as const)
       expect(() => w.execute(op, {}, { ...principal, scopes: ["docs:manage"] })).toThrow(
         "Scope docs:purge",
       );
-    expect(() =>
-      w.execute("artifacts_restore", {}, { ...principal, scopes: ["docs:purge"] }),
-    ).toThrow("Scope docs:manage");
+    expect(() => w.execute("docs_restore", {}, { ...principal, scopes: ["docs:purge"] })).toThrow(
+      "Scope docs:manage",
+    );
     expect(permissions["sessions:read"].defaultAllowed).toBe(true);
     expect(permissions["transcripts:read"].defaultAllowed).toBe(true);
     expect(permissions["artifacts:read"].defaultAllowed).toBe(true);

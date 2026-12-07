@@ -25,10 +25,10 @@ async function fixture() {
   );
   const call = (name: Operation, input: Record<string, unknown> = {}) =>
     w.dispatch(name, { operation_key: randomUUID(), ...input }, owner) as Promise<any>;
-  const artifact = await call("artifacts_create", { kind: "files" });
+  const artifact = await call("docs_create", { kind: "files" });
   const watch = async (timeout_ms = 1000, key = token) => {
     const response = await app.fetch(
-      new Request(`${base}/api/artifacts/${artifact.id}/watch`, {
+      new Request(`${base}/api/docs/${artifact.id}/watch`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify({ timeout_ms, operator_kind: "user" }),
@@ -37,12 +37,12 @@ async function fixture() {
     return response;
   };
   const pending = () =>
-    call("artifact_threads_add", {
+    call("doc_threads_add", {
       artifact_id: artifact.id,
       input: { body: "Review", target: { kind: "artifact" } },
     });
   const acknowledge = () =>
-    call("artifact_comments_ack", {
+    call("doc_comments_ack", {
       artifact_id: artifact.id,
       receipt: w.artifacts!.conversations.snapshot(artifact.id).acknowledgment,
     });
@@ -69,13 +69,13 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
   const f = await fixture();
   try {
     const id = f.artifact.id;
-    const fallback = await f.call("artifacts_listen", {
+    const fallback = await f.call("docs_listen", {
       artifact_id: id,
       mode: "fallback",
       operator_kind: "agent",
       session_id: "fallback",
     });
-    const explicit = await f.call("artifacts_listen", {
+    const explicit = await f.call("docs_listen", {
       artifact_id: id,
       mode: "explicit",
       operation_key: "explicit-replay",
@@ -87,7 +87,7 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
     expect(f.w.artifacts!.notifications.watchers(id)[0].kind).toBe("watch");
     expect(f.w.artifacts!.workers.get(explicit.id)?.state).toBe("retired");
     expect(f.w.artifacts!.workers.get(fallback.id)?.state).toBe("active");
-    await f.call("artifacts_listen", {
+    await f.call("docs_listen", {
       artifact_id: id,
       mode: "explicit",
       operation_key: "explicit-replay",
@@ -101,7 +101,7 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
     const secondResult = second.text();
     await f.pending();
     expect(f.w.artifacts!.watches.current(id)).toBeDefined();
-    expect((await f.call("artifacts_submit", { artifact_id: id })).notification.state).toBe("sent");
+    expect((await f.call("docs_submit", { artifact_id: id })).notification.state).toBe("sent");
     expect(await secondResult).toContain('"result":"comments"');
     expect(f.w.artifacts!.conversations.hasPending(id)).toBe(true);
     expect(f.w.all("SELECT * FROM artifact_notifications")).toEqual([]);
@@ -125,7 +125,7 @@ test("SSE watch handles disconnect, timeout, explicit listen, trash and deletion
     expect(await (await f.watch(1)).text()).toContain('"result":"timeout"');
     const held = await f.watch();
     const heldText = held.text();
-    await f.call("artifacts_listen", {
+    await f.call("docs_listen", {
       artifact_id: id,
       mode: "explicit",
       session_id: "new-listener",
@@ -134,17 +134,17 @@ test("SSE watch handles disconnect, timeout, explicit listen, trash and deletion
     expect(await heldText).toContain('"result":"superseded"');
     const trashed = await f.watch();
     const trashText = trashed.text();
-    await f.call("artifacts_trash", { artifact_id: id, comment: "Approved" });
+    await f.call("docs_trash", { artifact_id: id, comment: "Approved" });
     expect(await trashText).toContain('"result":"trashed"');
     expect(await (await f.watch()).text()).toContain('"result":"trashed"');
-    await f.call("artifacts_restore", { artifact_id: id });
+    await f.call("docs_restore", { artifact_id: id });
     await f.acknowledge();
     const deleted = await f.watch();
     const deletedText = deleted.text();
-    await expect(f.call("artifacts_delete", { artifact_id: id })).rejects.toThrow("Trash");
-    await f.call("artifacts_trash", { artifact_id: id });
+    await expect(f.call("docs_delete", { artifact_id: id })).rejects.toThrow("Trash");
+    await f.call("docs_trash", { artifact_id: id });
     expect(await deletedText).toContain('"result":"trashed"');
-    await f.call("artifacts_delete", { artifact_id: id });
+    await f.call("docs_delete", { artifact_id: id });
     expect(f.w.artifacts!.watches.terminal(id)).toEqual({ result: "deleted" });
   } finally {
     f.close();
@@ -155,7 +155,7 @@ test("watch requires notification access and terminates on credential revocation
   const f = await fixture();
   try {
     const invalid = await f.app.fetch(
-      new Request(`${base}/api/artifacts/${f.artifact.id}/watch`, {
+      new Request(`${base}/api/docs/${f.artifact.id}/watch`, {
         method: "POST",
         headers: { authorization: `Bearer ${f.token}`, "content-type": "application/json" },
         body: JSON.stringify({ timeout_ms: -1 }),
@@ -184,14 +184,14 @@ test("watch requires notification access and terminates on credential revocation
 test("sessionless watches use owner attribution while session watches retain their agent identity", async () => {
   const f = await fixture();
   try {
-    await f.call("artifacts_create", {
+    await f.call("docs_create", {
       kind: "files",
       operator_kind: "agent",
       session_id: "watch-session",
     });
     for (const session of [undefined, "watch-session"]) {
       const response = await f.app.fetch(
-        new Request(`${base}/api/artifacts/${f.artifact.id}/watch`, {
+        new Request(`${base}/api/docs/${f.artifact.id}/watch`, {
           method: "POST",
           headers: { authorization: `Bearer ${f.token}`, "content-type": "application/json" },
           body: JSON.stringify({
@@ -232,7 +232,7 @@ test("sessionless watches use owner attribution while session watches retain the
     await limitedWatch.text();
     await f.pending();
     const ack = await f.app.fetch(
-      new Request(`${base}/api/operations/artifact_comments_ack`, {
+      new Request(`${base}/api/operations/doc_comments_ack`, {
         method: "POST",
         headers: { authorization: `Bearer ${limited}`, "content-type": "application/json" },
         body: JSON.stringify({
@@ -254,7 +254,7 @@ test("listening warns only push-capable agents that no Tower session can reach",
   const f = await fixture();
   try {
     const listen = (session_id: string, agent_type: string) =>
-      f.call("artifacts_listen", {
+      f.call("docs_listen", {
         artifact_id: f.artifact.id,
         operator_kind: "agent",
         agent_type,

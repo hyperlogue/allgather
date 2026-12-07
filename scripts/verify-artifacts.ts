@@ -17,12 +17,12 @@ const dir = mkdtempSync(join(tmpdir(), "allgather-artifact-ui-")),
   p = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
 try {
   const artifact = (await server.workspace.dispatch(
-    "artifacts_create",
+    "docs_create",
     { kind: "html", title: "Captured plan", operation_key: "create" },
     p,
   )) as { id: string };
   await server.workspace.dispatch(
-    "artifacts_publish",
+    "docs_publish",
     {
       artifact_id: artifact.id,
       expected_seq: 0,

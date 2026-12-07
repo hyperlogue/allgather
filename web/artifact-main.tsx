@@ -173,7 +173,7 @@ function Workspace() {
         onDeleted: () => {
           if (parent !== window)
             parent.postMessage({ type: "allgather-artifact-deleted", id }, location.origin);
-          else location.assign("/?view=artifacts");
+          else location.assign("/?view=library");
         },
       }}
     />

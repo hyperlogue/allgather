@@ -141,7 +141,7 @@ export class ArtifactStore {
     private readonly renderDocument: DocumentRenderer,
     private readonly clock: () => string = nowIso,
     private readonly isWatching: (id: string) => boolean = () => false,
-    private readonly generateArtifactId: () => string = () => `artifact_${artifactIdSuffix()}`,
+    private readonly generateArtifactId: () => string = () => `doc_${artifactIdSuffix()}`,
     private readonly access?: {
       artifact(id: string): boolean;
       project(id: string | null): boolean;

@@ -19,9 +19,9 @@ test("keeping the latest publication makes an independent copy and honors the or
   const call = <T>(name: Operation, input: Record<string, unknown>) =>
     w.dispatch(name, { operation_key: randomUUID(), ...input }, actor) as Promise<T>;
   try {
-    const a = await call<Artifact>("artifacts_create", { kind: "files", title: "Release brief" });
+    const a = await call<Artifact>("docs_create", { kind: "files", title: "Release brief" });
     for (const [i, content] of ["first", "second"].entries())
-      await call("artifacts_publish", {
+      await call("docs_publish", {
         artifact_id: a.id,
         expected_seq: i,
         content: {
@@ -35,12 +35,12 @@ test("keeping the latest publication makes an independent copy and honors the or
           ],
         },
       });
-    await expect(
-      call("artifacts_keep_latest", { artifact_id: a.id, expected_seq: 1 }),
-    ).rejects.toThrow("latest version");
+    await expect(call("docs_keep_latest", { artifact_id: a.id, expected_seq: 1 })).rejects.toThrow(
+      "latest version",
+    );
     const request = { artifact_id: a.id, expected_seq: 2, operation_key: "copy-v2" };
-    const result = await call<{ replacementId: string }>("artifacts_keep_latest", request);
-    expect(await call<typeof result>("artifacts_keep_latest", request)).toEqual(result);
+    const result = await call<{ replacementId: string }>("docs_keep_latest", request);
+    expect(await call<typeof result>("docs_keep_latest", request)).toEqual(result);
     const store = w.artifacts!.store;
     expect(store.versions(result.replacementId).map((v) => v.contentHash)).toEqual([
       store.version(a.id, 2).contentHash,
@@ -53,9 +53,9 @@ test("keeping the latest publication makes an independent copy and honors the or
     now = new Date("2026-01-03T00:00:00Z");
     await w.artifacts!.sweep();
     expect(store.get(a.id).state).toBe("trashed");
-    await call("artifacts_restore", { artifact_id: a.id });
+    await call("docs_restore", { artifact_id: a.id });
     expect(store.get(a.id).purgeAfter).toBeNull();
-    await call("artifacts_trash", { artifact_id: a.id });
+    await call("docs_trash", { artifact_id: a.id });
     now = new Date("2026-01-04T00:00:00Z");
     expect(store.get(a.id).purgeAfter).toBe("2026-01-04T00:00:00.000Z");
     expect(w.artifacts!.usage.gc({ dryRun: true }).candidates.map((v) => v.id)).toEqual([a.id]);

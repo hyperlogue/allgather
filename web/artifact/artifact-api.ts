@@ -111,7 +111,7 @@ export const artifactApi = {
       { expectedSeq, operationKey, comment },
     ),
   bulkTrash: (body: Omit<ArtifactBulkTrashBody, "actor">) =>
-    client().json<ArtifactBulkTrashResponse>("POST", "/api/artifacts/trash", {
+    client().json<ArtifactBulkTrashResponse>("POST", "/api/docs/trash", {
       ...body,
       actor: HUMAN_ACTOR,
     }),

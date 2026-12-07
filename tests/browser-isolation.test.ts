@@ -117,7 +117,7 @@ test("every application response carries the security headers, including pages a
       ["/health", {}, "DENY", "'none'"],
       ["/api/session", { headers: { origin: "https://elsewhere.example" } }, "DENY", "'none'"],
       ["/missing-route", { method: "POST" }, "DENY", "'none'"],
-      ["/artifact-workspace/artifact_x", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
+      ["/doc/artifact_x", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
       ["/oauth/authorize", {}, "DENY", "'none'"],
     ] as [string, RequestInit, string, string][]) {
       const response = await get(path, init),
@@ -161,7 +161,7 @@ test("session renewal reaches the browser on pages and API responses alike", asy
       await app.fetch(new Request(auth.baseUrl + path, { headers: { cookie } }))
     ).headers.getSetCookie();
   try {
-    for (const path of ["/", "/artifact-workspace/artifact_x", "/api/session"]) {
+    for (const path of ["/", "/doc/artifact_x", "/api/session"]) {
       age();
       expect([path, await renewal(path)]).toEqual([
         path,

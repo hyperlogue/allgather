@@ -104,8 +104,8 @@ try {
     await op('tasks_resolve',{task_id:done.id,expected_revision:done.revision});
     await op('sessions_declare',{target_session_id:'design-recorded-session',project_id:p.id,label:'Design verification',harness:'codex'});
     await op('session_transcript_import',{target_session_id:'design-recorded-session',source_key:'design-fixture',coverage:'partial',events:[{key:'message-1',kind:'agent_message',payload:{text:'The workspace shell is ready for review. This is synthetic verification content.'}}]});
-    const artifact=await op('artifacts_create',{kind:'html',title:'Workspace review',project_id:p.id});
-    await op('artifacts_publish',{artifact_id:artifact.id,expected_seq:0,content:{kind:'html',files:[{path:'index.html',mediaType:'text/html',base64:btoa('<h1>Workspace review</h1><p>Synthetic verification artifact.</p>')}]}});
+    const artifact=await op('docs_create',{kind:'html',title:'Workspace review',project_id:p.id});
+    await op('docs_publish',{artifact_id:artifact.id,expected_seq:0,content:{kind:'html',files:[{path:'index.html',mediaType:'text/html',base64:btoa('<h1>Workspace review</h1><p>Synthetic verification artifact.</p>')}]}});
     return {project:p.id,task:a.id,session:'design-recorded-session'};
   })()`);
   await b.command("Page.navigate", {

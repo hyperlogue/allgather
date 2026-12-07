@@ -31,9 +31,9 @@ test("version 41 stores drop resource versions without rewriting published files
   };
   try {
     let call = caller(workspace(db));
-    const artifact = await call<Artifact>("artifacts_create", { kind: "files", title: "Model" });
+    const artifact = await call<Artifact>("docs_create", { kind: "files", title: "Model" });
     for (const seq of [0, 1])
-      await call("artifacts_publish", { artifact_id: artifact.id, expected_seq: seq, content });
+      await call("docs_publish", { artifact_id: artifact.id, expected_seq: seq, content });
     db.close();
     const raw = new Database(path);
     raw.exec(
@@ -52,14 +52,14 @@ test("version 41 stores drop resource versions without rewriting published files
     ).toBeNull();
     const files = async (version_seq: number) =>
       (
-        await call<{ path: string; hash: string }[]>("artifacts_files", {
+        await call<{ path: string; hash: string }[]>("docs_files", {
           artifact_id: artifact.id,
           version_seq,
         })
       ).map(({ path, hash }) => ({ path, hash }));
     const [first, second] = [await files(1), await files(2)];
     expect(second).toEqual(first);
-    await call("artifacts_publish", { artifact_id: artifact.id, expected_seq: 2, content });
+    await call("docs_publish", { artifact_id: artifact.id, expected_seq: 2, content });
     expect(await files(3)).toEqual(first);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {

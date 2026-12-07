@@ -78,12 +78,12 @@ window.assetsReady = true;
 </script></body></html>`;
 let browser: Awaited<ReturnType<typeof browserSession>> | undefined;
 try {
-  const html = await dispatch<{ id: string }>("artifacts_create", {
+  const html = await dispatch<{ id: string }>("docs_create", {
     kind: "html",
     title: "Assets",
   });
   for (const expected_seq of [0, 1])
-    await dispatch("artifacts_publish", {
+    await dispatch("docs_publish", {
       artifact_id: html.id,
       expected_seq,
       content: {
@@ -102,9 +102,9 @@ try {
         ],
       },
     });
-  const files = await dispatch<{ id: string }>("artifacts_create", { kind: "files", title: "Bin" });
+  const files = await dispatch<{ id: string }>("docs_create", { kind: "files", title: "Bin" });
   const binary = Buffer.from([0, 1, 2, 3, 254, 255]);
-  await dispatch("artifacts_publish", {
+  await dispatch("docs_publish", {
     artifact_id: files.id,
     expected_seq: 0,
     content: {
@@ -134,7 +134,7 @@ try {
   };
   const open = async (id: string, query = "") => {
     await b.command("Page.navigate", {
-      url: `${running.settings.ownerUrl}/artifact-workspace/${id}${query}`,
+      url: `${running.settings.ownerUrl}/doc/${id}${query}`,
     });
     await b.until(`!!document.querySelector('[data-artifact-title]')`);
     await Bun.sleep(300);
@@ -330,11 +330,11 @@ try {
     modifiers: 8,
   });
   await b.until(
-    `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify(`allgather artifact comments ${html.id}`)})`,
+    `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify(`allgather doc comments ${html.id}`)})`,
   );
 
   await running.workspace.dispatch(
-    "artifacts_listen",
+    "docs_listen",
     {
       operation_key: crypto.randomUUID(),
       artifact_id: html.id,
@@ -393,7 +393,7 @@ try {
   await isolated.command("Page.navigate", { url: running.settings.ownerUrl });
   await browserPasskeyLogin(isolated, await fixtureLoginLink(join(root, "state")));
   await isolated.command("Page.navigate", {
-    url: `${running.settings.ownerUrl}/artifact-workspace/${html.id}?version=2`,
+    url: `${running.settings.ownerUrl}/doc/${html.id}?version=2`,
   });
   await isolated.until(`!!document.querySelector('[data-artifact-title]')`);
   await Bun.sleep(300);

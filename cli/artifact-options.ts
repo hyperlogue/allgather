@@ -42,8 +42,7 @@ const commands: Record<string, string> = {
   guide: "",
 };
 export function validateArtifactOptions(verb: string, p: string[], f: ArtifactFlags) {
-  if (!(verb in commands))
-    throw new Error("Unknown artifact command. Run allgather artifact guide.");
+  if (!(verb in commands)) throw new Error("Unknown artifact command. Run allgather doc guide.");
   const allowed = new Set(
     `${commands[verb]} json key url operator-name operator-kind agent-type session`.split(" "),
   );

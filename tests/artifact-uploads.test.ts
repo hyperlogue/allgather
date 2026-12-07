@@ -33,7 +33,7 @@ async function withWorkspace(
     (await w.dispatch(
       name,
       {
-        ...(operations[name].write && name !== "artifacts_upload"
+        ...(operations[name].write && name !== "docs_upload"
           ? { operation_key: randomUUID() }
           : {}),
         ...input,
@@ -41,7 +41,7 @@ async function withWorkspace(
       owner,
     )) as T;
   try {
-    const artifact = await call<Artifact>("artifacts_create", { kind: "files" });
+    const artifact = await call<Artifact>("docs_create", { kind: "files" });
     await run({
       w,
       root,
@@ -51,12 +51,12 @@ async function withWorkspace(
       },
       call,
       upload: (bytes) =>
-        call<ArtifactUpload>("artifacts_upload", {
+        call<ArtifactUpload>("docs_upload", {
           artifact_id: artifact.id,
           data: Buffer.from(bytes).toString("base64"),
         }),
       publish: (seq, files, key) =>
-        call<ArtifactVersion>("artifacts_publish", {
+        call<ArtifactVersion>("docs_publish", {
           artifact_id: artifact.id,
           expected_seq: seq,
           content: { kind: "files", files },
@@ -105,9 +105,7 @@ test("staged parts assemble into published files that match inline bytes", () =>
     const hash = (path: string) => files.find((file) => file.path === path)?.hash;
     expect(hash("doc.md")).toBeString();
     expect(hash("doc.md")).toBe(hash("inline.md"));
-    expect(w.all("SELECT * FROM audit_operations WHERE operation = 'artifacts_upload'")).toEqual(
-      [],
-    );
+    expect(w.all("SELECT * FROM audit_operations WHERE operation = 'docs_upload'")).toEqual([]);
   }));
 
 test("publication rejects repeated parts, undersized parts and stale requests before writing", () =>

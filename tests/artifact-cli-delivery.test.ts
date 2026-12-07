@@ -14,7 +14,7 @@ test("uncertain first publication reports the original publication key and retri
     operator: { operator_kind: "user" },
     call: async (name: string, input: Record<string, unknown>) => {
       requests.push({ name, input });
-      if (name === "artifacts_create") return { id: "artifact_fixture" };
+      if (name === "docs_create") return { id: "artifact_fixture" };
       throw new Error("Lost response");
     },
   } as unknown as Client;
@@ -46,7 +46,7 @@ test("targeted reply failures retain the original publication and anchor guards"
     request: async () =>
       Response.json({ id: "thread", artifactId: "artifact", anchor: { revision: 7 } }),
     call: async (name: string, input: Record<string, unknown>) => {
-      if (name === "artifacts_get") return { versions: [{ seq: 3 }] };
+      if (name === "docs_get") return { versions: [{ seq: 3 }] };
       calls.push(input);
       throw new Error("Lost reply response");
     },
@@ -88,8 +88,7 @@ test("failed stdout never acknowledges or subscribes; failed subscription only w
       }),
     call: async (name: string) => {
       calls.push(name);
-      if (name === "artifacts_listen")
-        throw new AppError("forbidden", "No notification scope", 403);
+      if (name === "docs_listen") throw new AppError("forbidden", "No notification scope", 403);
     },
   } as unknown as Client;
   const output = spyOn(process.stdout, "write").mockImplementation(((
@@ -107,7 +106,7 @@ test("failed stdout never acknowledges or subscribes; failed subscription only w
     expect(calls).toEqual([]);
     outputFails = false;
     await artifactCommand(client, ["artifact", "comments", "artifact"], {});
-    expect(calls).toEqual(["artifact_comments_ack", "artifacts_listen"]);
+    expect(calls).toEqual(["doc_comments_ack", "docs_listen"]);
     expect(error.mock.calls[0][0]).toContain("subscription failed");
     calls.length = 0;
     await artifactCommand(client, ["artifact", "comments", "artifact"], { all: true });
@@ -135,7 +134,7 @@ test("watch gives trash priority during output and leaves the snapshot unacknowl
             acknowledgment: { expectedFingerprint: "snapshot" },
           }),
     call: async (name: string) => {
-      if (name === "artifacts_get") return { state: trashed ? "trashed" : "active" };
+      if (name === "docs_get") return { state: trashed ? "trashed" : "active" };
       writes.push(name);
     },
   } as unknown as Client;

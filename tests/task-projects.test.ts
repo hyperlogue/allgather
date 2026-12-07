@@ -41,7 +41,7 @@ test("fallback is available immediately, inferred from context, and retry-safe",
     );
     const explicit = call<Task>("tasks_create", { title: "Explicit", project_id: existing.id });
     expect(
-      call<Task>("tasks_create", { title: "Discovered", discovered_from: explicit.id }).project_id,
+      call<Task>("tasks_create", { title: "Discovered", origin_id: explicit.id }).project_id,
     ).toBe(existing.id);
     const plan = call<{ tasks: Task[] }>("tasks_plan_create", {
       tasks: [

@@ -38,36 +38,40 @@ const app = "https://allgather.example";
 
 test("artifact links on the app origin open in the artifact workspace", () => {
   expect(
-    previewLinkAction(`${app}/artifact-workspace/artifact_Zs9AH?version=2#plan`, false, app),
+    previewLinkAction(`${app}/doc/doc_Zs9AH123456789abcdefgh?version=2#plan`, false, app),
   ).toEqual({
     kind: "artifact",
-    id: "artifact_Zs9AH",
-    href: "/artifact-workspace/artifact_Zs9AH?version=2#plan",
+    id: "doc_Zs9AH123456789abcdefgh",
+    href: "/doc/doc_Zs9AH123456789abcdefgh?version=2#plan",
   });
   expect(
-    previewLinkAction(`${app}/?view=artifacts&artifact=artifact_Zs9AH&version=3&x=1#a`, false, app),
+    previewLinkAction(
+      `${app}/?view=library&doc=doc_Zs9AH123456789abcdefgh&version=3&x=1#a`,
+      false,
+      app,
+    ),
   ).toEqual({
     kind: "artifact",
-    id: "artifact_Zs9AH",
-    href: "/artifact-workspace/artifact_Zs9AH?version=3#a",
+    id: "doc_Zs9AH123456789abcdefgh",
+    href: "/doc/doc_Zs9AH123456789abcdefgh?version=3#a",
   });
 });
 
 test("links leaving the app origin need confirmation", () => {
   for (const href of [
-    "https://elsewhere.example/artifact-workspace/artifact_Zs?d=secret",
-    "http://allgather.example/artifact-workspace/artifact_Zs",
-    "https://allgather.example:8443/artifact-workspace/artifact_Zs",
+    "https://elsewhere.example/doc/artifact_Zs?d=secret",
+    "http://allgather.example/doc/artifact_Zs",
+    "https://allgather.example:8443/doc/artifact_Zs",
   ])
     expect(previewLinkAction(href, false, app)).toEqual({ kind: "open", href, confirm: true });
 });
 
 test("same-origin links in a new tab or outside artifact routes open without confirmation", () => {
   for (const [href, newTab] of [
-    [`${app}/artifact-workspace/artifact_Zs`, true],
-    [`${app}/api/artifacts`, false],
+    [`${app}/doc/artifact_Zs`, true],
+    [`${app}/api/docs`, false],
     [`${app}/?view=tasks`, false],
-    [`${app}/artifact-workspace/not-an-artifact`, false],
+    [`${app}/doc/not-an-artifact`, false],
   ] as const)
     expect(previewLinkAction(href, newTab, app)).toEqual({ kind: "open", href, confirm: false });
 });

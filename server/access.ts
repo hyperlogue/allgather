@@ -234,7 +234,7 @@ export class Access {
   }
   inputs(name: Operation, a: Input) {
     if (!this.restricted || name.startsWith("requests_")) return;
-    if (["audit_list", "storage_get", "artifacts_gc", "artifacts_usage"].includes(name))
+    if (["audit_list", "storage_get", "docs_gc", "docs_usage"].includes(name))
       this.require(this.global());
     if (["roles_create", "roles_update", "roles_delete"].includes(name))
       this.require(this.project(null));
@@ -256,7 +256,7 @@ export class Access {
         this.row("SELECT id FROM agent_sessions WHERE id=?", a.target_session_id))
     )
       this.require(this.session(a.target_session_id));
-    if (name === "session_launch" || name === "sessions_declare" || name === "artifacts_create")
+    if (name === "session_launch" || name === "sessions_declare" || name === "docs_create")
       this.require(this.project(this.initialProject(a)));
     if (typeof a.artifact_id === "string") this.require(this.artifact(a.artifact_id));
     for (const [field, kind] of [
@@ -302,7 +302,7 @@ export class Access {
       );
       this.require(!!row && this.task(row.task_id));
     }
-    if (name === "artifacts_edit") {
+    if (name === "docs_edit") {
       const project = (a.input as Input)?.projectId;
       if (project !== undefined)
         this.require(this.project(project === null ? null : String(project)));

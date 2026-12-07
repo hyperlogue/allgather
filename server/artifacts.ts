@@ -141,7 +141,7 @@ export class Artifacts {
     this.w.task(String(a.task_id));
     const v = value as Input;
     const target = v.artifactId && v.seq ? `${v.artifactId}@${v.seq}` : String(v.id);
-    this.w.graph.add("produces", String(a.task_id), target);
+    this.w.graph.add("originated_from", target, String(a.task_id));
   }
   async run(name: Operation, input: unknown, p: Principal): Promise<unknown> {
     const definition = operations[name];
@@ -154,7 +154,7 @@ export class Artifacts {
     this.w.access.inputs(name, a);
     try {
       if (!definition.write) return await this.read(name, a);
-      if (name === "artifacts_upload") {
+      if (name === "docs_upload") {
         const bytes = Buffer.from(String(a.data), "base64");
         if (bytes.toString("base64") !== a.data)
           throw new AppError("invalid_input", "Upload data must be canonical base64");
@@ -164,7 +164,7 @@ export class Artifacts {
       if (a.task_id && (!can(p, "tasks:read") || !can(p, "tasks:write")))
         throw new AppError("forbidden", "Task evidence links require task read/write access", 403);
       if (
-        name === "artifact_threads_edit" &&
+        name === "doc_threads_edit" &&
         (a.input as Input).status !== undefined &&
         (p.inlet === "mcp" || !can(p, "admin"))
       )
@@ -183,7 +183,7 @@ export class Artifacts {
           applied = true;
           const result = work() ?? null;
           this.register(result);
-          if (name === "artifacts_publish" && autoListen)
+          if (name === "docs_publish" && autoListen)
             this.notifications.subscribe(
               String(a.artifact_id),
               actor,
@@ -191,16 +191,15 @@ export class Artifacts {
               "fallback",
               String(a.operation_key),
             );
-          if (name === "artifacts_create" || name === "artifacts_publish")
-            this.taskLink(a, result, p);
+          if (name === "docs_create" || name === "docs_publish") this.taskLink(a, result, p);
           return result;
         }) as T;
         committed = true;
         return result;
       };
       let value: unknown;
-      if (name === "artifacts_trash" || name === "artifacts_keep_latest") {
-        const keepLatest = name === "artifacts_keep_latest";
+      if (name === "docs_trash" || name === "docs_keep_latest") {
+        const keepLatest = name === "docs_keep_latest";
         if (keepLatest && !can(p, "artifacts:contribute"))
           throw new AppError(
             "forbidden",
@@ -258,12 +257,12 @@ export class Artifacts {
         });
       } else if (
         [
-          "artifacts_publish",
-          "artifact_threads_add",
-          "artifact_threads_edit",
-          "artifact_comments_add",
-          "artifact_comments_edit",
-          "artifact_threads_reanchor",
+          "docs_publish",
+          "doc_threads_add",
+          "doc_threads_edit",
+          "doc_comments_add",
+          "doc_comments_edit",
+          "doc_threads_reanchor",
         ].includes(name)
       ) {
         value = await this.asyncWrite(name, a, actor, commit, p);
@@ -271,12 +270,11 @@ export class Artifacts {
       } else {
         value = commit(() => this.write(name, a, actor, p));
       }
-      if (name === "artifacts_delete") this.previews.revokeArtifact(String(a.artifact_id));
-      if (name === "artifacts_gc" && !(a.input as Input).dryRun) await this.collectBlobs();
+      if (name === "docs_delete") this.previews.revokeArtifact(String(a.artifact_id));
+      if (name === "docs_gc" && !(a.input as Input).dryRun) await this.collectBlobs();
       if (applied) this.watches.changed(name, a, actor);
       const listenWarning =
-        actor.sessionId &&
-        (name === "artifacts_listen" || (name === "artifacts_publish" && autoListen))
+        actor.sessionId && (name === "docs_listen" || (name === "docs_publish" && autoListen))
           ? this.notifications.pushWarning(actor.sessionId)
           : null;
       return listenWarning && value && typeof value === "object"
@@ -299,7 +297,7 @@ export class Artifacts {
   }
   private read(name: Operation, a: Input): unknown {
     const id = String(a.artifact_id);
-    if (name === "artifacts_list")
+    if (name === "docs_list")
       return this.w.page(
         this.store.list({
           state: a.state as "active" | "trashed" | undefined,
@@ -309,9 +307,9 @@ export class Artifacts {
         }),
         a,
       );
-    if (name === "artifacts_get") return this.detail(id);
-    if (name === "artifacts_files") return this.store.files(id, Number(a.version_seq));
-    if (name === "artifacts_read_file")
+    if (name === "docs_get") return this.detail(id);
+    if (name === "docs_files") return this.store.files(id, Number(a.version_seq));
+    if (name === "docs_read_file")
       return this.readLines(
         id,
         Number(a.version_seq),
@@ -319,16 +317,16 @@ export class Artifacts {
         Number(a.start_line),
         Number(a.limit),
       );
-    if (name === "artifact_comments_get") return this.conversations.comment(String(a.comment_id));
-    if (name === "artifact_comments_fetch")
+    if (name === "doc_comments_get") return this.conversations.comment(String(a.comment_id));
+    if (name === "doc_comments_fetch")
       return this.conversations.snapshot(id, a.threads as string[] | undefined);
-    if (name === "artifacts_watchers") return this.notifications.watchers(id);
-    if (name === "artifacts_viewed") return this.store.viewed(id);
-    if (name === "artifacts_usage") {
+    if (name === "docs_watchers") return this.notifications.watchers(id);
+    if (name === "docs_viewed") return this.store.viewed(id);
+    if (name === "docs_usage") {
       this.w.access.require(this.w.access.global());
       return this.usage.stat(a.window as "daily" | "weekly");
     }
-    if (name === "artifacts_search")
+    if (name === "docs_search")
       return this.search.search({
         q: String(a.query),
         projects: this.w.projectScope(a) ?? undefined,
@@ -371,7 +369,7 @@ export class Artifacts {
   ) {
     const input = { ...((a.input as Input) ?? {}), actor, operationKey: a.operation_key };
     switch (name) {
-      case "artifacts_publish":
+      case "docs_publish":
         return this.store.publish(
           String(a.artifact_id),
           {
@@ -386,15 +384,15 @@ export class Artifacts {
           commit,
           p.id,
         );
-      case "artifact_threads_add":
+      case "doc_threads_add":
         return this.conversations.add(String(a.artifact_id), input, commit);
-      case "artifact_threads_edit":
+      case "doc_threads_edit":
         return this.conversations.update(String(a.thread_id), input, commit);
-      case "artifact_comments_add":
+      case "doc_comments_add":
         return this.conversations.addComment(String(a.thread_id), input, commit);
-      case "artifact_comments_edit":
+      case "doc_comments_edit":
         return this.conversations.updateComment(String(a.comment_id), input, commit);
-      case "artifact_threads_reanchor":
+      case "doc_threads_reanchor":
         return this.conversations.anchors.reanchor(String(a.artifact_id), input, commit);
       default:
         throw new AppError("not_found", "Unknown asynchronous artifact mutation", 404);
@@ -403,7 +401,7 @@ export class Artifacts {
   private write(name: Operation, a: Input, actor: ArtifactActor, p: Principal): unknown {
     const id = String(a.artifact_id);
     switch (name) {
-      case "artifacts_create":
+      case "docs_create":
         return this.store.create({
           kind: a.kind,
           title: a.title,
@@ -412,13 +410,13 @@ export class Artifacts {
           projectId: this.w.access.initialProject(a),
           remoteUrl: a.remote_url,
         });
-      case "artifacts_edit":
+      case "docs_edit":
         return this.store.edit(id, a.input);
-      case "artifacts_delete":
+      case "docs_delete":
         this.notifications.cancelQueued(id, "Artifact deleted before notification dispatch");
         this.store.delete(id);
         return { deleted: true, id };
-      case "artifacts_restore":
+      case "docs_restore":
         return {
           ...this.lifecycle
             .prepare(id, {
@@ -429,7 +427,7 @@ export class Artifacts {
             .commit(),
           notification: { state: "none" },
         };
-      case "artifacts_listen":
+      case "docs_listen":
         return this.notifications.subscribe(
           id,
           actor,
@@ -437,30 +435,30 @@ export class Artifacts {
           a.mode as "explicit" | "fallback",
           String(a.operation_key),
         );
-      case "artifacts_unlisten":
+      case "docs_unlisten":
         return this.notifications.unlisten(id, actor);
-      case "artifacts_submit":
+      case "docs_submit":
         return { notification: this.notifications.enqueue(id, "submitted") };
-      case "artifact_threads_delete":
+      case "doc_threads_delete":
         this.conversations.delete(String(a.thread_id), actor);
         return { deleted: true, id: a.thread_id };
-      case "artifact_threads_claim":
+      case "doc_threads_claim":
         if (actor.role !== "agent")
           throw new AppError("agent_required", "Review claims belong to agent sessions");
         return this.conversations.claim(a.thread_ids as string[], actor.sessionId);
-      case "artifact_threads_release":
+      case "doc_threads_release":
         if (actor.role !== "agent")
           throw new AppError("agent_required", "Review claims belong to agent sessions");
         this.conversations.release(a.thread_ids as string[], actor.sessionId);
         return { released: a.thread_ids };
-      case "artifact_comments_ack":
+      case "doc_comments_ack":
         return this.conversations.acknowledge(
           id,
           a.receipt as unknown as ArtifactCommentAcknowledgment,
         );
-      case "artifacts_gc":
+      case "docs_gc":
         return this.usage.gc(a.input);
-      case "artifacts_mark_viewed":
+      case "docs_mark_viewed":
         this.store.setViewed(id, a.input);
         return { updated: true };
       default:
@@ -487,7 +485,7 @@ export class Artifacts {
     );
     for (const row of expired) {
       this.w.execute(
-        "artifacts_delete",
+        "docs_delete",
         {
           artifact_id: row.id,
           operator_kind: "user",

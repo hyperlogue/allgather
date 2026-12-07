@@ -34,7 +34,7 @@ test("CLI consumes fragmented SSE results in one request and closes the stream",
   expect(await watchArtifact(f.client, "artifact", 5)).toEqual({ result: "superseded" });
   expect(f.requests).toHaveLength(1);
   expect(f.requests[0]).toMatchObject([
-    "/api/artifacts/artifact/watch",
+    "/api/docs/artifact/watch",
     { operator_kind: "user", timeout_ms: 5000 },
     { stream: true },
   ]);

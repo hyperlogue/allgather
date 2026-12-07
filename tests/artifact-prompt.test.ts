@@ -83,7 +83,7 @@ test("fetched comments name each image once and list the download command once",
   expect(prompt).toContain("[image2] image second · png 10×10");
   expect(prompt).toContain("[image1] image comment_image");
   expect(prompt).not.toContain("bytes");
-  expect(prompt.match(/allgather artifact image/g)).toHaveLength(1);
+  expect(prompt.match(/allgather doc image/g)).toHaveLength(1);
   expect(prompt).toContain(
     'Locator: {"selector":"h1","quote":"Original title","route":"#overview"}',
   );
@@ -109,7 +109,7 @@ test("follow-ups mention a viewing context only when it differs from the thread 
   expect(prompt).toContain("(follow-up)");
   expect(prompt).toContain("Moved to (anchor revision 2): Version 3 · source · index.md");
   expect(prompt).not.toContain("Viewing:");
-  expect(prompt).toContain(`Earlier messages: allgather artifact show ${detail.id}`);
+  expect(prompt).toContain(`Earlier messages: allgather doc show ${detail.id}`);
   item.comments[1]!.context = { versionSeq: 1, representation: "rendered" };
   expect(buildArtifactPrompt(detail, [item], true)).toContain("Viewing: Version 1 · rendered");
 });

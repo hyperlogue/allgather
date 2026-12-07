@@ -128,8 +128,8 @@ export function createApp(
   });
   app.use("*", async (c, next) => {
     const publication =
-      c.req.path === "/api/operations/artifacts_publish" ||
-      (/^\/api\/artifacts\/[^/]+\/versions$/.test(c.req.path) && c.req.method === "POST");
+      c.req.path === "/api/operations/docs_publish" ||
+      (/^\/api\/docs\/[^/]+\/versions$/.test(c.req.path) && c.req.method === "POST");
     if (publication) {
       const p = auth.principal(c.req.raw);
       if (!p || !can(p, "artifacts:contribute"))
@@ -634,7 +634,7 @@ export function createApp(
     return mcpResponse(c.req.raw, workspace, principal);
   });
   app.route("/", artifactApi(workspace, auth, updates));
-  app.get("/artifact-workspace/:id", async (c) => {
+  app.get("/doc/:id", async (c) => {
     if (!auth.principal(c.req.raw)) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     const page = await (options.assets?.(c.req.raw) ?? c.text("Not found", 404));
     const headers = new Headers(page.headers);

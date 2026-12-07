@@ -114,15 +114,14 @@ export class ArtifactWatches {
       watch.finish(terminal);
       return;
     }
-    if (name === "artifacts_listen" && input.mode === "explicit")
-      watch.finish({ result: "superseded" });
+    if (name === "docs_listen" && input.mode === "explicit") watch.finish({ result: "superseded" });
     else if (
-      name === "artifacts_unlisten" &&
+      name === "docs_unlisten" &&
       actor.role === watch.info.actor.role &&
       actor.sessionId === watch.info.actor.sessionId
     )
       watch.finish({ result: "cancelled" });
-    else if (name === "artifacts_submit" && this.artifacts.conversations.hasPending(id))
+    else if (name === "docs_submit" && this.artifacts.conversations.hasPending(id))
       watch.finish({ result: "comments" });
   }
 }

@@ -19,12 +19,12 @@ const owner = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] 
 const body = `<!doctype html><html><body><h1 id="title">Storage review</h1><section><p id="paragraph">Select this review evidence.</p></section><button id="export">Export</button><iframe srcdoc="&lt;script&gt;window.childInitial=localStorage.getItem('value');window.childReady=true&lt;/script&gt;"></iframe><script>window.initialValue=localStorage.getItem('value');window.privateValue=localStorage.getItem('application-secret');window.storageReady=true;document.querySelector('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['exported review'],{type:'text/plain'}));a.download='review.txt';a.click()};</script></body></html>`;
 const create = async () => {
   const artifact = (await running.workspace.dispatch(
-    "artifacts_create",
+    "docs_create",
     { kind: "html", title: "Storage review", operation_key: crypto.randomUUID() },
     owner,
   )) as { id: string };
   await running.workspace.dispatch(
-    "artifacts_publish",
+    "docs_publish",
     {
       artifact_id: artifact.id,
       expected_seq: 0,
@@ -67,7 +67,7 @@ try {
   };
   const open = async (id: string) => {
     await b.command("Page.navigate", {
-      url: `${running.settings.ownerUrl}/artifact-workspace/${id}`,
+      url: `${running.settings.ownerUrl}/doc/${id}`,
     });
     await b.until(
       `!!document.querySelector('[aria-label="Capture area"]')||!![...document.querySelectorAll('button')].find(b=>b.textContent==='Accept risk and continue')`,
@@ -175,7 +175,7 @@ try {
   mkdirSync("workspace/browser", { recursive: true });
   writeFileSync("workspace/browser/parity.png", Buffer.from(String(screenshot.data), "base64"));
   await running.workspace.dispatch(
-    "artifacts_delete",
+    "docs_delete",
     { artifact_id: first, operation_key: crypto.randomUUID() },
     owner,
   );

@@ -16,6 +16,7 @@ import { type ArtifactCommit, ArtifactStore } from "./artifact-store.ts";
 import { ArtifactUsageStore } from "./artifact-usage.ts";
 import { ArtifactWatches } from "./artifact-watches.ts";
 import type { BlobStore } from "./blobs.ts";
+import type { PageEdit } from "./library-pages.ts";
 import { PreviewHost } from "./preview-host.ts";
 import { previewSupport } from "./preview-support.ts";
 import { WorkerRecords } from "./worker-records.ts";
@@ -317,6 +318,12 @@ export class Artifacts {
         }),
         a,
       );
+    if (name === "docs_page_get")
+      return this.store.pages.read(
+        id,
+        a.version_seq as number | undefined,
+        a.vector as string | undefined,
+      );
     if (name === "docs_get") return this.detail(id);
     if (name === "docs_files") return this.store.files(id, Number(a.version_seq));
     if (name === "docs_read_file")
@@ -412,6 +419,22 @@ export class Artifacts {
   private write(name: Operation, a: Input, actor: ArtifactActor, p: Principal): unknown {
     const id = String(a.artifact_id);
     switch (name) {
+      case "docs_page_edit":
+        return this.store.pages.edit(id, Number(a.expected_revision), a.edits as PageEdit[]);
+      case "docs_page_sync":
+        if (p.inlet !== "browser" || actor.role !== "human")
+          throw new AppError("forbidden", "Agents must submit a revision-checked batch", 403);
+        return this.store.pages.sync(id, String(a.update));
+      case "docs_snapshot":
+        return this.store.pages.snapshot(
+          id,
+          Number(a.expected_revision),
+          actor,
+          String(a.operation_key),
+          a.label as string | undefined,
+        );
+      case "docs_restore_snapshot":
+        return this.store.pages.restore(id, Number(a.expected_revision), Number(a.version_seq));
       case "docs_tag":
         this.store.requireActive(id);
         this.store.tags.set(id, String(a.tag), a.assigned === true);

@@ -14,6 +14,8 @@ import {
 } from "../../shared/artifacts.ts";
 import { hasMessageContent } from "../../shared/attachments.ts";
 import type { PreviewLocateState } from "../../shared/preview-protocol.ts";
+import { LibraryPage } from "../library-page.tsx";
+import { ReviewForm } from "../library-review.tsx";
 import { artifactComposerField, focusArtifactComposer } from "./artifact-composer-keys.ts";
 import { artifactDrafts, useArtifactNoteOpen, useHasArtifactNote } from "./artifact-drafts.ts";
 import {
@@ -210,6 +212,7 @@ function Workspace({
         }
       : restored;
   });
+  const [reviewSeq, setReviewSeq] = useState<number | null>(null);
   const [entry] = useState(initialEntry);
   const [activeCommentId, setActiveCommentId] = useState(entry?.commentId ?? null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -377,6 +380,12 @@ function Workspace({
     setPopoverThread(null);
   }, []);
   const selectVersion = (versionSeq: number | null) => {
+    if (detail.kind === "page" && persistLocation) {
+      const url = new URL(location.href);
+      if (versionSeq === null) url.searchParams.delete("version");
+      else url.searchParams.set("version", String(versionSeq));
+      history.pushState(null, "", url);
+    }
     comparison.close(false);
     changeView({ versionSeq, path: null, representation: artifactRepresentation(detail.kind) });
     setActivePath(null);
@@ -896,7 +905,7 @@ function Workspace({
       ? { layoutToggle: () => setDiffLayout(layout === "split" ? "unified" : "split") }
       : {}),
   });
-  const toolbar = detail.kind !== "html" && (
+  const toolbar = detail.kind !== "html" && detail.kind !== "page" && (
     <div ref={toolbarRef} className="sticky top-0 z-20">
       <PaneToolbar
         hasFiles={paths.length > 0}
@@ -1016,8 +1025,22 @@ function Workspace({
         captureRef={setCaptureContainer}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       />
+      {detail.state === "active" &&
+        version &&
+        (detail.kind !== "page" || view.versionSeq !== null) && (
+          <button
+            className="self-start px-3 text-sm"
+            type="button"
+            onClick={() => setReviewSeq(version.seq)}
+          >
+            Request review of v{version.seq}
+          </button>
+        )}
+      {reviewSeq !== null && (
+        <ReviewForm doc={detail} initial={reviewSeq} close={() => setReviewSeq(null)} />
+      )}
       <main ref={splitRef} className="relative flex min-h-0 flex-1">
-        {!mobile && !comparison.active && detail.kind !== "html" && (
+        {!mobile && !comparison.active && detail.kind !== "html" && detail.kind !== "page" && (
           <FileBrowser
             files={paths}
             defaultCollapsed={detail.kind === "files" && paths.length === 1}
@@ -1076,7 +1099,16 @@ function Workspace({
                     {failure.message}
                   </p>
                 )}
-                {!version ? (
+                {detail.kind === "page" ? (
+                  <LibraryPage
+                    key={`${detail.id}:${view.versionSeq ?? "current"}`}
+                    id={detail.id}
+                    seq={view.versionSeq}
+                    active={detail.state === "active"}
+                    select={selectVersion}
+                    onReview={setReviewSeq}
+                  />
+                ) : !version ? (
                   <p className="p-6 text-sm text-neutral-500">
                     {view.versionSeq === null
                       ? t("artifactPage.noVersionHasBeenPublishedYet")

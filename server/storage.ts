@@ -30,7 +30,7 @@ import { migrateCredentials, migratePasskeys } from "./credential-migration.ts";
 import { migrateDesign } from "./design-migration.ts";
 import { migrateFallbackProject } from "./fallback-project-migration.ts";
 import { migrateGraphTombstones } from "./graph-migration.ts";
-import { migrateLibraryTrash } from "./library-migration.ts";
+import { migrateLibraryTrash, migratePages } from "./library-migration.ts";
 import { migrateNotifications } from "./notification-migration.ts";
 import { migrateSessionIdentity } from "./session-identity-migration.ts";
 import { migrateSessions } from "./session-migration.ts";
@@ -40,7 +40,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 46;
+export const SCHEMA_VERSION = 47;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -369,6 +369,7 @@ function initializeDatabase(db: Database, path: string) {
     ); CREATE INDEX IF NOT EXISTS documents_by_tag ON document_tags(tag_id,document_id);
     PRAGMA user_version=46;`),
     ).immediate();
+  if (version < 47) migratePages(db);
   return db;
 }
 export function setting(db: Database, key: string) {

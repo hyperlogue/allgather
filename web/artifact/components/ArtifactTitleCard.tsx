@@ -66,6 +66,7 @@ export function ArtifactTitleCard({ detail }: { detail: ArtifactDetail }) {
   const latest = detail.versions.at(-1);
   const now = Date.now();
   const kind = {
+    page: "Page",
     html: t("kindIcon.htmlArtifact"),
     files: t("kindIcon.filesArtifact"),
     diff: t("kindIcon.diffArtifact"),

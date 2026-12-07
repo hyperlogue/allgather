@@ -29,6 +29,7 @@ import { nowIso } from "./artifact-clock.ts";
 import { ArtifactProjects } from "./artifact-projects.ts";
 import type { StoredResource } from "./artifact-resources.ts";
 import { BlobSpaceError, type BlobStore, hashBytes, type StoredBlob } from "./blobs.ts";
+import { LibraryPages } from "./library-pages.ts";
 import { LibraryTags, tagClause } from "./library-tags.ts";
 import {
   completePublication,
@@ -111,6 +112,7 @@ function versionFromRow(row: VersionRow): ArtifactVersion {
         entrypoint: row.entrypoint!,
         fileCount: row.file_count!,
       };
+    case "page":
     case "diff":
       return { ...metadata, kind: row.kind, entrypoint: null, fileCount: null };
   }
@@ -133,6 +135,7 @@ const artifactIdSuffix = customAlphabet(
 // this module never opens a database or resolves a publisher's working tree.
 // The supplied connection has the artifact schema and foreign_keys enabled.
 export class ArtifactStore {
+  readonly pages: LibraryPages;
   readonly tags: LibraryTags;
   readonly attachments: ArtifactAttachments;
   orphaned = false;
@@ -151,6 +154,7 @@ export class ArtifactStore {
       session(id: string): boolean;
     },
   ) {
+    this.pages = new LibraryPages(db, this, clock);
     this.tags = new LibraryTags(db);
     this.attachments = new ArtifactAttachments(db, blobs, clock);
     this.projectStore = new ArtifactProjects(db);
@@ -205,8 +209,13 @@ export class ArtifactStore {
 
   create(value: unknown): Artifact {
     const body = requireObject(value, "Artifact");
-    if (body.kind !== "files" && body.kind !== "html" && body.kind !== "diff") {
-      throw new ArtifactError("Artifact kind must be files, html, or diff");
+    if (
+      body.kind !== "files" &&
+      body.kind !== "html" &&
+      body.kind !== "diff" &&
+      body.kind !== "page"
+    ) {
+      throw new ArtifactError("Document kind must be files, html, diff, or page");
     }
     const kind = body.kind;
     const author = this.validateActor(body.actor);
@@ -241,6 +250,7 @@ export class ArtifactStore {
               time,
             ).changes
           ) {
+            if (kind === "page") this.pages.create(id);
             for (const tag of (body.tags as string[] | undefined) ?? [])
               this.tags.set(id, tag, true);
             return this.get(id);
@@ -425,6 +435,7 @@ export class ArtifactStore {
     this.db
       .query("UPDATE artifact_versions SET published_at=? WHERE artifact_id=? AND seq=1")
       .run(now, copy.id);
+    if (source.kind === "page") this.pages.copy(id, seq, copy.id);
     return this.get(copy.id);
   }
 

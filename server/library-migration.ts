@@ -50,3 +50,50 @@ export function migrateLibraryTrash(db: Database) {
     db.exec("PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON");
   }
 }
+
+export function migratePages(db: Database) {
+  db.exec("PRAGMA foreign_keys=OFF; PRAGMA legacy_alter_table=ON");
+  try {
+    db.transaction(() => {
+      for (const table of [
+        "artifacts",
+        "artifact_versions",
+        "threads",
+        "comments",
+        "thread_anchors",
+        "thread_placements",
+      ]) {
+        const schema = db
+          .query<{ sql: string }, [string]>(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name=?",
+          )
+          .get(table)!.sql;
+        if (!schema.includes("('files', 'html', 'diff')")) continue;
+        const dependent = db
+          .query<{ sql: string }, [string]>(
+            "SELECT sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name",
+          )
+          .all(table);
+        const expanded = schema
+          .replace(/CREATE TABLE "?\w+"?/, `CREATE TABLE new_${table}`)
+          .replaceAll("('files', 'html', 'diff')", "('files', 'html', 'diff', 'page')")
+          .replace(
+            "(kind = 'diff' AND entrypoint IS NULL",
+            "(kind = 'page' AND entrypoint IS NULL AND file_count IS NULL AND patch_body IS NULL) OR (kind = 'diff' AND entrypoint IS NULL",
+          );
+        db.exec(expanded);
+        db.exec(
+          `INSERT INTO new_${table} SELECT * FROM ${table}; DROP TABLE ${table}; ALTER TABLE new_${table} RENAME TO ${table}`,
+        );
+        for (const { sql } of dependent) db.exec(sql);
+      }
+      db.exec(`CREATE TABLE IF NOT EXISTS document_pages(document_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE, revision INTEGER NOT NULL,state BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS page_snapshots(document_id TEXT NOT NULL,seq INTEGER NOT NULL,revision INTEGER NOT NULL,state BLOB NOT NULL,PRIMARY KEY(document_id,seq),FOREIGN KEY(document_id,seq) REFERENCES artifact_versions(artifact_id,seq) ON DELETE CASCADE);
+      PRAGMA user_version=47;`);
+      if (db.query("PRAGMA foreign_key_check").get())
+        throw new Error("Page foreign key check failed");
+    }).immediate();
+  } finally {
+    db.exec("PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON");
+  }
+}

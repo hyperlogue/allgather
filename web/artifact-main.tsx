@@ -128,17 +128,6 @@ function Workspace() {
                 <Button
                   variant="ghost"
                   className="w-full justify-start"
-                  disabled={detail.state === "trashed"}
-                  onClick={() => {
-                    close();
-                    libraryAction("publish");
-                  }}
-                >
-                  Publish version
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start"
                   onClick={() => {
                     close();
                     libraryAction("context");

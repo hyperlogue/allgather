@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Artifact, ArtifactDetail, ArtifactVersion } from "../shared/artifacts.ts";
+import type { Artifact, ArtifactDetail } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog } from "./context.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
-import { ReviewForm } from "./library-review.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import {
   Button,
@@ -14,168 +13,51 @@ import {
   Dialog,
   EmptyState,
   ErrorText,
-  FileInput,
   PageHeading,
   Segmented,
-  Select,
   useAction,
 } from "./ui.tsx";
 
-async function encode(file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let data = "";
-  for (let at = 0; at < bytes.length; at += 8192)
-    data += String.fromCharCode(...bytes.subarray(at, at + 8192));
-  return btoa(data);
-}
-function Publication({
+function NewPage({
   project,
-  artifact,
+  branch,
   close,
-  published,
+  opened,
 }: {
   project: string;
-  artifact?: Artifact;
+  branch: string;
   close: () => void;
-  published: (id: string) => void;
+  opened: (id: string) => void;
 }) {
-  const [kind, setKind] = useState(artifact?.kind ?? "html"),
-    [title, setTitle] = useState(""),
-    [files, setFiles] = useState<File[]>([]),
-    [patch, setPatch] = useState(""),
-    [label, setLabel] = useState(""),
-    [summary, setSummary] = useState(""),
-    [task, setTask] = useState(""),
-    [created, setCreated] = useState<Artifact | undefined>(artifact),
-    { busy, error, run } = useAction(),
-    keys = useRef({ create: crypto.randomUUID(), publish: crypto.randomUUID() });
+  const [title, setTitle] = useState(""),
+    key = useRef(crypto.randomUUID()),
+    { busy, error, run } = useAction();
   return (
-    <Dialog title={created ? "Publish a version" : "New artifact"} close={close}>
+    <Dialog title="New Page" close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            let content: Record<string, unknown>;
-            if (kind === "diff") content = { kind, patch };
-            else {
-              if (!files.length) throw new Error("Choose files to publish");
-              if (
-                files.length > 10000 ||
-                files.reduce((sum, f) => sum + f.size, 0) > 128 * 1024 * 1024 ||
-                files.some((f) => f.size > 64 * 1024 * 1024)
-              )
-                throw new Error(
-                  "A capture supports up to 10,000 files, 64 MiB per file, and 128 MiB in total",
-                );
-              content = {
-                kind,
-                files: await Promise.all(
-                  files.map(async (f) => ({
-                    path: f.webkitRelativePath
-                      ? f.webkitRelativePath.split("/").slice(1).join("/")
-                      : f.name,
-                    mediaType: f.name.endsWith(".html")
-                      ? "text/html"
-                      : f.name.endsWith(".md")
-                        ? "text/markdown"
-                        : f.type || "application/octet-stream",
-                    base64: await encode(f),
-                  })),
-                ),
-              };
-            }
-            let record = created;
-            if (!record) {
-              record = await call<Artifact>("docs_create", {
-                kind,
-                title: title || undefined,
-                project_id: project || undefined,
-                task_id: task || undefined,
-                operation_key: keys.current.create,
-              });
-              setCreated(record);
-            }
-            await call<ArtifactVersion>("docs_publish", {
-              artifact_id: record.id,
-              expected_seq: record.latestVersion?.seq ?? 0,
-              content,
-              label: label || undefined,
-              summary: summary || undefined,
-              task_id: task || undefined,
-              operation_key: keys.current.publish,
+            const doc = await call<Artifact>("docs_create", {
+              kind: "page",
+              project_id: project || undefined,
+              tags: branch ? [branch] : [],
+              title,
+              operation_key: key.current,
             });
-            published(record.id);
+            opened(doc.id);
             close();
           });
         }}
       >
-        {!created && (
-          <>
-            <label>
-              Title
-              <input value={title} onChange={(e) => setTitle(e.target.value)} required />
-            </label>
-            <label>
-              Kind
-              <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-                <option value="html">HTML page</option>
-                <option value="files">Files and documents</option>
-                <option value="diff">Git diff</option>
-              </Select>
-            </label>
-          </>
-        )}
-        {kind === "diff" ? (
-          <label>
-            Unified diff
-            <textarea rows={10} required value={patch} onChange={(e) => setPatch(e.target.value)} />
-          </label>
-        ) : (
-          <>
-            <div className="file-pair">
-              <FileInput
-                label="Files"
-                multiple
-                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-              />
-              <FileInput
-                label="Or a folder"
-                hint="uploads every file inside"
-                {...{ webkitdirectory: "" }}
-                multiple
-                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-              />
-            </div>
-            <p className="muted small">
-              {files.length
-                ? `${files.length} files selected.`
-                : kind === "html"
-                  ? "Include index.html and every asset the page needs."
-                  : "Publish a complete file set for this version."}
-            </p>
-          </>
-        )}
-        <div className="form-row">
-          <label>
-            Version label
-            <input value={label} onChange={(e) => setLabel(e.target.value)} />
-          </label>
-          <label>
-            Related task ID
-            <input value={task} onChange={(e) => setTask(e.target.value)} />
-          </label>
-        </div>
         <label>
-          What changed
-          <textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+          Title
+          <input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <ErrorText>{error}</ErrorText>
-        <div className="actions">
-          <Button onClick={close}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? "Publishing…" : "Publish"}
-          </Button>
-        </div>
+        <Button type="submit" disabled={busy}>
+          Create Page
+        </Button>
       </form>
     </Dialog>
   );
@@ -264,9 +146,7 @@ export function LibraryView({
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("doc") ?? ""),
     [detail, setDetail] = useState<ArtifactDetail | null>(null),
-    [review, setReview] = useState(false),
     [create, setCreate] = useState(false),
-    [publish, setPublish] = useState(false),
     [context, setContext] = useState(false),
     [cursor, setCursor] = useState(0),
     [error, setError] = useState(""),
@@ -312,9 +192,7 @@ export function LibraryView({
     };
   }, [scope, branch, refresh]);
   const back = useCallback(() => {
-    setReview(false);
     setSelected("");
-    setPublish(false);
     setContext(false);
     const url = new URL(location.href);
     url.searchParams.delete("doc");
@@ -376,17 +254,11 @@ export function LibraryView({
           changed();
         } else if (e.data.type === "allgather-artifact-library") back();
         else if (e.data.type === "allgather-artifact-context") setContext(true);
-        else if (
-          e.data.type === "allgather-artifact-publish" &&
-          detail?.id === selected &&
-          detail.state === "active"
-        )
-          setPublish(true);
       }
     };
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [back, changed, detail, selected]);
+  }, [back, changed, selected]);
   const opened = (id: string) => {
     setSelected(id);
     const url = new URL(location.href);
@@ -408,16 +280,6 @@ export function LibraryView({
             }}
           />
         )}
-        {detail?.id === selected && detail.state === "active" && !!detail.latestVersion && (
-          <Button onClick={() => setReview(true)}>Request review</Button>
-        )}
-        {review && detail && (
-          <ReviewForm
-            doc={detail}
-            initial={Number(new URLSearchParams(location.search).get("version")) || undefined}
-            close={() => setReview(false)}
-          />
-        )}
         <iframe
           ref={frame}
           title="Artifact workspace"
@@ -425,14 +287,6 @@ export function LibraryView({
           className="artifact-frame"
         />
         {context && <ContextDialog id={selected} close={() => setContext(false)} />}
-        {publish && detail && (
-          <Publication
-            project={project}
-            artifact={detail}
-            close={() => setPublish(false)}
-            published={opened}
-          />
-        )}
       </div>
     );
   return (
@@ -440,10 +294,10 @@ export function LibraryView({
       <PageHeading>
         <div>
           <h1>Library</h1>
-          <p>Published results and the discussion that moves work forward.</p>
+          <p>Pages, published artifacts, and their discussions.</p>
         </div>
         <Button variant="primary" onClick={() => setCreate(true)}>
-          New artifact
+          New Page
         </Button>
       </PageHeading>
       <div className="task-toolbar library-toolbar">
@@ -509,7 +363,7 @@ export function LibraryView({
         {page.items.map((a) => (
           <button type="button" className="artifact-row" key={a.id} onClick={() => opened(a.id)}>
             <span className={`artifact-kind ${a.kind}`} aria-hidden="true">
-              <Icon name={a.kind} />
+              <Icon name={a.kind === "page" ? "edit" : a.kind} />
             </span>
             <span className="artifact-row-main">
               <strong>{a.title ?? a.id}</strong>
@@ -520,11 +374,19 @@ export function LibraryView({
                 {a.purgeAfter && (
                   <span>Eligible for permanent deletion {fullTime(a.purgeAfter)}</span>
                 )}
-                <span>{a.kind === "html" ? "Page" : a.kind === "files" ? "Files" : "Diff"}</span>
+                <span>
+                  {a.kind === "page"
+                    ? "Page"
+                    : a.kind === "html"
+                      ? "HTML artifact"
+                      : a.kind === "files"
+                        ? "Files"
+                        : "Diff"}
+                </span>
                 <span>
                   {a.latestVersion
                     ? `Version ${a.latestVersion.seq}${a.latestVersion.label ? ` · ${a.latestVersion.label}` : ""}`
-                    : "No publication yet"}
+                    : "No saved version"}
                 </span>
               </small>
             </span>
@@ -537,10 +399,10 @@ export function LibraryView({
           </button>
         ))}
         {!page.items.length && (
-          <EmptyState title={query ? "No matching artifacts" : "No artifacts here yet"}>
+          <EmptyState title={query ? "No matching documents" : "No documents here yet"}>
             {query
               ? "Try different words, or search trashed artifacts."
-              : "Publish a page, document, or diff from the browser or the CLI."}
+              : "Create a Page or publish an artifact from an agent."}
           </EmptyState>
         )}
         {(cursor > 0 || page.next_cursor !== null) && (
@@ -561,7 +423,7 @@ export function LibraryView({
         )}
       </section>
       {create && (
-        <Publication project={project} close={() => setCreate(false)} published={opened} />
+        <NewPage project={project} branch={branch} close={() => setCreate(false)} opened={opened} />
       )}
     </>
   );

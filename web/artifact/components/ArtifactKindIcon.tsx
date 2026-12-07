@@ -5,6 +5,7 @@ import { StrokeIcon } from "../ui.tsx";
 export function ArtifactKindIcon({ kind }: { kind: ArtifactKind }) {
   const { t } = useTranslation();
   const label = {
+    page: "Page",
     html: t("kindIcon.htmlArtifact"),
     files: t("kindIcon.filesArtifact"),
     diff: t("kindIcon.diffArtifact"),
@@ -17,7 +18,7 @@ export function ArtifactKindIcon({ kind }: { kind: ArtifactKind }) {
             <rect x="3" y="3" width="18" height="18" rx="2" />
             <path d="M3 8h18M7 5.5h.01M10 5.5h.01" />
           </>
-        ) : kind === "files" ? (
+        ) : kind === "files" || kind === "page" ? (
           <>
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
             <path d="M14 2v6h6M8 12h8M8 16h8" />

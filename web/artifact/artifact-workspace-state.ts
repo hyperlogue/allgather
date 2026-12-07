@@ -38,6 +38,7 @@ export class ArtifactWorkspaceSelections {
   }
   restore(detail: ArtifactDetail, search: string): ArtifactLocation {
     const requested = readArtifactLocation(detail.kind, search);
+    if (detail.kind === "page") return requested;
     const versionSeq = requested.versionSeq ?? detail.versions.at(-1)?.seq ?? null;
     const view = readArtifactLocation(
       detail.kind,

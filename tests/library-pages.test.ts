@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Block } from "@blocknote/core";
+import * as Y from "yjs";
+import { openDatabase } from "../server/storage.ts";
+import { Workspace } from "../server/workspace.ts";
+import type { Operation, Principal } from "../shared/contracts.ts";
+
+test("independent Page edits merge; stale or invalid batches roll back; snapshots survive edits, restore and copy", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pages-")),
+    db = openDatabase(":memory:"),
+    w = new Workspace(db, () => new Date(), undefined, { dataDir: root });
+  const owner: Principal = { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] };
+  const call = <T>(op: Operation, input: Record<string, unknown>) =>
+    w.dispatch(
+      op,
+      { ...(op === "docs_page_get" ? {} : { operation_key: crypto.randomUUID() }), ...input },
+      owner,
+    ) as Promise<T>;
+  try {
+    const { id } = await call<{ id: string }>("docs_create", { kind: "page", title: "Rollout" });
+    const args = { artifact_id: id };
+    const read = (seq?: number) =>
+      call<{ revision: number; blocks: Block[]; state: string }>("docs_page_get", {
+        ...args,
+        version_seq: seq,
+      });
+    const first = await read(),
+      block = first.blocks[0].id;
+    const peers = [new Y.Doc(), new Y.Doc()];
+    for (const doc of peers) Y.applyUpdate(doc, Buffer.from(first.state, "base64"));
+    addText(peers[0], "one");
+    addText(peers[1], "two");
+    for (const doc of peers)
+      await call("docs_page_sync", {
+        ...args,
+        update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
+      });
+    const both = await read();
+    expect(JSON.stringify(both.blocks)).toContain("one");
+    expect(JSON.stringify(both.blocks)).toContain("two");
+    const edit = {
+      ...args,
+      expected_revision: both.revision,
+      operation_key: "batch",
+      edits: [
+        { op: "insert", after: block, block: { id: "notes", type: "paragraph", content: "notes" } },
+      ],
+    };
+    const result = await call<{ revision: number }>("docs_page_edit", edit);
+    expect(await call<{ revision: number }>("docs_page_edit", edit)).toEqual(result);
+    await expect(call("docs_page_edit", { ...edit, operation_key: "stale" })).rejects.toThrow(
+      "revision",
+    );
+    const current = await read();
+    expect(current.blocks.length).toBe(2);
+    await expect(
+      call("docs_page_edit", {
+        ...args,
+        expected_revision: current.revision,
+        edits: [
+          { op: "delete", id: "notes" },
+          { op: "delete", id: "absent" },
+        ],
+      }),
+    ).rejects.toThrow("Unknown block");
+    expect((await read()).revision).toBe(current.revision);
+    await call("docs_snapshot", { ...args, expected_revision: current.revision });
+    await call("docs_page_edit", {
+      ...args,
+      expected_revision: current.revision,
+      edits: [{ op: "delete", id: "notes" }],
+    });
+    expect((await read(1)).blocks).toEqual(current.blocks);
+    await call("docs_restore_snapshot", {
+      ...args,
+      expected_revision: current.revision + 1,
+      version_seq: 1,
+    });
+    expect((await read()).blocks).toEqual(current.blocks);
+    const copy = await call<{ replacementId: string }>("docs_keep_latest", {
+      ...args,
+      expected_seq: 1,
+    });
+    expect(
+      (await call<{ blocks: Block[] }>("docs_page_get", { artifact_id: copy.replacementId }))
+        .blocks,
+    ).toEqual(current.blocks);
+    await call("docs_delete", args);
+    expect(w.artifacts!.store.version(copy.replacementId, 1).kind).toBe("page");
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+function addText(doc: Y.Doc, text: string) {
+  const group = doc.getXmlFragment("prosemirror").get(0) as Y.XmlElement,
+    container = group.get(0) as Y.XmlElement,
+    p = container.get(0) as Y.XmlElement;
+  const chars = new Y.XmlText();
+  chars.insert(0, text);
+  p.insert(0, [chars]);
+}

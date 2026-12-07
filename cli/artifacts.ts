@@ -218,6 +218,36 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       });
     return;
   }
+  if (verb === "page") {
+    print(
+      await call("docs_page_get", {
+        artifact_id: id,
+        version_seq: f.version ? Number(f.version) : undefined,
+      }),
+    );
+    return;
+  }
+  if (["page-edit", "snapshot", "restore-snapshot"].includes(verb)) {
+    const revision = Number(f.revision);
+    if (!Number.isSafeInteger(revision) || revision < 0)
+      throw new Error("Supply --revision from doc page");
+    const operation =
+      verb === "snapshot"
+        ? "docs_snapshot"
+        : verb === "page-edit"
+          ? "docs_page_edit"
+          : "docs_restore_snapshot";
+    print(
+      await call(operation, {
+        artifact_id: id,
+        expected_revision: revision,
+        label: text("label"),
+        edits: verb === "page-edit" ? inputFile() : undefined,
+        version_seq: f.version ? Number(f.version) : undefined,
+      }),
+    );
+    return;
+  }
   if (verb === "publish") {
     const d = await detail();
     print(

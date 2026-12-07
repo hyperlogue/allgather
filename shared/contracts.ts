@@ -459,13 +459,76 @@ export const operations = {
     z.object({
       ...libraryFilter,
       state: z.enum(["active", "trashed"]).optional(),
-      kind: z.enum(["files", "html", "diff"]).optional(),
+      kind: z.enum(["files", "html", "diff", "page"]).optional(),
       ...projectScope,
       meta: z.record(z.string(), z.string()).optional(),
       ...paging,
     }),
     "artifacts:read",
     "List retained artifacts.",
+  ),
+  docs_page_get: spec(
+    z.object({
+      artifact_id: id,
+      version_seq: z.number().int().positive().optional(),
+      vector: z.string().max(100000).optional(),
+    }),
+    "artifacts:read",
+    "Read the Page blocks, working revision and collaborative state, or one immutable snapshot.",
+  ),
+  docs_page_sync: spec(
+    z.object({ ...key, artifact_id: id, update: z.string().min(1).max(5600000) }),
+    "artifacts:contribute",
+    "Synchronize incremental browser Page edits.",
+    true,
+  ),
+  docs_page_edit: spec(
+    z.object({
+      ...key,
+      artifact_id: id,
+      expected_revision: z.number().int().nonnegative(),
+      edits: z
+        .array(
+          z.discriminatedUnion("op", [
+            z.object({
+              op: z.literal("insert"),
+              block: z.record(z.string(), z.unknown()),
+              after: id.nullable(),
+              parent: id.optional(),
+            }),
+            z.object({ op: z.literal("update"), id, block: z.record(z.string(), z.unknown()) }),
+            z.object({ op: z.literal("delete"), id }),
+            z.object({ op: z.literal("move"), id, after: id.nullable(), parent: id.optional() }),
+          ]),
+        )
+        .min(1)
+        .max(200),
+    }),
+    "artifacts:contribute",
+    "Apply an atomic batch of block edits at a working revision. Reuse the operation key to retry.",
+    true,
+  ),
+  docs_snapshot: spec(
+    z.object({
+      ...key,
+      artifact_id: id,
+      expected_revision: z.number().int().nonnegative(),
+      label: text.optional(),
+    }),
+    "artifacts:contribute",
+    "Save the current Page as an immutable numbered snapshot.",
+    true,
+  ),
+  docs_restore_snapshot: spec(
+    z.object({
+      ...key,
+      artifact_id: id,
+      version_seq: z.number().int().positive(),
+      expected_revision: z.number().int().nonnegative(),
+    }),
+    "artifacts:contribute",
+    "Restore a saved Page snapshot into the current working state.",
+    true,
   ),
   docs_tags: spec(
     z.object({ ...projectScope, branch: tagName.optional() }),
@@ -487,7 +550,7 @@ export const operations = {
     z.object({
       ...key,
       tags: z.array(tagName).max(100).optional(),
-      kind: z.enum(["files", "html", "diff"]),
+      kind: z.enum(["files", "html", "diff", "page"]),
       title: text.optional(),
       project_id: id.nullable().optional(),
       task_id: id.optional(),
@@ -584,7 +647,7 @@ export const operations = {
       type: z.enum(["all", "content", "conversation"]).default("all"),
       ...libraryFilter,
       state: z.enum(["active", "trashed"]).optional(),
-      kind: z.enum(["files", "html", "diff"]).optional(),
+      kind: z.enum(["files", "html", "diff", "page"]).optional(),
       ...projectScope,
       attention: z.boolean().default(false),
       ...paging,

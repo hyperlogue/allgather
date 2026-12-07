@@ -18,7 +18,7 @@ export type {
 } from "./artifact-search.ts";
 // Artifact HTTP contract. Content and message targets always name a publication;
 // publisher-local paths and live working trees never participate in reads.
-export const ARTIFACT_KINDS = ["files", "html", "diff"] as const;
+export const ARTIFACT_KINDS = ["files", "html", "diff", "page"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 export type ArtifactState = "active" | "trashed";
 export type Representation = "source" | "rendered" | "diff" | "media";
@@ -110,7 +110,7 @@ export type ArtifactVersion = VersionMetadata &
         fileCount: number;
       }
     | {
-        kind: "diff";
+        kind: "diff" | "page";
         entrypoint: null;
         fileCount: null;
       }

@@ -41,7 +41,7 @@ export function useArtifactContent(
   const filesQuery = useQuery({
     queryKey: ["artifact-files", detail.id, version?.seq],
     queryFn: () => artifactApi.files(detail.id, version!.seq),
-    enabled: !!version && detail.kind !== "diff",
+    enabled: !!version && (detail.kind === "files" || detail.kind === "html"),
     select: detail.kind === "files" ? filesInTreeOrder : undefined,
     staleTime: Infinity,
   });
@@ -77,10 +77,13 @@ export function useArtifactContent(
       : view.representation;
   const context = useMemo<ArtifactReferenceContext>(
     () =>
-      version
-        ? { versionSeq: version.seq, representation }
+      version && (detail.kind !== "page" || view.versionSeq !== null)
+        ? {
+            versionSeq: version.seq,
+            representation: detail.kind === "page" ? null : representation,
+          }
         : { versionSeq: null, representation: null },
-    [version, representation],
+    [version, representation, detail.kind, view.versionSeq],
   );
   const regions = useMemo(
     () =>

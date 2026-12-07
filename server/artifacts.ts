@@ -247,12 +247,12 @@ export class Artifacts {
           const copy = keepLatest
             ? this.store.copyLatest(id, Number(a.expected_seq), actor, String(a.operation_key))
             : null;
-          const result = prepared.commit();
           if (copy) {
             this.register(copy);
             this.register(this.store.version(copy.id, 1));
             this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${a.expected_seq}`);
           }
+          const result = prepared.commit();
           return { ...result, notification, ...(copy && { replacementId: copy.id }) };
         });
       } else if (

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Artifact, ArtifactVersion } from "../shared/artifacts.ts";
+import type { Artifact, ArtifactDetail, ArtifactVersion } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog } from "./context.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { ReviewForm } from "./library-review.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import {
   Button,
@@ -262,7 +263,8 @@ export function LibraryView({
     [branches, setBranches] = useState<TagBranch[]>([]),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("doc") ?? ""),
-    [detail, setDetail] = useState<Artifact | null>(null),
+    [detail, setDetail] = useState<ArtifactDetail | null>(null),
+    [review, setReview] = useState(false),
     [create, setCreate] = useState(false),
     [publish, setPublish] = useState(false),
     [context, setContext] = useState(false),
@@ -310,6 +312,7 @@ export function LibraryView({
     };
   }, [scope, branch, refresh]);
   const back = useCallback(() => {
+    setReview(false);
     setSelected("");
     setPublish(false);
     setContext(false);
@@ -347,7 +350,7 @@ export function LibraryView({
   useEffect(() => {
     let live = true;
     if (selected)
-      void call<Artifact>("docs_get", { artifact_id: selected })
+      void call<ArtifactDetail>("docs_get", { artifact_id: selected })
         .then((a) => live && setDetail(a))
         .catch((e) => live && setError(e.message));
     else setDetail(null);
@@ -400,9 +403,19 @@ export function LibraryView({
           <TagEditor
             doc={detail}
             update={(d) => {
-              setDetail(d);
+              setDetail((current) => current && { ...current, ...d });
               changed();
             }}
+          />
+        )}
+        {detail?.id === selected && detail.state === "active" && !!detail.latestVersion && (
+          <Button onClick={() => setReview(true)}>Request review</Button>
+        )}
+        {review && detail && (
+          <ReviewForm
+            doc={detail}
+            initial={Number(new URLSearchParams(location.search).get("version")) || undefined}
+            close={() => setReview(false)}
           />
         )}
         <iframe

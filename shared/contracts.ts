@@ -951,6 +951,7 @@ export const operations = {
       ...taskFields,
       parent_id: id.nullable().optional(),
       origin_id: id.optional(),
+      review_version_id: id.optional(),
     }),
     "tasks:write",
     "Create open work. Omitted project uses the parent or source task project, otherwise the fallback project. A task with children is an epic.",

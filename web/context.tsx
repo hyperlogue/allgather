@@ -8,6 +8,7 @@ interface Entity {
   kind: string;
   project_id: string | null;
   deleted_at: string | null;
+  in_trash?: boolean;
   label: string | null;
   value: Record<string, unknown> | null;
 }
@@ -18,11 +19,13 @@ interface Context {
 }
 function title(e: Entity) {
   if (e.deleted_at) return `${e.label ?? e.id} · Deleted`;
+  if (e.in_trash) return `${e.value?.title ?? e.label ?? e.id} · In Trash`;
   return String(e.value?.title ?? e.value?.label ?? e.value?.name ?? e.value?.message ?? e.id);
 }
 function destination(e: Entity) {
   if (e.deleted_at) return null;
   const v = e.value;
+  if (e.kind === "project") return `/?view=tasks&project=${encodeURIComponent(e.id)}`;
   if (e.kind === "task")
     return `/?view=tasks&task=${encodeURIComponent(e.id)}&project=${encodeURIComponent(e.project_id ?? "")}`;
   if (e.kind === "session") return `/?view=sessions&session=${encodeURIComponent(e.id)}`;
@@ -47,7 +50,12 @@ export function ContextLink({ id, label = "View context" }: { id: string; label?
 export function ContextDialog({ id, close }: { id: string; close: () => void }) {
   const [selected, setSelected] = useState(id),
     [data, setData] = useState<Context | null>(null),
+    [revision, setRevision] = useState(0),
+    [target, setTarget] = useState(""),
+    [label, setLabel] = useState("relates_to"),
+    [saving, setSaving] = useState(false),
     [error, setError] = useState("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload the graph after a link is saved.
   useEffect(() => {
     let live = true;
     setData(null);
@@ -58,7 +66,7 @@ export function ContextDialog({ id, close }: { id: string; close: () => void }) 
     return () => {
       live = false;
     };
-  }, [selected]);
+  }, [selected, revision]);
   return (
     <Dialog title="Connected work" close={close}>
       <ErrorText>{error}</ErrorText>
@@ -111,6 +119,57 @@ export function ContextDialog({ id, close }: { id: string; close: () => void }) 
             })}
           </ul>
           {!data.relations.total && <p className="muted">No context links yet.</p>}
+          {!data.entity.deleted_at && !data.entity.in_trash && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSaving(true);
+                setError("");
+                try {
+                  await call("links_add", {
+                    source_id: selected,
+                    target_id: target,
+                    type: label,
+                    operation_key: crypto.randomUUID(),
+                  });
+                  setRevision((v) => v + 1);
+                  setTarget("");
+                } catch (e) {
+                  setError(String(e));
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              <label>
+                Link to{" "}
+                <input
+                  required
+                  value={target}
+                  placeholder="Document, version, task or project ID"
+                  onChange={(e) => setTarget(e.target.value)}
+                />
+              </label>
+              <label>
+                Relationship{" "}
+                <input
+                  required
+                  list="relation-labels"
+                  maxLength={64}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </label>
+              <datalist id="relation-labels">
+                <option value="relates_to" />
+                <option value="originated_from" />
+                <option value="references" />
+              </datalist>
+              <Button type="submit" disabled={saving}>
+                Add link
+              </Button>
+            </form>
+          )}
           <details>
             <summary>Record details</summary>
             <pre>{JSON.stringify(data.entity.value, null, 2)}</pre>

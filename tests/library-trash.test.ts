@@ -38,6 +38,15 @@ test("keeping the latest publication makes an independent copy and honors the or
     await expect(call("docs_keep_latest", { artifact_id: a.id, expected_seq: 1 })).rejects.toThrow(
       "latest version",
     );
+    const review = await call<{ id: string; labels: string[] }>("tasks_create", {
+      title: "Are the release notes accurate?",
+      review_version_id: `${a.id}@1`,
+      assignee: { kind: "owner", id: "owner" },
+    });
+    expect(review.labels).toEqual(["review"]);
+    expect(w.graph.relations(review.id)).toContainEqual(
+      expect.objectContaining({ type: "references", target_id: `${a.id}@1` }),
+    );
     const request = { artifact_id: a.id, expected_seq: 2, operation_key: "copy-v2" };
     const result = await call<{ replacementId: string }>("docs_keep_latest", request);
     expect(await call<typeof result>("docs_keep_latest", request)).toEqual(result);
@@ -49,6 +58,10 @@ test("keeping the latest publication makes an independent copy and honors the or
     expect(w.graph.relations(`${result.replacementId}@1`)).toContainEqual(
       expect.objectContaining({ target_id: `${a.id}@2`, type: "originated_from" }),
     );
+    expect(w.graph.entity(`${a.id}@1`).in_trash).toBe(true);
+    await expect(
+      call("links_add", { source_id: review.id, target_id: a.id, type: "relates_to" }),
+    ).rejects.toThrow("Recover");
     w = workspace(1);
     now = new Date("2026-01-03T00:00:00Z");
     await w.artifacts!.sweep();

@@ -171,7 +171,17 @@ export class Tasks {
       this.w.access.require(this.w.graph.canRead(source, this.w.principal));
       projectId ??= source.project_id ?? undefined;
     }
+    let labels = a.labels as string[] | undefined;
+    if (a.review_version_id) {
+      const version = this.w.graph.entity(String(a.review_version_id));
+      this.w.access.require(this.w.graph.canRead(version, this.w.principal));
+      if (version.kind !== "artifact_version")
+        throw new AppError("invalid_review_version", "Choose a saved document version");
+      projectId ??= version.project_id ?? undefined;
+      labels = [...new Set([...(labels ?? []), "review"])].sort();
+    }
     const project = projectId ? this.w.project(projectId) : this.w.fallbackProject();
+    this.w.access.require(this.w.access.project(project.id));
     const sequence = this.w.one<{ task_sequence: number }>(
         "UPDATE projects SET task_sequence=task_sequence+1 WHERE id=? RETURNING task_sequence",
         project.id,
@@ -184,13 +194,14 @@ export class Tasks {
       project.id,
       String(a.title),
       String(a.body ?? ""),
-      JSON.stringify(a.labels ?? []),
+      JSON.stringify(labels ?? []),
       (a.defer_until as string | null) ?? null,
       a.assignee ? JSON.stringify(a.assignee) : null,
       this.w.now(),
       this.w.now(),
     );
     this.w.graph.ensure(id, "task", project.id);
+    if (a.review_version_id) this.w.graph.add("references", id, String(a.review_version_id));
     if (a.parent_id) this.parent(id, String(a.parent_id));
     if (a.origin_id) this.w.graph.add("originated_from", id, String(a.origin_id));
     return this.get(id);

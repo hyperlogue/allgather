@@ -6,6 +6,7 @@ export interface Entity {
   project_id: string | null;
   deleted_at?: string | null;
   label?: string | null;
+  in_trash?: boolean;
 }
 export const commitEntityId = (repository: string, commit: string) =>
   `commit:${repository}:${commit}`;
@@ -27,6 +28,14 @@ export class Graph {
         if (body?.deleted_at)
           return { ...e, deleted_at: body.deleted_at, label: "Captured session event" };
       }
+      if (
+        e.kind.startsWith("artifact") &&
+        this.w.one(
+          "SELECT 1 FROM artifact_entities e JOIN artifacts a ON a.id=e.artifact_id WHERE e.entity_id=? AND a.state='trashed'",
+          id,
+        )
+      )
+        return { ...e, in_trash: true };
       return e;
     }
     const ref = commitReference(id);
@@ -91,8 +100,10 @@ export class Graph {
     );
   }
   add(type: string, source: string, target: string, reason = "") {
-    source = this.entity(source).id;
-    target = this.entity(target).id;
+    const from = this.entity(source),
+      to = this.entity(target);
+    source = from.id;
+    target = to.id;
     const old = this.w.one<Relation>(
       "SELECT * FROM relations WHERE type=? AND source_id=? AND target_id=?",
       type,
@@ -100,7 +111,9 @@ export class Graph {
       target,
     );
     if (old) return old;
-    if (this.entity(source).deleted_at || this.entity(target).deleted_at)
+    if (from.in_trash || to.in_trash)
+      throw new AppError("document_trashed", "Recover the document before adding links", 409);
+    if (from.deleted_at || to.deleted_at)
       throw new AppError("entity_deleted", "New links require live endpoints", 410);
     const r = {
       id: uid("link"),

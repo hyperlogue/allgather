@@ -515,19 +515,19 @@ export const operations = {
   ),
   artifacts_delete: spec(
     z.object({ ...key, artifact_id: id }),
-    "artifacts:manage",
+    "docs:purge",
     "Delete artifact content. Deleted identity, context links, and usage history remain.",
     true,
   ),
   artifacts_archive: spec(
     z.object({ ...key, artifact_id: id, comment: note.optional() }),
-    "artifacts:manage",
+    "docs:purge",
     "Archive an artifact with an optional separate comment.",
     true,
   ),
   artifacts_restore: spec(
     z.object({ ...key, artifact_id: id }),
-    "artifacts:manage",
+    "docs:manage",
     "Restore an archived artifact.",
     true,
   ),
@@ -575,7 +575,7 @@ export const operations = {
   ),
   artifact_threads_delete: spec(
     z.object({ ...key, thread_id: id }),
-    "artifacts:manage",
+    "docs:manage",
     "Delete an editable thread and its replies.",
     true,
   ),

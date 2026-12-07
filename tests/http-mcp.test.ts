@@ -105,8 +105,11 @@ test("public MCP exposes work tools and rejects private operations before dispat
     );
     const inventory = await client.listTools();
     const names = inventory.tools.map((tool) => tool.name);
-    expect(names).toHaveLength(62);
+    expect(names).toHaveLength(65);
     for (const name of [
+      "artifacts_archive",
+      "artifacts_restore",
+      "artifacts_delete",
       "tasks_create",
       "tasks_ready",
       "requests_get",
@@ -142,9 +145,6 @@ test("public MCP exposes work tools and rejects private operations before dispat
       "session_requests",
       "session_reply",
       "session_reconcile",
-      "artifacts_delete",
-      "artifacts_archive",
-      "artifacts_restore",
       "artifact_threads_delete",
       "artifact_comments_fetch",
       "artifact_comments_ack",

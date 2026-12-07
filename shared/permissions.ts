@@ -43,9 +43,10 @@ export const permissions = {
     "Publish artifacts and contribute review comments",
     true,
   ),
-  "artifacts:manage": permission(
-    "Artifacts",
-    "Archive, restore or permanently delete artifacts and threads",
+  "docs:manage": permission("Library", "Recover documents and manage discussion threads"),
+  "docs:purge": permission(
+    "Unrecoverable operations",
+    "Move documents to Trash or permanently delete them",
   ),
   "artifacts:notify": permission("Artifacts", "Manage local agent notification subscriptions"),
   admin: permission("Administration", "Administrative API access, including execution and backups"),

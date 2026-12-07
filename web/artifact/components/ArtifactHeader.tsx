@@ -666,16 +666,18 @@ export function ArtifactHeader({
               {t("header.restoreArtifact")}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            className="w-full justify-start text-danger-600!"
-            onClick={() => {
-              setDetailsOpen(false);
-              setDeleteOpen(true);
-            }}
-          >
-            {t("common.deleteArtifact")}
-          </Button>
+          {detail.state === "archived" && (
+            <Button
+              variant="ghost"
+              className="w-full justify-start text-danger-600!"
+              onClick={() => {
+                setDetailsOpen(false);
+                setDeleteOpen(true);
+              }}
+            >
+              {t("common.deleteArtifact")}
+            </Button>
+          )}
         </div>
       </div>
       {notice && <Notification {...notice} onDismiss={() => setNotice(null)} />}

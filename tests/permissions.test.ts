@@ -57,7 +57,6 @@ test("artifact contribution, project writes and repository settings do not share
       expect(() => w.execute(name, {}, principal)).toThrow("Scope ");
     for (const scope of [
       "admin",
-      "artifacts:manage",
       "artifacts:notify",
       "sessions:reply",
       "sessions:configure",
@@ -66,6 +65,17 @@ test("artifact contribution, project writes and repository settings do not share
       "repositories:sync",
     ])
       expect(mcpOperationScopes).not.toContain(scope);
+    for (const scope of ["docs:purge", "docs:manage"] as const) {
+      expect(mcpOperationScopes).toContain(scope);
+      expect(permissions[scope].defaultAllowed).toBe(false);
+    }
+    for (const op of ["artifacts_archive", "artifacts_delete"] as const)
+      expect(() => w.execute(op, {}, { ...principal, scopes: ["docs:manage"] })).toThrow(
+        "Scope docs:purge",
+      );
+    expect(() =>
+      w.execute("artifacts_restore", {}, { ...principal, scopes: ["docs:purge"] }),
+    ).toThrow("Scope docs:manage");
     expect(permissions["sessions:read"].defaultAllowed).toBe(true);
     expect(permissions["transcripts:read"].defaultAllowed).toBe(true);
     expect(permissions["artifacts:read"].defaultAllowed).toBe(true);

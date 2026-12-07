@@ -141,8 +141,11 @@ test("SSE watch handles disconnect, timeout, explicit listen, archive and deleti
     await f.acknowledge();
     const deleted = await f.watch();
     const deletedText = deleted.text();
+    await expect(f.call("artifacts_delete", { artifact_id: id })).rejects.toThrow("Trash");
+    await f.call("artifacts_archive", { artifact_id: id });
+    expect(await deletedText).toContain('"result":"archived"');
     await f.call("artifacts_delete", { artifact_id: id });
-    expect(await deletedText).toContain('"result":"deleted"');
+    expect(f.w.artifacts!.watches.terminal(id)).toEqual({ result: "deleted" });
   } finally {
     f.close();
   }

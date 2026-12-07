@@ -69,6 +69,7 @@ test("deleted threads and artifacts retain both link directions and project acce
         { ...reader, resources: { project_ids: [other.id], machine_ids: [], unassigned: false } },
       ),
     ).rejects.toThrow("not granted");
+    await call("artifacts_archive", { artifact_id: a.id });
     await call("artifacts_delete", { artifact_id: a.id });
     expect(w.graph.describe(w.graph.entity(a.id))).toMatchObject({
       label: "Review title",

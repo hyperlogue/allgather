@@ -65,7 +65,7 @@ export function artifactApi(
     if (!p) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     if (
       !(write
-        ? can(p, "artifacts:contribute") || can(p, "artifacts:manage")
+        ? can(p, "artifacts:contribute") || can(p, "docs:manage") || can(p, "docs:purge")
         : can(p, "artifacts:read"))
     )
       throw new AppError("forbidden", "Artifact access is not granted", 403);
@@ -459,6 +459,9 @@ export function artifactApi(
         });
       } catch (e) {
         if (
+          e instanceof AppError &&
+          e.code === "artifact_conflict" &&
+          w.access.artifact(String(item.id)) &&
           w.one<{ state: string }>("SELECT state FROM artifacts WHERE id=?", String(item.id))
             ?.state === "archived"
         )

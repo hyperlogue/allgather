@@ -374,7 +374,8 @@ export class ArtifactStore {
   }
 
   delete(id: string): void {
-    this.get(id);
+    if (this.get(id).state !== "archived")
+      throw new ArtifactError("Move the document to Trash before permanently deleting it", 409);
     // Includes the deferred HTML entrypoint cycle and every owned conversation
     // record. Blob reclamation is coordinated separately, after references go.
     this.db

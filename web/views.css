@@ -2850,3 +2850,18 @@ details.blocker-row > summary {
   color: var(--accent);
   font-weight: 500;
 }
+
+.library-tags,
+.document-tags form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.6rem;
+}
+.document-tags {
+  padding: 0.35rem 0.8rem;
+}
+.document-tags summary {
+  cursor: pointer;
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Artifact, ArtifactVersion } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
+import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog } from "./context.tsx";
 import { fullTime, relativeTime } from "./format.ts";
@@ -178,6 +179,65 @@ function Publication({
     </Dialog>
   );
 }
+function TagEditor({ doc, update }: { doc: Artifact; update: (doc: Artifact) => void }) {
+  const [tag, setTag] = useState("");
+  const { busy, error, run } = useAction();
+  const assign = (name: string, assigned: boolean) =>
+    run(async () => {
+      update(
+        await call<Artifact>("docs_tag", {
+          artifact_id: doc.id,
+          tag: name,
+          assigned,
+          operation_key: crypto.randomUUID(),
+        }),
+      );
+      if (assigned) setTag("");
+    });
+  return (
+    <details className="document-tags">
+      <summary>Tags{doc.tags?.length ? ` (${doc.tags.length})` : ""}</summary>
+      {(doc.tags ?? []).map((t) => (
+        <span key={t} className="chip">
+          {t}
+          {doc.state === "active" && (
+            <button
+              type="button"
+              aria-label={`Remove ${t}`}
+              disabled={busy}
+              onClick={() => void assign(t, false)}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+      {doc.state === "active" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void assign(tag, true);
+          }}
+        >
+          <label>
+            New tag{" "}
+            <input
+              maxLength={256}
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder="plan/202203"
+              required
+            />
+          </label>
+          <Button type="submit" disabled={busy}>
+            Add tag
+          </Button>
+        </form>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </details>
+  );
+}
 const artifactStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
@@ -194,6 +254,12 @@ export function LibraryView({
   const project = singleProject(scope);
   const [page, setPage] = useState<Page<Artifact>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),
+    [branch, setBranch] = useState(() => new URLSearchParams(location.search).get("tag") ?? ""),
+    [untagged, setUntagged] = useState(() => new URLSearchParams(location.search).has("untagged")),
+    [prefix, setPrefix] = useState(
+      () => new URLSearchParams(location.search).get("tag_prefix") ?? "",
+    ),
+    [branches, setBranches] = useState<TagBranch[]>([]),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("doc") ?? ""),
     [detail, setDetail] = useState<Artifact | null>(null),
@@ -203,6 +269,46 @@ export function LibraryView({
     [cursor, setCursor] = useState(0),
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
+  function navigateTags(next: string, unassigned = false, startsWith = prefix) {
+    setBranch(next);
+    setUntagged(unassigned);
+    setPrefix(startsWith);
+    setCursor(0);
+    const url = new URL(location.href);
+    for (const [key, value] of [
+      ["tag", next],
+      ["untagged", unassigned ? "1" : ""],
+      ["tag_prefix", startsWith],
+    ]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    history.pushState(null, "", url);
+  }
+  useEffect(() => {
+    const pop = () => {
+      const q = new URLSearchParams(location.search);
+      setBranch(q.get("tag") ?? "");
+      setUntagged(q.has("untagged"));
+      setPrefix(q.get("tag_prefix") ?? "");
+      setSelected(q.get("doc") ?? "");
+      setCursor(0);
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload counts after document changes.
+  useEffect(() => {
+    let live = true;
+    void call<TagBranch[]>("docs_tags", { ...scopeFilter(scope), branch: branch || undefined })
+      .then((data) => {
+        if (live) setBranches(data);
+      })
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [scope, branch, refresh]);
   const back = useCallback(() => {
     setSelected("");
     setPublish(false);
@@ -215,14 +321,16 @@ export function LibraryView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
     let live = true;
+    const filters = { tag: branch || undefined, untagged, tag_prefix: prefix || undefined };
     const request = query
       ? call<{ artifacts: Artifact[]; total: number; nextOffset: number | null }>("docs_search", {
           query,
+          ...filters,
           ...scopeFilter(scope),
           state,
           cursor,
         }).then((r) => ({ items: r.artifacts, total: r.total, next_cursor: r.nextOffset }))
-      : call<Page<Artifact>>("docs_list", { ...scopeFilter(scope), state, cursor });
+      : call<Page<Artifact>>("docs_list", { ...scopeFilter(scope), ...filters, state, cursor });
     void request
       .then((p) => {
         if (live) {
@@ -234,7 +342,7 @@ export function LibraryView({
     return () => {
       live = false;
     };
-  }, [scope, state, query, cursor, refresh]);
+  }, [scope, state, query, cursor, refresh, branch, untagged, prefix]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
     let live = true;
@@ -288,6 +396,15 @@ export function LibraryView({
     return (
       <div className="artifact-workspace">
         <ErrorText>{error}</ErrorText>
+        {detail?.id === selected && (
+          <TagEditor
+            doc={detail}
+            update={(d) => {
+              setDetail(d);
+              changed();
+            }}
+          />
+        )}
         <iframe
           ref={frame}
           title="Artifact workspace"
@@ -341,6 +458,40 @@ export function LibraryView({
         </label>
       </div>
       <ErrorText>{error}</ErrorText>
+      <nav className="library-tags" aria-label="Browse by tag">
+        <Button onClick={() => navigateTags("", false, "")}>All documents</Button>
+        {branch
+          .split("/")
+          .filter(Boolean)
+          .map((part, i, parts) => (
+            <Button
+              key={parts.slice(0, i + 1).join("/")}
+              onClick={() => navigateTags(parts.slice(0, i + 1).join("/"), false, "")}
+            >
+              {part}
+            </Button>
+          ))}
+        <Button aria-pressed={untagged} onClick={() => navigateTags("", true, "")}>
+          Untagged
+        </Button>
+        {!untagged && (
+          <>
+            <label>
+              Tag starts with{" "}
+              <input
+                type="search"
+                value={prefix}
+                onChange={(e) => navigateTags(branch, false, e.target.value)}
+              />
+            </label>
+            {branches.map((b) => (
+              <Button key={b.name} onClick={() => navigateTags(b.name, false, "")}>
+                {b.name.split("/").at(-1)} ({b.count})
+              </Button>
+            ))}
+          </>
+        )}
+      </nav>
       <section className="artifact-list" aria-label="Artifacts">
         {page.items.map((a) => (
           <button type="button" className="artifact-row" key={a.id} onClick={() => opened(a.id)}>
@@ -350,6 +501,9 @@ export function LibraryView({
             <span className="artifact-row-main">
               <strong>{a.title ?? a.id}</strong>
               <small>
+                {a.tags?.map((t) => (
+                  <span key={t}>{t}</span>
+                ))}
                 {a.purgeAfter && (
                   <span>Eligible for permanent deletion {fullTime(a.purgeAfter)}</span>
                 )}

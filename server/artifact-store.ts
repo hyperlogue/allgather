@@ -23,11 +23,13 @@ import type {
   ArtifactUpload,
   ArtifactVersion,
 } from "../shared/artifacts.ts";
+import type { LibraryFilter } from "../shared/library.ts";
 import { ArtifactAttachments } from "./artifact-attachments.ts";
 import { nowIso } from "./artifact-clock.ts";
 import { ArtifactProjects } from "./artifact-projects.ts";
 import type { StoredResource } from "./artifact-resources.ts";
 import { BlobSpaceError, type BlobStore, hashBytes, type StoredBlob } from "./blobs.ts";
+import { LibraryTags, tagClause } from "./library-tags.ts";
 import {
   completePublication,
   type DocumentRenderer,
@@ -114,7 +116,7 @@ function versionFromRow(row: VersionRow): ArtifactVersion {
   }
 }
 
-export interface ArtifactFilter {
+export interface ArtifactFilter extends LibraryFilter {
   state?: ArtifactState;
   kind?: ArtifactKind;
   projectId?: string;
@@ -131,6 +133,7 @@ const artifactIdSuffix = customAlphabet(
 // this module never opens a database or resolves a publisher's working tree.
 // The supplied connection has the artifact schema and foreign_keys enabled.
 export class ArtifactStore {
+  readonly tags: LibraryTags;
   readonly attachments: ArtifactAttachments;
   orphaned = false;
   uploadLimits: { clientBytes: number; clientParts: number; totalBytes: number } = UPLOAD_LIMITS;
@@ -148,6 +151,7 @@ export class ArtifactStore {
       session(id: string): boolean;
     },
   ) {
+    this.tags = new LibraryTags(db);
     this.attachments = new ArtifactAttachments(db, blobs, clock);
     this.projectStore = new ArtifactProjects(db);
   }
@@ -236,8 +240,11 @@ export class ArtifactStore {
               time,
               time,
             ).changes
-          )
+          ) {
+            for (const tag of (body.tags as string[] | undefined) ?? [])
+              this.tags.set(id, tag, true);
             return this.get(id);
+          }
         }
         throw new ArtifactError("Unable to allocate a unique artifact ID", 503);
       })
@@ -282,6 +289,7 @@ export class ArtifactStore {
       state: row.state,
       projectId: row.project_id,
       title: row.title,
+      tags: this.tags.forDocument(id),
       meta: JSON.parse(row.meta_json),
       createdBy: actor(row.created_by, row.creator_session_id),
       nextSeq: row.next_seq,
@@ -349,6 +357,8 @@ export class ArtifactStore {
         args.push(value);
       }
     }
+    const tag = tagClause(filter, args);
+    if (tag) clauses.push(tag);
     if (filter.projectIds) {
       clauses.push("project_id IN (SELECT value FROM json_each(?))");
       args.push(JSON.stringify(filter.projectIds));
@@ -396,6 +406,7 @@ export class ArtifactStore {
       kind: source.kind,
       projectId: source.projectId,
       title: source.title,
+      tags: source.tags,
       meta: source.meta,
       actor: createdBy,
     });

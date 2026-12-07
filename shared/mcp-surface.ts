@@ -47,6 +47,8 @@ export const mcpOperations = new Set<Operation>([
   "session_cancel",
   "session_resume",
   "docs_list",
+  "docs_tags",
+  "docs_tag",
   "docs_get",
   "docs_files",
   "docs_read_file",

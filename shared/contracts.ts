@@ -319,6 +319,12 @@ const projectIconUpload = z
       .max(4 * Math.ceil(PROJECT_ICON_MAX_BYTES / 3)),
   })
   .strict();
+const tagName = z.string().min(1).max(256);
+const libraryFilter = {
+  tag: tagName.optional(),
+  tag_prefix: tagName.optional(),
+  untagged: z.boolean().optional(),
+};
 const projectScope = {
   project_id: id.optional(),
   project_ids: z.array(id).min(1).max(100).optional(),
@@ -451,6 +457,7 @@ export const operations = {
   ),
   docs_list: spec(
     z.object({
+      ...libraryFilter,
       state: z.enum(["active", "trashed"]).optional(),
       kind: z.enum(["files", "html", "diff"]).optional(),
       ...projectScope,
@@ -460,6 +467,17 @@ export const operations = {
     "artifacts:read",
     "List retained artifacts.",
   ),
+  docs_tags: spec(
+    z.object({ ...projectScope, branch: tagName.optional() }),
+    "artifacts:read",
+    "Browse immediate tag branches and their visible document counts.",
+  ),
+  docs_tag: spec(
+    z.object({ ...key, artifact_id: id, tag: tagName, assigned: z.boolean() }),
+    "artifacts:contribute",
+    "Assign or remove one document tag.",
+    true,
+  ),
   docs_get: spec(
     z.object({ artifact_id: id }),
     "artifacts:read",
@@ -468,6 +486,7 @@ export const operations = {
   docs_create: spec(
     z.object({
       ...key,
+      tags: z.array(tagName).max(100).optional(),
       kind: z.enum(["files", "html", "diff"]),
       title: text.optional(),
       project_id: id.nullable().optional(),
@@ -563,6 +582,7 @@ export const operations = {
       query: z.string().min(1).max(256),
       history: z.enum(["latest", "all"]).default("latest"),
       type: z.enum(["all", "content", "conversation"]).default("all"),
+      ...libraryFilter,
       state: z.enum(["active", "trashed"]).optional(),
       kind: z.enum(["files", "html", "diff"]).optional(),
       ...projectScope,

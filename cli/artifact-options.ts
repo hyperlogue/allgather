@@ -4,10 +4,12 @@ const capture =
 const target = "target file version view line quote selector route side";
 const message = "body body-file input attach";
 const commands: Record<string, string> = {
-  create: `kind title project task remote meta ${capture}`,
+  create: `kind title project task remote meta tag ${capture}`,
   publish: `${capture} task`,
-  list: "state kind project meta mine cursor limit",
-  search: "state kind project attention type history all cursor limit",
+  tags: "prefix project",
+  tag: "tag remove",
+  list: "tag tag-prefix untagged state kind project meta mine cursor limit",
+  search: "tag tag-prefix untagged state kind project attention type history all cursor limit",
   show: "",
   versions: "",
   files: "version",
@@ -57,7 +59,7 @@ export function validateArtifactOptions(verb: string, p: string[], f: ArtifactFl
   if (verb === "image" && !f.image) throw new Error("Supply --image ID");
   if (verb === "search" && f.all !== undefined && f.history !== undefined)
     throw new Error("Use --all or --history, not both");
-  const noId = ["create", "list", "stat", "gc"];
+  const noId = ["create", "list", "tags", "stat", "gc"];
   if (
     noId.includes(verb)
       ? p.length !== 2

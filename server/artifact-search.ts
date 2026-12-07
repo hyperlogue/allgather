@@ -331,6 +331,9 @@ export class ArtifactSearch {
   private filtered(options: ArtifactSearchOptions): Artifact[] {
     return this.store
       .list({
+        tag: options.tag,
+        tag_prefix: options.tag_prefix,
+        untagged: options.untagged,
         state: options.state,
         kind: options.kind,
         projectId: options.project,

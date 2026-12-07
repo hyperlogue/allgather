@@ -192,6 +192,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       artifact = (await call("docs_create", {
         kind,
         title: text("title"),
+        tags: text("tag") ? [text("tag")] : undefined,
         project_id: text("project"),
         task_id: text("task"),
         remote_url: remote,
@@ -229,6 +230,14 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     );
     return;
   }
+  if (verb === "tags") {
+    print(await call("docs_tags", { branch: text("prefix"), project_id: text("project") }));
+    return;
+  }
+  if (verb === "tag") {
+    print(await call("docs_tag", { artifact_id: id, tag: text("tag"), assigned: !f.remove }));
+    return;
+  }
   if (verb === "list" || verb === "search") {
     const meta = metadata(f);
     if (f.mine) {
@@ -238,6 +247,9 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     print(
       await client.call(verb === "list" ? "docs_list" : "docs_search", {
         project_id: text("project"),
+        tag: text("tag"),
+        tag_prefix: text("tag-prefix"),
+        untagged: !!f.untagged,
         state: text("state"),
         kind: text("kind"),
         cursor: f.cursor ? Number(f.cursor) : 0,

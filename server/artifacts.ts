@@ -297,9 +297,19 @@ export class Artifacts {
   }
   private read(name: Operation, a: Input): unknown {
     const id = String(a.artifact_id);
+    const filter = {
+      tag: a.tag as string | undefined,
+      tag_prefix: a.tag_prefix as string | undefined,
+      untagged: a.untagged === true,
+    };
+    if (name === "docs_tags")
+      return this.store.tags.branches(String(a.branch ?? ""), this.w.projectScope(a), (project) =>
+        this.w.access.project(project),
+      );
     if (name === "docs_list")
       return this.w.page(
         this.store.list({
+          ...filter,
           state: a.state as "active" | "trashed" | undefined,
           kind: a.kind as "files" | "html" | "diff" | undefined,
           projectIds: this.w.projectScope(a) ?? undefined,
@@ -328,6 +338,7 @@ export class Artifacts {
     }
     if (name === "docs_search")
       return this.search.search({
+        ...filter,
         q: String(a.query),
         projects: this.w.projectScope(a) ?? undefined,
         kind: a.kind as "files" | "html" | "diff" | undefined,
@@ -401,10 +412,15 @@ export class Artifacts {
   private write(name: Operation, a: Input, actor: ArtifactActor, p: Principal): unknown {
     const id = String(a.artifact_id);
     switch (name) {
+      case "docs_tag":
+        this.store.requireActive(id);
+        this.store.tags.set(id, String(a.tag), a.assigned === true);
+        return this.store.get(id);
       case "docs_create":
         return this.store.create({
           kind: a.kind,
           title: a.title,
+          tags: a.tags,
           meta: a.meta,
           actor,
           projectId: this.w.access.initialProject(a),

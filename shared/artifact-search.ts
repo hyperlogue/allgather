@@ -6,7 +6,8 @@ import type {
   ArtifactState,
 } from "./artifacts.ts";
 
-export interface ArtifactSearchOptions {
+import type { LibraryFilter } from "./library.ts";
+export interface ArtifactSearchOptions extends LibraryFilter {
   q: string;
   state?: ArtifactState;
   kind?: ArtifactKind;

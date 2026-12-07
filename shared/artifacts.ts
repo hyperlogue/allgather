@@ -69,6 +69,7 @@ export interface Artifact {
   state: ArtifactState;
   projectId: string | null;
   title: string | null;
+  tags?: string[];
   meta: Record<string, string>;
   createdBy: ArtifactActor;
   nextSeq: number;

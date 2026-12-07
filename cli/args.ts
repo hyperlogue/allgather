@@ -13,6 +13,7 @@ export function parse(argv: string[]) {
         "force",
         "attention",
         "mine",
+        "untagged",
         "clear-attachments",
         "all",
         "no-ack",

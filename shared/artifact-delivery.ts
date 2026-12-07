@@ -1,6 +1,6 @@
 export interface ArtifactDelivery {
   id: string;
-  event: "submitted" | "archived";
+  event: "submitted" | "trashed";
   state: string;
   acknowledgement: "adapter" | "harness" | "transport" | "pty_submission" | null;
   route: "managed" | "message";
@@ -15,7 +15,7 @@ export interface ArtifactNotificationSource {
   notification_id: string;
   artifact_id: string;
   registration_id: string;
-  event: "submitted" | "archived";
+  event: "submitted" | "trashed";
   fingerprint: string;
   lifecycle_event_id: string | null;
   comment_id: string | null;

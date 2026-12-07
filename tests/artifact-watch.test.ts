@@ -114,7 +114,7 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
   }
 });
 
-test("SSE watch handles disconnect, timeout, explicit listen, archive and deletion", async () => {
+test("SSE watch handles disconnect, timeout, explicit listen, trash and deletion", async () => {
   const f = await fixture();
   try {
     const id = f.artifact.id;
@@ -132,18 +132,18 @@ test("SSE watch handles disconnect, timeout, explicit listen, archive and deleti
       operator_kind: "agent",
     });
     expect(await heldText).toContain('"result":"superseded"');
-    const archived = await f.watch();
-    const archiveText = archived.text();
-    await f.call("artifacts_archive", { artifact_id: id, comment: "Approved" });
-    expect(await archiveText).toContain('"result":"archived"');
-    expect(await (await f.watch()).text()).toContain('"result":"archived"');
+    const trashed = await f.watch();
+    const trashText = trashed.text();
+    await f.call("artifacts_trash", { artifact_id: id, comment: "Approved" });
+    expect(await trashText).toContain('"result":"trashed"');
+    expect(await (await f.watch()).text()).toContain('"result":"trashed"');
     await f.call("artifacts_restore", { artifact_id: id });
     await f.acknowledge();
     const deleted = await f.watch();
     const deletedText = deleted.text();
     await expect(f.call("artifacts_delete", { artifact_id: id })).rejects.toThrow("Trash");
-    await f.call("artifacts_archive", { artifact_id: id });
-    expect(await deletedText).toContain('"result":"archived"');
+    await f.call("artifacts_trash", { artifact_id: id });
+    expect(await deletedText).toContain('"result":"trashed"');
     await f.call("artifacts_delete", { artifact_id: id });
     expect(f.w.artifacts!.watches.terminal(id)).toEqual({ result: "deleted" });
   } finally {

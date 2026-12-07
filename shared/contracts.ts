@@ -451,7 +451,7 @@ export const operations = {
   ),
   artifacts_list: spec(
     z.object({
-      state: z.enum(["active", "archived"]).optional(),
+      state: z.enum(["active", "trashed"]).optional(),
       kind: z.enum(["files", "html", "diff"]).optional(),
       ...projectScope,
       meta: z.record(z.string(), z.string()).optional(),
@@ -519,16 +519,27 @@ export const operations = {
     "Delete artifact content. Deleted identity, context links, and usage history remain.",
     true,
   ),
-  artifacts_archive: spec(
+  artifacts_trash: spec(
     z.object({ ...key, artifact_id: id, comment: note.optional() }),
     "docs:purge",
-    "Archive an artifact with an optional separate comment.",
+    "Trash an artifact with an optional separate comment.",
+    true,
+  ),
+  artifacts_keep_latest: spec(
+    z.object({
+      ...key,
+      artifact_id: id,
+      expected_seq: z.number().int().positive(),
+      comment: note.optional(),
+    }),
+    "docs:purge",
+    "Keep the latest publication as version one of a new document and move the original to Trash.",
     true,
   ),
   artifacts_restore: spec(
     z.object({ ...key, artifact_id: id }),
     "docs:manage",
-    "Restore an archived artifact.",
+    "Restore a Trash operationed artifact.",
     true,
   ),
   artifacts_files: spec(
@@ -552,7 +563,7 @@ export const operations = {
       query: z.string().min(1).max(256),
       history: z.enum(["latest", "all"]).default("latest"),
       type: z.enum(["all", "content", "conversation"]).default("all"),
-      state: z.enum(["active", "archived"]).optional(),
+      state: z.enum(["active", "trashed"]).optional(),
       kind: z.enum(["files", "html", "diff"]).optional(),
       ...projectScope,
       attention: z.boolean().default(false),
@@ -594,7 +605,7 @@ export const operations = {
   artifact_comments_get: spec(
     z.object({ comment_id: id }),
     "artifacts:read",
-    "Read an opening, follow-up, or archive comment.",
+    "Read an opening, follow-up, or trash comment.",
   ),
   artifact_comments_fetch: spec(
     z.object({ artifact_id: id, threads: z.array(id).max(100).optional() }),
@@ -655,12 +666,12 @@ export const operations = {
   artifacts_usage: spec(
     z.object({ window: z.enum(["daily", "weekly"]).default("daily") }),
     "artifacts:read",
-    "Read artifact usage and archived retention eligibility.",
+    "Read artifact usage and trashed retention eligibility.",
   ),
   artifacts_gc: spec(
     z.object({ ...key, input: z.record(z.string(), z.unknown()) }),
     "admin",
-    "Clean expired archived artifacts and unreferenced blobs. Shared session assets remain.",
+    "Clean expired trashed artifacts and unreferenced blobs. Shared session assets remain.",
     true,
   ),
   artifacts_viewed: spec(z.object({ artifact_id: id }), "artifacts:read", "Read viewed marks."),

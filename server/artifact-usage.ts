@@ -4,9 +4,9 @@ import {
   type ArtifactGcResult,
   type ArtifactUsage,
   activityDate,
-  DEFAULT_ARCHIVE_TTL_DAYS,
+  DEFAULT_TRASH_TTL_DAYS,
   type GcCandidate,
-  MAX_ARCHIVE_TTL_DAYS,
+  MAX_TRASH_TTL_DAYS,
   type UsageWindow,
   usagePeriods,
 } from "../shared/artifact-usage.ts";
@@ -14,14 +14,14 @@ import { ArtifactError, requireObject } from "../shared/artifact-validation.ts";
 import { nowIso } from "./artifact-clock.ts";
 import type { ArtifactStore } from "./artifact-store.ts";
 
-export function archiveTtlDays(value: unknown): number {
+export function trashTtlDays(value: unknown): number {
   if (
     typeof value !== "number" ||
     !Number.isInteger(value) ||
     value < 1 ||
-    value > MAX_ARCHIVE_TTL_DAYS
+    value > MAX_TRASH_TTL_DAYS
   )
-    throw new ArtifactError(`ttlDays must be an integer from 1 to ${MAX_ARCHIVE_TTL_DAYS}`);
+    throw new ArtifactError(`ttlDays must be an integer from 1 to ${MAX_TRASH_TTL_DAYS}`);
   return value;
 }
 // Published content and image references share one hash namespace. Patch text
@@ -40,10 +40,10 @@ export class ArtifactUsageStore {
     private readonly db: Database,
     private readonly artifacts: ArtifactStore,
     private readonly clock: () => string = nowIso,
-    ttlDays = DEFAULT_ARCHIVE_TTL_DAYS,
+    ttlDays = DEFAULT_TRASH_TTL_DAYS,
     timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   ) {
-    this.ttlDays = archiveTtlDays(ttlDays);
+    this.ttlDays = trashTtlDays(ttlDays);
     // Validate an injected zone at construction, never silently fall back.
     activityDate(clock(), timezone);
     this.timezone = timezone;
@@ -60,11 +60,11 @@ export class ArtifactUsageStore {
       ) SELECT COALESCE(sum(bytes),0) AS bytes FROM sizes`)
       .get(ids ? JSON.stringify(ids) : null)!.bytes;
   }
-  private candidates(cutoff: string): GcCandidate[] {
+  private candidates(asOf: string): GcCandidate[] {
     return this.db
-      .query<GcCandidate, [string]>(`SELECT id, title, archived_at AS archivedAt FROM artifacts
-      WHERE state='archived' AND archived_at <= ? ORDER BY archived_at, id`)
-      .all(cutoff);
+      .query<GcCandidate, [string]>(`SELECT id, title, trashed_at AS trashedAt FROM artifacts
+      WHERE state='trashed' AND purge_after <= ? ORDER BY purge_after, id`)
+      .all(asOf);
   }
   stat(window: UsageWindow = "daily"): ArtifactUsage {
     const asOf = this.clock();
@@ -87,7 +87,7 @@ export class ArtifactUsageStore {
     }
     const artifacts = this.db
       .query<ArtifactUsage["artifacts"], []>(`SELECT count(*) AS total,
-      COALESCE(sum(state='active'),0) AS active, COALESCE(sum(state='archived'),0) AS archived,
+      COALESCE(sum(state='active'),0) AS active, COALESCE(sum(state='trashed'),0) AS trashed,
       COALESCE(sum(kind='files'),0) AS files, COALESCE(sum(kind='html'),0) AS html, COALESCE(sum(kind='diff'),0) AS diff FROM artifacts`)
       .get()!;
     const count = (sql: string) => this.db.query<{ n: number }, []>(sql).get()!.n;
@@ -117,11 +117,13 @@ export class ArtifactUsageStore {
   }
   gc(value: unknown): ArtifactGcResult {
     const input = requireObject(value, "Garbage collection");
-    const ttlDays = input.ttlDays === undefined ? this.ttlDays : archiveTtlDays(input.ttlDays);
+    const ttlDays = input.ttlDays === undefined ? this.ttlDays : trashTtlDays(input.ttlDays);
     if (input.dryRun !== undefined && typeof input.dryRun !== "boolean")
       throw new ArtifactError("dryRun must be a boolean");
     const cutoff = new Date(Date.parse(this.clock()) - ttlDays * 86400000).toISOString();
-    const eligible = this.candidates(cutoff);
+    const eligible = this.candidates(this.clock()).filter(
+      (row) => row.trashedAt <= cutoff || input.ttlDays === undefined,
+    );
     let candidates = eligible;
     const skippedIds: string[] = [];
     if (input.candidates !== undefined) {
@@ -134,14 +136,14 @@ export class ArtifactUsageStore {
           typeof row.id !== "string" ||
           !row.id ||
           row.id.length > 200 ||
-          typeof row.archivedAt !== "string" ||
-          !Number.isFinite(Date.parse(row.archivedAt)) ||
+          typeof row.trashedAt !== "string" ||
+          !Number.isFinite(Date.parse(row.trashedAt)) ||
           selected.has(row.id)
         )
           throw new ArtifactError("Invalid or duplicate GC candidate");
-        selected.set(row.id, row.archivedAt);
+        selected.set(row.id, row.trashedAt);
       }
-      candidates = eligible.filter((row) => selected.get(row.id) === row.archivedAt);
+      candidates = eligible.filter((row) => selected.get(row.id) === row.trashedAt);
       const held = new Set(candidates.map((row) => row.id));
       for (const id of selected.keys()) if (!held.has(id)) skippedIds.push(id);
     }
@@ -158,7 +160,7 @@ export class ArtifactUsageStore {
     if (!result.dryRun)
       for (const candidate of candidates) {
         // Synchronous selection/deletion on the daemon's sole connection leaves
-        // no await where restore or a second archive can race this decision.
+        // no await where restore or a second trash can race this decision.
         try {
           this.artifacts.delete(candidate.id);
           result.deletedIds.push(candidate.id);

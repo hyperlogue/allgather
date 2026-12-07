@@ -4,8 +4,8 @@ import type {
   Artifact,
   ArtifactActor,
   ArtifactAnchorResolution,
-  ArtifactBulkArchiveBody,
-  ArtifactBulkArchiveResponse,
+  ArtifactBulkTrashBody,
+  ArtifactBulkTrashResponse,
   ArtifactComment,
   ArtifactDetail,
   ArtifactFile,
@@ -104,8 +104,14 @@ export const artifactApi = {
     }),
   attachment: (artifactId: string, id: string) =>
     client().request("GET", attachmentPath(artifactId, id)),
-  bulkArchive: (body: Omit<ArtifactBulkArchiveBody, "actor">) =>
-    client().json<ArtifactBulkArchiveResponse>("POST", "/api/artifacts/archive", {
+  keepLatest: (id: string, expectedSeq: number, operationKey: string, comment: string) =>
+    client().json<ArtifactLifecycleResponse & { replacementId: string }>(
+      "POST",
+      `${artifactApiPath(id)}/keep-latest`,
+      { expectedSeq, operationKey, comment },
+    ),
+  bulkTrash: (body: Omit<ArtifactBulkTrashBody, "actor">) =>
+    client().json<ArtifactBulkTrashResponse>("POST", "/api/artifacts/trash", {
       ...body,
       actor: HUMAN_ACTOR,
     }),

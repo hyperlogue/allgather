@@ -53,7 +53,8 @@ type ArtifactRow = {
   next_seq: number;
   created_at: string;
   updated_at: string;
-  archived_at: string | null;
+  trashed_at: string | null;
+  purge_after: string | null;
   working: number;
   unhandled_count: number;
 };
@@ -256,7 +257,20 @@ export class ArtifactStore {
         ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1), f.author) = 'agent'
     ) AS unhandled_count FROM artifacts a WHERE a.id = ?`)
       .get(this.clock(), id);
-    if (!row) throw new ArtifactError("Artifact not found", 404);
+    if (!row) {
+      const deleted = this.db
+        .query<{ label: string | null; deleted_at: string }, [string]>(
+          "SELECT label,deleted_at FROM entities WHERE id=? AND kind='artifact' AND deleted_at IS NOT NULL",
+        )
+        .get(id);
+      if (deleted)
+        throw new ArtifactError(
+          `${deleted.label ?? id} was permanently deleted on ${deleted.deleted_at}`,
+          410,
+          "document_deleted",
+        );
+      throw new ArtifactError("Document not found", 404);
+    }
     return {
       latestVersion: this.db
         .query<NonNullable<Artifact["latestVersion"]>, [string]>(
@@ -273,7 +287,8 @@ export class ArtifactStore {
       nextSeq: row.next_seq,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      archivedAt: row.archived_at,
+      trashedAt: row.trashed_at,
+      purgeAfter: row.purge_after,
       watching: this.isWatching(id),
       working: !!row.working,
       unhandledCount: row.unhandled_count,
@@ -325,7 +340,7 @@ export class ArtifactStore {
     const clauses: string[] = [];
     const args: string[] = [];
     for (const [column, value] of [
-      ["state", filter.state],
+      ["state", filter.state ?? "active"],
       ["kind", filter.kind],
       ["project_id", filter.projectId],
     ]) {
@@ -353,7 +368,7 @@ export class ArtifactStore {
 
   requireActive(id: string): Artifact {
     const artifact = this.get(id);
-    if (artifact.state !== "active") throw new ArtifactError("Artifact is archived", 409);
+    if (artifact.state !== "active") throw new ArtifactError("Artifact is trashed", 409);
     return artifact;
   }
 
@@ -373,8 +388,37 @@ export class ArtifactStore {
     return this.get(id);
   }
 
+  copyLatest(id: string, seq: number, createdBy: ArtifactActor, key: string): Artifact {
+    const source = this.get(id);
+    if (source.state !== "active" || source.latestVersion?.seq !== seq)
+      throw new ArtifactError("The source document or its latest version changed", 409);
+    const copy = this.create({
+      kind: source.kind,
+      projectId: source.projectId,
+      title: source.title,
+      meta: source.meta,
+      actor: createdBy,
+    });
+    const now = this.clock();
+    this.db.query("UPDATE artifacts SET next_seq=2 WHERE id=?").run(copy.id);
+    this.db
+      .query(`INSERT INTO artifact_versions
+      (artifact_id,seq,kind,publication_key,content_hash,label,summary,published_by,publisher_session_id,provenance_json,entrypoint,patch_body,file_count,created_at)
+      SELECT ?,1,kind,?,content_hash,label,summary,published_by,publisher_session_id,json_object('originated_from',?),entrypoint,patch_body,file_count,?
+      FROM artifact_versions WHERE artifact_id=? AND seq=?`)
+      .run(copy.id, key, `${id}@${seq}`, now, id, seq);
+    this.db
+      .query(`INSERT INTO version_files(artifact_id,version_seq,artifact_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision)
+      SELECT ?,1,artifact_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision FROM version_files WHERE artifact_id=? AND version_seq=?`)
+      .run(copy.id, id, seq);
+    this.db
+      .query("UPDATE artifact_versions SET published_at=? WHERE artifact_id=? AND seq=1")
+      .run(now, copy.id);
+    return this.get(copy.id);
+  }
+
   delete(id: string): void {
-    if (this.get(id).state !== "archived")
+    if (this.get(id).state !== "trashed")
       throw new ArtifactError("Move the document to Trash before permanently deleting it", 409);
     // Includes the deferred HTML entrypoint cycle and every owned conversation
     // record. Blob reclamation is coordinated separately, after references go.
@@ -438,7 +482,7 @@ export class ArtifactStore {
     const artifact = this.get(id);
     if (artifact.kind !== publication.kind)
       throw new ArtifactError("Publication kind must match the artifact");
-    if (artifact.state !== "active") throw new ArtifactError("Artifact is archived", 409);
+    if (artifact.state !== "active") throw new ArtifactError("Artifact is trashed", 409);
     const latest = this.db
       .query<{ seq: number }, [string]>(
         "SELECT COALESCE(MAX(seq), 0) AS seq FROM artifact_versions WHERE artifact_id = ? AND published_at IS NOT NULL",

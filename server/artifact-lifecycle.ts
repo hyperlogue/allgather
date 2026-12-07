@@ -16,7 +16,7 @@ type EventRow = {
   id: string;
   seq: number;
   artifact_id: string;
-  event: "archived" | "restored";
+  event: "trashed" | "restored";
   operation_key: string;
   actor: "human" | "agent";
   agent_session_id: string | null;
@@ -25,17 +25,17 @@ type EventRow = {
   created_at: string;
 };
 
-export class ArtifactAlreadyArchivedError extends ArtifactError {
+export class ArtifactAlreadyTrashedError extends ArtifactError {
   constructor() {
-    super("Artifact is already archived", 409);
+    super("Artifact is already trashed", 409);
   }
 }
 
-export function archiveCommentBody(value: unknown): string | null {
-  const comment = value === undefined ? null : requireObject(value, "Archive Comment");
+export function trashCommentBody(value: unknown): string | null {
+  const comment = value === undefined ? null : requireObject(value, "Trash Comment");
   if (comment && Object.keys(comment).some((key) => key !== "body"))
-    throw new ArtifactError("Archive Comments accept only body");
-  return optionalText(comment?.body, "Archive Comment body")?.trim() || null;
+    throw new ArtifactError("Trash Comments accept only body");
+  return optionalText(comment?.body, "Trash Comment body")?.trim() || null;
 }
 
 function eventFromRow(db: Database, row: EventRow): ArtifactLifecycleEvent {
@@ -62,6 +62,7 @@ export class ArtifactLifecycle {
     private readonly artifacts: ArtifactStore,
     private readonly clock: () => string = nowIso,
     private readonly workerRecords?: WorkerRecords,
+    private readonly retentionDays = 30,
   ) {}
 
   events(id: string): ArtifactLifecycleEvent[] {
@@ -80,14 +81,14 @@ export class ArtifactLifecycle {
     const input = requireObject(value, "Lifecycle transition");
     const actor = this.artifacts.validateActor(input.actor);
     const operationKey = requireString(input.operationKey, "operationKey", 200);
-    if (input.event !== "archived" && input.event !== "restored")
-      throw new ArtifactError("Lifecycle event must be archived or restored");
+    if (input.event !== "trashed" && input.event !== "restored")
+      throw new ArtifactError("Lifecycle event must be trashed or restored");
     const event = input.event;
     if (input.message !== undefined)
-      throw new ArtifactError("Use comment.body for an archive Comment");
-    const message = archiveCommentBody(input.comment);
+      throw new ArtifactError("Use comment.body for a Trash operation Comment");
+    const message = trashCommentBody(input.comment);
     if (event === "restored" && message !== null)
-      throw new ArtifactError("Only archive accepts a Comment");
+      throw new ArtifactError("Only moving to Trash accepts a Comment");
     const check = () => {
       const artifact = this.artifacts.get(id);
       const previous = this.db
@@ -109,9 +110,9 @@ export class ArtifactLifecycle {
         }
         return previous;
       }
-      const state = event === "archived" ? "archived" : "active";
+      const state = event === "trashed" ? "trashed" : "active";
       if (artifact.state === state) {
-        if (state === "archived") throw new ArtifactAlreadyArchivedError();
+        if (state === "trashed") throw new ArtifactAlreadyTrashedError();
         throw new ArtifactError(`Artifact is already ${state}`, 409);
       }
       return null;
@@ -124,8 +125,9 @@ export class ArtifactLifecycle {
         .digest("hex")
         .slice(0, 32)}`;
     return {
+      replayed: !!previous,
       notification:
-        !previous && event === "archived"
+        !previous && event === "trashed"
           ? {
               lifecycleEventId: eventId,
               comment: message ? { id: `comment_${eventId}`, body: message } : null,
@@ -136,13 +138,21 @@ export class ArtifactLifecycle {
           .transaction(() => {
             const previous = check();
             if (previous) return { event: eventFromRow(this.db, previous), replayed: true };
-            const state = event === "archived" ? "archived" : "active";
+            const state = event === "trashed" ? "trashed" : "active";
             const time = this.clock();
             this.db
               .query(
-                "UPDATE artifacts SET state = ?, archived_at = ?, updated_at = ?, discussion_revision = discussion_revision + 1 WHERE id = ?",
+                "UPDATE artifacts SET state = ?, trashed_at = ?, purge_after = ?, updated_at = ?, discussion_revision = discussion_revision + 1 WHERE id = ?",
               )
-              .run(state, state === "archived" ? time : null, time, id);
+              .run(
+                state,
+                state === "trashed" ? time : null,
+                state === "trashed"
+                  ? new Date(Date.parse(time) + this.retentionDays * 86400000).toISOString()
+                  : null,
+                time,
+                id,
+              );
             const savedComment = message
               ? createArtifactComment(this.db, `comment_${eventId}`, id, actor, message, time)
               : null;
@@ -160,7 +170,7 @@ export class ArtifactLifecycle {
                 time,
                 savedComment?.id ?? null,
               );
-            if (state === "archived") {
+            if (state === "trashed") {
               this.workerRecords?.retire(id);
               this.db
                 .query(

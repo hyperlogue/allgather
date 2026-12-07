@@ -180,7 +180,7 @@ function Publication({
 }
 const artifactStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
-  ["archived", "Archived"],
+  ["trashed", "Trash"],
 ];
 export function LibraryView({
   scope,
@@ -350,6 +350,9 @@ export function LibraryView({
             <span className="artifact-row-main">
               <strong>{a.title ?? a.id}</strong>
               <small>
+                {a.purgeAfter && (
+                  <span>Eligible for permanent deletion {fullTime(a.purgeAfter)}</span>
+                )}
                 <span>{a.kind === "html" ? "Page" : a.kind === "files" ? "Files" : "Diff"}</span>
                 <span>
                   {a.latestVersion
@@ -369,7 +372,7 @@ export function LibraryView({
         {!page.items.length && (
           <EmptyState title={query ? "No matching artifacts" : "No artifacts here yet"}>
             {query
-              ? "Try different words, or search archived artifacts."
+              ? "Try different words, or search trashed artifacts."
               : "Publish a page, document, or diff from the browser or the CLI."}
           </EmptyState>
         )}

@@ -118,8 +118,8 @@ test("failed stdout never acknowledges or subscribes; failed subscription only w
   }
 });
 
-test("watch gives archive priority during output and leaves the snapshot unacknowledged", async () => {
-  let archived = false;
+test("watch gives trash priority during output and leaves the snapshot unacknowledged", async () => {
+  let trashed = false;
   const writes: string[] = [];
   const client = {
     operator: { operator_kind: "user" },
@@ -135,7 +135,7 @@ test("watch gives archive priority during output and leaves the snapshot unackno
             acknowledgment: { expectedFingerprint: "snapshot" },
           }),
     call: async (name: string) => {
-      if (name === "artifacts_get") return { state: archived ? "archived" : "active" };
+      if (name === "artifacts_get") return { state: trashed ? "trashed" : "active" };
       writes.push(name);
     },
   } as unknown as Client;
@@ -144,7 +144,7 @@ test("watch gives archive priority during output and leaves the snapshot unackno
     _bytes: unknown,
     callback: (error?: Error) => void,
   ) => {
-    archived = true;
+    trashed = true;
     callback();
     return true;
   }) as typeof process.stdout.write);

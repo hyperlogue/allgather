@@ -1,12 +1,12 @@
-export const DEFAULT_ARCHIVE_TTL_DAYS = 30;
-export const MAX_ARCHIVE_TTL_DAYS = 36500;
+export const DEFAULT_TRASH_TTL_DAYS = 30;
+export const MAX_TRASH_TTL_DAYS = 36500;
 export type UsageWindow = "daily" | "weekly";
 export const ACTIVITY_METRICS = [
   "artifactsCreated",
   "versionsPublished",
   "threadsAdded",
   "commentsAdded",
-  "archived",
+  "trashed",
   "restored",
 ] as const;
 export type ActivityMetric = (typeof ACTIVITY_METRICS)[number];
@@ -20,13 +20,13 @@ export interface UsagePeriod extends ActivityCounts {
 export interface GcCandidate {
   id: string;
   title: string | null;
-  archivedAt: string;
+  trashedAt: string;
 }
 export interface ArtifactGcRequest {
   ttlDays?: number;
   dryRun?: boolean;
   // A web confirmation may only remove members of the preview it displayed.
-  candidates?: Pick<GcCandidate, "id" | "archivedAt">[];
+  candidates?: Pick<GcCandidate, "id" | "trashedAt">[];
 }
 export interface ArtifactGcResult {
   dryRun: boolean;
@@ -48,7 +48,7 @@ export interface ArtifactUsage {
   artifacts: {
     total: number;
     active: number;
-    archived: number;
+    trashed: number;
     files: number;
     html: number;
     diff: number;
@@ -104,7 +104,7 @@ export function usagePeriods(
       versionsPublished: 0,
       threadsAdded: 0,
       commentsAdded: 0,
-      archived: 0,
+      trashed: 0,
       restored: 0,
     };
   });

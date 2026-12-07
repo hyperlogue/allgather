@@ -367,28 +367,28 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       owner,
     );
     expect(received.filter((m) => m.method === "message.send")).toHaveLength(1);
-    const archiving = w.dispatch(
-      "artifacts_archive",
+    const trashing = w.dispatch(
+      "artifacts_trash",
       {
         artifact_id: artifact.id,
         comment: "Proceed with implementation",
-        operation_key: "archive-with-delivery",
+        operation_key: "trash-with-delivery",
       },
       owner,
     );
     await until(() => received.filter((m) => m.method === "message.send").length === 2);
     expect(w.artifacts!.store.get(artifact.id).state).toBe("active");
-    const archiveNotice = received.filter((m) => m.method === "message.send")[1];
+    const trashNotice = received.filter((m) => m.method === "message.send")[1];
     socket.send(
       JSON.stringify({
         jsonrpc: "2.0",
-        id: archiveNotice.id,
+        id: trashNotice.id,
         result: { state: "delivered", message_id: "delivery-2", acknowledgement: "harness" },
       }),
     );
-    const archived = (await archiving) as { notification: { acknowledgement: string } };
-    expect(archived.notification.acknowledgement).toBe("harness");
-    expect(w.artifacts!.store.get(artifact.id).state).toBe("archived");
+    const trashed = (await trashing) as { notification: { acknowledgement: string } };
+    expect(trashed.notification.acknowledgement).toBe("harness");
+    expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
     socket.send(
       JSON.stringify({
         jsonrpc: "2.0",

@@ -342,7 +342,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       : result.text +
         (Object.keys(files).length ? `\nSaved attachments: ${JSON.stringify(files)}\n` : "");
     await writeOutput(`${output}\n`);
-    if (verb === "watch" && (await detail()).state === "archived") return false;
+    if (verb === "watch" && (await detail()).state === "trashed") return false;
     if (result.acknowledgment && !f.all && !f["no-ack"]) {
       await call("artifact_comments_ack", {
         artifact_id: id,
@@ -371,7 +371,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
   }
   if (verb === "watch") {
     const result = await watchArtifact(client, id, f.timeout === undefined ? 0 : Number(f.timeout));
-    if (result.result === "archived") {
+    if (result.result === "trashed") {
       if (result.event?.comment?.body) await writeOutput(`${result.event.comment.body}\n`);
       process.exitCode = 0;
     } else if (result.result === "timeout") process.exitCode = 2;
@@ -382,7 +382,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         process.exitCode = (await deliverComments(await fetchComments(), false)) ? 10 : 0;
       } catch (error) {
         if ((error as { status?: number }).status !== 409) throw error;
-        process.exitCode = (await detail()).state === "archived" ? 0 : 4;
+        process.exitCode = (await detail()).state === "trashed" ? 0 : 4;
       }
     }
     return;
@@ -595,17 +595,30 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     );
     return;
   }
-  if (["archive", "restore", "delete", "listen", "unlisten", "submit", "watchers"].includes(verb)) {
+  if (verb === "keep-latest") {
+    const expected =
+      f["expected-seq"] === undefined
+        ? (await detail()).latestVersion?.seq
+        : Number(f["expected-seq"]);
+    if (!expected) throw new Error("No version to keep");
+    const result = (await call("artifacts_keep_latest", {
+      artifact_id: id,
+      expected_seq: expected,
+    })) as { replacementId: string };
+    report(result, () => `Created ${result.replacementId} and moved ${id} to Trash`);
+    return;
+  }
+  if (["trash", "restore", "delete", "listen", "unlisten", "submit", "watchers"].includes(verb)) {
     const result = await call(`artifacts_${verb}` as Operation, {
       artifact_id: id,
       comment: body(),
       mode: text("mode") ?? "explicit",
     });
-    if (verb === "archive" || verb === "restore")
+    if (verb === "trash" || verb === "restore")
       report(
         result as ArtifactLifecycleResponse,
         ({ event, replayed, notification }) =>
-          `${event.event === "archived" ? "Archived" : "Restored"} ${event.artifactId}${replayed ? " (already committed)" : ""} · notification ${notification.state}${event.comment ? ` · comment ${event.comment.id}` : ""}`,
+          `${event.event === "trashed" ? "Trashed" : "Restored"} ${event.artifactId}${replayed ? " (already committed)" : ""} · notification ${notification.state}${event.comment ? ` · comment ${event.comment.id}` : ""}`,
       );
     else if (verb === "delete") report(result, () => `Deleted ${id}`);
     else if (verb === "unlisten") report(result, () => `Stopped listening to ${id}`);

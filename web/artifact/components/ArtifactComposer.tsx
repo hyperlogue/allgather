@@ -95,7 +95,7 @@ export function ArtifactComposer({
   if (readOnly)
     return (
       <p className="px-3 py-2 text-xs text-neutral-500">
-        {t("composer.archivedRestoreThisArtifactToContinueThe")}
+        {t("composer.trashedRestoreThisArtifactToContinueThe")}
       </p>
     );
   const context = draft?.context;

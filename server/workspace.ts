@@ -63,7 +63,7 @@ export class Workspace {
       dataDir?: string;
       allowLocalGit?: boolean;
       managedSessions?: boolean;
-      archiveTtlDays?: number;
+      trashTtlDays?: number;
     } = {},
   ) {
     this.access = new Access(db);
@@ -313,7 +313,7 @@ export class Workspace {
     if (!definition.write) return this.read(name, a, principal);
     return this.recordWrite(name, a, principal, prepared ?? (() => this.write(name, a, principal)));
   }
-  // Internal notification admission has its own audit receipt before an archive commits.
+  // Internal notification admission has its own audit receipt before a Trash operation commits.
   // It is deliberately not an HTTP/MCP operation or an alternate session-control grant.
   recordNotification(input: Input, principal: Principal, work: () => unknown) {
     if (!can(principal, "artifacts:contribute") && !can(principal, "docs:purge"))

@@ -21,7 +21,7 @@ Watch: artifact watch ID [--timeout SECONDS]. Uses SSE and becomes the explicit 
 Without a session ID, watch and its delivery acknowledgment are attributed to the owner; permissions still come from the authenticated connection.
 Watch wakes on Submit or immediately for already pending comments. Opening or closing the stream does not acknowledge delivery.
 API: POST /api/artifacts/ID/watch with JSON timeout_ms (0 means unlimited) and optional operator metadata. Requires artifacts:read and artifacts:notify; SSE events are ready, heartbeat, result, or error.
-Watch exits: 10 delivered, 0 archived, 2 timeout, 4 superseded, cancelled, or acknowledgment conflict. Handle nonzero exits explicitly.
+Watch exits: 10 delivered, 0 trashed, 2 timeout, 4 superseded, cancelled, or acknowledgment conflict. Handle nonzero exits explicitly.
 List: artifact list [--meta key=value] [--mine]; mine matches meta.session to the current agent session.
 Search: artifact search QUERY [--attention] [--type all|content|conversation] [--history latest|all]
 Downloads stream original bytes unless --output FILE is supplied. Existing output files are protected.
@@ -29,7 +29,7 @@ Uncertain writes: retain the original --key, captured bytes, metadata and printe
 Create uses separate retry keys for creation and publication; recovery reports the artifact ID when known.
 Use artifact guide files|html|diff|page-utility for preparation. --input, --body-file, --patch, and text fields such as --title, --summary and --body accept - for stdin; only one input may read stdin.
 Source reads return the complete supported text or binary/oversize metadata by default; --start/--limit select bounded text reads.
-GC accepts --ttl 30d and exits nonzero for partial failures. Set the server default with allgather-server config set archiveTtlDays 30, then restart.
+GC accepts --ttl 30d and exits nonzero for partial failures. Set the server default with allgather-server config set trashTtlDays 30, then restart.
 Allgather keeps its owner authorization, project grants and Tower notifications. GC is a dry run unless --apply.`;
 const formats: Record<string, string> = {
   files: `Prepare a directory containing the complete files to review. Use --root DIR and repeat --path PATH to select membership; the default is the whole directory. --ref REF captures selected Git paths. Publish complete snapshots, not incremental edits. Binary files download as original bytes; source reads require UTF-8.`,

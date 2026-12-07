@@ -109,8 +109,8 @@ function Workspace() {
             {detail.delivery && (
               <details className="artifact-delivery">
                 <summary>
-                  {detail.delivery.event === "archived"
-                    ? "Archive notification"
+                  {detail.delivery.event === "trashed"
+                    ? "Trash notification"
                     : "Last review notification"}{" "}
                   ·{" "}
                   {detail.delivery.acknowledgement === "adapter"
@@ -128,7 +128,7 @@ function Workspace() {
                 <Button
                   variant="ghost"
                   className="w-full justify-start"
-                  disabled={detail.state === "archived"}
+                  disabled={detail.state === "trashed"}
                   onClick={() => {
                     close();
                     libraryAction("publish");

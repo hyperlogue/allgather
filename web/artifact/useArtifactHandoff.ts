@@ -35,7 +35,7 @@ export function useArtifactHandoff(detail: ArtifactDetail) {
     detail.threads.filter(hasUnsentArtifactThread).length +
     comments.filter((comment) => comment.author.role === "human" && comment.sentAt === null).length;
   const disabledReason =
-    detail.state === "archived"
+    detail.state === "trashed"
       ? t("useArtifactHandoff.restoreTheArtifactToSendComments")
       : outgoing
         ? t("outbox.waitForMessages")

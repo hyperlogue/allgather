@@ -54,9 +54,15 @@ export class Artifacts {
       },
     );
     this.conversations = new ArtifactConversations(db, this.store, clock);
-    this.lifecycle = new ArtifactLifecycle(db, this.store, clock, this.workers);
+    this.lifecycle = new ArtifactLifecycle(
+      db,
+      this.store,
+      clock,
+      this.workers,
+      w.options.trashTtlDays,
+    );
     this.search = new ArtifactSearch(db, this.store, this.conversations);
-    this.usage = new ArtifactUsageStore(db, this.store, clock, w.options.archiveTtlDays, "UTC");
+    this.usage = new ArtifactUsageStore(db, this.store, clock, w.options.trashTtlDays, "UTC");
     this.previews = new PreviewHost(this.store, previewSupport);
     this.notifications = new ArtifactNotifications(w, this);
     this.watches = new ArtifactWatches(w, this);
@@ -64,6 +70,7 @@ export class Artifacts {
   detail(id: string): ArtifactDetail & { delivery: ArtifactDelivery | null } {
     const detail: ArtifactDetail & { delivery: ArtifactDelivery | null } = {
       ...this.store.get(id),
+      trashRetentionDays: this.usage.ttlDays,
       versions: this.store.versions(id),
       threads: this.conversations.list(id),
       placements: this.conversations.placements(id),
@@ -192,16 +199,25 @@ export class Artifacts {
         return result;
       };
       let value: unknown;
-      if (name === "artifacts_archive") {
+      if (name === "artifacts_trash" || name === "artifacts_keep_latest") {
+        const keepLatest = name === "artifacts_keep_latest";
+        if (keepLatest && !can(p, "artifacts:contribute"))
+          throw new AppError(
+            "forbidden",
+            "Creating a replacement requires document creation access",
+            403,
+          );
         const id = String(a.artifact_id),
           prepared = this.lifecycle.prepare(id, {
             actor,
-            event: "archived",
+            event: "trashed",
             operationKey: a.operation_key,
             ...(a.comment ? { comment: { body: a.comment } } : {}),
           });
         const latest = () => this.store.get(id).latestVersion?.seq;
-        const archivedSeq = latest();
+        const trashedSeq = latest();
+        if (keepLatest && !prepared.replayed && a.expected_seq !== trashedSeq)
+          throw new AppError("version_changed", "The latest version changed", 409);
         let notification: unknown = { state: "none" };
         if (prepared.notification) {
           const lifecycle = {
@@ -209,7 +225,7 @@ export class Artifacts {
             comment: prepared.notification.comment,
           };
           try {
-            notification = await this.notifications.deliverArchive(id, lifecycle, p, a);
+            notification = await this.notifications.deliverTrash(id, lifecycle, p, a);
           } catch (error) {
             if (
               lifecycle.comment ||
@@ -221,14 +237,25 @@ export class Artifacts {
               throw error;
             notification = { state: "failed", error: error.message };
           }
-          if (latest() !== archivedSeq)
+          if (latest() !== trashedSeq)
             throw new AppError(
               "version_changed",
-              "A new version was published during delivery. Retry the archive.",
+              "A new version was published during delivery. Retry the trash.",
               409,
             );
         }
-        value = commit(() => ({ ...prepared.commit(), notification }));
+        value = commit(() => {
+          const copy = keepLatest
+            ? this.store.copyLatest(id, Number(a.expected_seq), actor, String(a.operation_key))
+            : null;
+          const result = prepared.commit();
+          if (copy) {
+            this.register(copy);
+            this.register(this.store.version(copy.id, 1));
+            this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${a.expected_seq}`);
+          }
+          return { ...result, notification, ...(copy && { replacementId: copy.id }) };
+        });
       } else if (
         [
           "artifacts_publish",
@@ -275,7 +302,7 @@ export class Artifacts {
     if (name === "artifacts_list")
       return this.w.page(
         this.store.list({
-          state: a.state as "active" | "archived" | undefined,
+          state: a.state as "active" | "trashed" | undefined,
           kind: a.kind as "files" | "html" | "diff" | undefined,
           projectIds: this.w.projectScope(a) ?? undefined,
           meta: a.meta as Record<string, string> | undefined,
@@ -306,7 +333,7 @@ export class Artifacts {
         q: String(a.query),
         projects: this.w.projectScope(a) ?? undefined,
         kind: a.kind as "files" | "html" | "diff" | undefined,
-        state: a.state as "active" | "archived" | undefined,
+        state: a.state as "active" | "trashed" | undefined,
         history: a.history as "latest" | "all",
         type: a.type as "all" | "content" | "conversation",
         attention: !!a.attention,
@@ -443,7 +470,7 @@ export class Artifacts {
   start(intervalMs = 10 * 60 * 1000) {
     this.store.orphaned = true;
     this.sweeper = setInterval(() => {
-      this.sweepUploads().catch((error) =>
+      this.sweep().catch((error) =>
         console.error("Upload sweep failed", error instanceof Error ? error.message : error),
       );
     }, intervalMs);
@@ -452,6 +479,30 @@ export class Artifacts {
   stop() {
     if (this.sweeper) clearInterval(this.sweeper);
     this.sweeper = undefined;
+  }
+  async sweep() {
+    const expired = this.w.all<{ id: string; purge_after: string }>(
+      "SELECT id,purge_after FROM artifacts WHERE state='trashed' AND purge_after <= ? ORDER BY purge_after,id LIMIT 100",
+      this.w.now(),
+    );
+    for (const row of expired) {
+      this.w.execute(
+        "artifacts_delete",
+        {
+          artifact_id: row.id,
+          operator_kind: "user",
+          operation_key: `retention:${row.id}:${row.purge_after}`,
+        },
+        { id: "library-retention", kind: "owner", scopes: ["docs:purge"] },
+        () => {
+          this.store.delete(row.id);
+          return { deleted: true, id: row.id };
+        },
+      );
+      this.previews.revokeArtifact(row.id);
+    }
+    if (expired.length) this.store.orphaned = true;
+    await this.sweepUploads();
   }
   async sweepUploads() {
     const expired = this.w.run(

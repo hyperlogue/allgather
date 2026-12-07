@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ArtifactActor, ArtifactComment } from "../shared/artifacts.ts";
 
-// Archive creates an artifact-level Comment in its transition transaction.
+// Trash creates an artifact-level Comment in its transition transaction.
 // It has no Thread status or native target; edits still require active.
 export const ARTIFACT_COMMENT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS artifact_comments (
@@ -90,7 +90,7 @@ export function upgradeArtifactComments(db: Database, time: string): void {
   );
   // The original body remains immutable request evidence for operation replay.
   // The referenced Comment is the message users read and edit. Old human
-  // archive delivery is unknown; never manufacture a delivery timestamp.
+  // trash delivery is unknown; never manufacture a delivery timestamp.
   db.exec(`DROP TRIGGER artifact_event_is_immutable;
     INSERT INTO artifact_comments(id,artifact_id,author,agent_session_id,body,created_at,sent_at)
       SELECT 'comment_'||id,artifact_id,actor,agent_session_id,message,created_at,
@@ -106,7 +106,7 @@ export function upgradeArtifactComments(db: Database, time: string): void {
       ON CONFLICT(occurred_at,metric) DO UPDATE SET count=count+excluded.count;
       INSERT INTO artifact_activity SELECT created_at,'commentsAdded',count(*) FROM artifact_comments GROUP BY created_at
       ON CONFLICT(occurred_at,metric) DO UPDATE SET count=count+excluded.count;`);
-    // Already-deleted archive notes cannot be reconstructed as Comment activity.
+    // Already-deleted trash notes cannot be reconstructed as Comment activity.
     db.query("UPDATE artifact_activity_coverage SET complete_since=? WHERE id=1").run(time);
   }
 }

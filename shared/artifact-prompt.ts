@@ -201,9 +201,9 @@ export function buildArtifactPrompt(
 }
 export function artifactNudgeText(nudge: ArtifactNudge): string {
   const lines = [
-    `[allgather] ${nudge.artifactId} — ${nudge.event === "archived" ? "archived" : "comments submitted"}`,
+    `[allgather] ${nudge.artifactId} — ${nudge.event === "trashed" ? "trashed" : "comments submitted"}`,
   ];
-  if (nudge.event === "archived" && nudge.versionSeq !== undefined)
+  if (nudge.event === "trashed" && nudge.versionSeq !== undefined)
     lines[0] += ` at v${nudge.versionSeq}`;
   if (nudge.title) lines.push(`Artifact: ${nudge.title.slice(0, 500)}`);
   if (nudge.event === "submitted")

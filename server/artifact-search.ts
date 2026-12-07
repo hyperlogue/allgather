@@ -96,7 +96,7 @@ export function parseArtifactSearch(params: URLSearchParams): ArtifactSearchOpti
   return {
     q,
     project,
-    state: choice("state", ["active", "archived"]),
+    state: choice("state", ["active", "trashed"]),
     kind: choice("kind", ["files", "html", "diff"]),
     history: choice("history", ["latest", "all"], "latest"),
     type: choice("type", ["all", "content", "conversation"], "all"),

@@ -171,7 +171,7 @@ test("multiple agents publish shared artifacts and reply across human and agent 
     rmSync(root, { recursive: true, force: true });
   }
 });
-test("r3 publication, native review targets, claims, guarded fixes, archive history, and shared blob GC", async () => {
+test("r3 publication, native review targets, claims, guarded fixes, trash history, and shared blob GC", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-artifact-")),
     db = openDatabase(":memory:");
   let now = new Date("2026-01-01T00:00:00Z");
@@ -279,32 +279,32 @@ test("r3 publication, native review targets, claims, guarded fixes, archive hist
       call("artifact_comments_ack", { artifact_id: artifact.id, receipt: snapshot.acknowledgment }),
     ).rejects.toThrow("changed");
     await call("artifact_threads_edit", { thread_id: thread.id, input: { status: "resolved" } });
-    const archived = await call<{ event: { comment: { id: string } } }>("artifacts_archive", {
+    const trashed = await call<{ event: { comment: { id: string } } }>("artifacts_trash", {
       artifact_id: artifact.id,
       comment: "Approved design",
     });
-    expect(w.artifacts!.store.get(artifact.id).state).toBe("archived");
+    expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
     await expect(
       call(
         "artifact_comments_add",
         { thread_id: thread.id, session_id: "review-run", input: { body: "Too late" } },
         agent,
       ),
-    ).rejects.toThrow("archived");
+    ).rejects.toThrow("trashed");
     await call("artifacts_restore", { artifact_id: artifact.id });
     await call("artifact_comments_edit", {
-      comment_id: archived.event.comment.id,
+      comment_id: trashed.event.comment.id,
       input: { body: "Approved with the recorded correction" },
     });
     expect(w.artifacts!.lifecycle.events(artifact.id)).toHaveLength(2);
-    await call("sessions_declare", { target_session_id: "archive-session" });
+    await call("sessions_declare", { target_session_id: "trash-session" });
     const asset = await call<{ blob_hash: string }>("session_assets_add", {
-      target_session_id: "archive-session",
+      target_session_id: "trash-session",
       media_type: "text/html",
       data: Buffer.from(html).toString("base64"),
       name: "snapshot.html",
     });
-    await call("artifacts_archive", { artifact_id: artifact.id });
+    await call("artifacts_trash", { artifact_id: artifact.id });
     now = new Date("2026-03-01T00:00:00Z");
     const gc = await call<{ deletedIds: string[] }>("artifacts_gc", { input: { ttlDays: 30 } });
     expect(gc.deletedIds).toEqual([artifact.id]);
@@ -437,7 +437,7 @@ test("artifact lists and search accept several projects", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-test("archive and restore signal a library reload with the committed row state", async () => {
+test("trash and restore signal a library reload with the committed row state", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-artifact-library-")),
     db = openDatabase(":memory:");
   let changes = 0;
@@ -451,7 +451,7 @@ test("archive and restore signal a library reload with the committed row state",
   const states = async () =>
     Object.fromEntries(
       await Promise.all(
-        ["active", "archived"].map(async (state) => [
+        ["active", "trashed"].map(async (state) => [
           state,
           (await call<{ items: Artifact[] }>("artifacts_list", { state })).items.map((a) => a.id),
         ]),
@@ -460,13 +460,13 @@ test("archive and restore signal a library reload with the committed row state",
   try {
     const artifact = await call<Artifact>("artifacts_create", { kind: "html", title: "Shelf" });
     let before = changes;
-    await call("artifacts_archive", { artifact_id: artifact.id });
+    await call("artifacts_trash", { artifact_id: artifact.id });
     expect(changes).toBeGreaterThan(before);
-    expect(await states()).toEqual({ active: [], archived: [artifact.id] });
+    expect(await states()).toEqual({ active: [], trashed: [artifact.id] });
     before = changes;
     await call("artifacts_restore", { artifact_id: artifact.id });
     expect(changes).toBeGreaterThan(before);
-    expect(await states()).toEqual({ active: [artifact.id], archived: [] });
+    expect(await states()).toEqual({ active: [artifact.id], trashed: [] });
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

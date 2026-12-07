@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArtifactApiError } from "../../../shared/artifact-client.ts";
-import { ARTIFACT_BULK_ARCHIVE_LIMIT, type Artifact } from "../../../shared/artifacts.ts";
+import { ARTIFACT_BULK_TRASH_LIMIT, type Artifact } from "../../../shared/artifacts.ts";
 import { type ArtifactPageClient, useArtifactClient } from "../artifact-ui-context.tsx";
 import { t, useTranslation } from "../i18n.ts";
 import { Button } from "../ui.tsx";
@@ -13,18 +13,18 @@ export interface ArtifactActionResult {
 }
 export async function actOnArtifacts(
   items: ActionArtifact[],
-  action: "archive" | "delete",
+  action: "trash" | "delete",
   message: string,
   keys: Map<string, string>,
-  api: Pick<ArtifactPageClient, "delete" | "bulkArchive">,
+  api: Pick<ArtifactPageClient, "delete" | "bulkTrash">,
 ): Promise<ArtifactActionResult[]> {
   const results: ArtifactActionResult[] = [];
-  if (action === "archive") {
-    for (let start = 0; start < items.length; start += ARTIFACT_BULK_ARCHIVE_LIMIT) {
-      const batch = items.slice(start, start + ARTIFACT_BULK_ARCHIVE_LIMIT);
+  if (action === "trash") {
+    for (let start = 0; start < items.length; start += ARTIFACT_BULK_TRASH_LIMIT) {
+      const batch = items.slice(start, start + ARTIFACT_BULK_TRASH_LIMIT);
       for (const item of batch) if (!keys.has(item.id)) keys.set(item.id, crypto.randomUUID());
       try {
-        const response = await api.bulkArchive({
+        const response = await api.bulkTrash({
           items: batch.map(({ id }) => ({ id, operationKey: keys.get(id)! })),
           comment: { body: message },
         });
@@ -69,7 +69,7 @@ export function ArtifactActionDialog({
   onDone,
 }: {
   items: ActionArtifact[];
-  action: "archive" | "delete";
+  action: "trash" | "delete";
   onClose: () => void;
   onDone: (results: ArtifactActionResult[]) => void;
 }) {
@@ -83,11 +83,11 @@ export function ArtifactActionDialog({
   const heading =
     action === "delete"
       ? t("actionDialog.deleteArtifactPlural", { count: items.length })
-      : t("actionDialog.archiveArtifactPlural", { count: items.length });
+      : t("actionDialog.trashArtifactPlural", { count: items.length });
   const actionLabel =
     action === "delete"
       ? t("actionDialog.deleteArtifactPlural2", { count: items.length })
-      : t("actionDialog.archiveArtifactPlural2", { count: items.length });
+      : t("actionDialog.trashArtifactPlural2", { count: items.length });
   useLayoutEffect(() => {
     const node = dialog.current;
     node?.showModal();
@@ -125,21 +125,21 @@ export function ArtifactActionDialog({
         <p className="mt-2 text-sm text-neutral-500">
           {action === "delete"
             ? t("actionDialog.permanentlyRemoveEveryVersionAndConversationThis")
-            : t("actionDialog.keepVersionsAndConversationsArchivedArtifactsBecome")}
+            : t("actionDialog.keepVersionsAndConversationsTrashedArtifactsBecome")}
         </p>
         <ul className="my-4 max-h-48 overflow-y-auto border-y border-neutral-200 py-2 text-sm dark:border-neutral-700">
           {items.map((item) => (
             <li key={item.id} className="py-1">
               <span className="break-words">{item.title ?? item.id}</span>
               <span className="ml-2 text-xs text-neutral-500">
-                {t(item.state === "active" ? "actionDialog.active" : "common.archived")}
+                {t(item.state === "active" ? "actionDialog.active" : "common.trashed")}
               </span>
             </li>
           ))}
         </ul>
-        {action === "archive" && (
+        {action === "trash" && (
           <textarea
-            aria-label={t("actionDialog.sharedArchiveMessageOptional")}
+            aria-label={t("actionDialog.sharedTrashMessageOptional")}
             placeholder={t("actionDialog.messageForEachListeningAgentOptional")}
             rows={3}
             value={message}

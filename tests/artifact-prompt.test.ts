@@ -114,16 +114,16 @@ test("follow-ups mention a viewing context only when it differs from the thread 
   expect(buildArtifactPrompt(detail, [item], true)).toContain("Viewing: Version 1 · rendered");
 });
 
-test("archive nudges report the archived version", () => {
+test("trash nudges report the trashed version", () => {
   expect(
     artifactNudgeText({
       id: "nudge_example",
       artifactId: detail.id,
       title: null,
-      event: "archived",
+      event: "trashed",
       versionSeq: 4,
       lifecycleEventId: "event_example",
       comment: null,
     }).split("\n")[0],
-  ).toBe(`[allgather] ${detail.id} — archived at v4`);
+  ).toBe(`[allgather] ${detail.id} — trashed at v4`);
 });

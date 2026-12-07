@@ -14,7 +14,7 @@ async function harness() {
     dataDir: join(root, "state"),
     port: 0,
     ownerUrl: "http://localhost:0",
-    archiveTtlDays: 7,
+    trashTtlDays: 7,
   });
   const home = join(root, "home"),
     capture = join(root, "capture");
@@ -179,7 +179,7 @@ test(
 );
 
 test(
-  "artifact CLI threads, attaches, delivers, watches, reanchors, archives and deletes",
+  "artifact CLI threads, attaches, delivers, watches, reanchors, trashs and deletes",
   withHarness(async ({ root, capture, png, running, invoke, ok }) => {
     const created = await ok(
       "create",
@@ -346,9 +346,9 @@ test(
       ),
     ).toMatchObject({ operator_id: "operator-owner", operator_kind: "user", session_id: null });
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);
-    const archived = await invoke(["archive", id]);
-    expect(archived.code).toBe(0);
-    expect(archived.out.toString()).toBe(`Archived ${id} · notification none\n`);
+    const trashed = await invoke(["trash", id]);
+    expect(trashed.code).toBe(0);
+    expect(trashed.out.toString()).toBe(`Trashed ${id} · notification none\n`);
     expect((await invoke(["watch", id, "--timeout", "0.001"])).code).toBe(0);
     expect((await ok("restore", id, "--json")).event.event).toBe("restored");
     expect((await invoke(["thread-delete", thread.id])).out.toString()).toBe(

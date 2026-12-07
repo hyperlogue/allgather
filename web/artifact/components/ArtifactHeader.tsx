@@ -92,7 +92,7 @@ function ArtifactHistoryComment({
           }}
         >
           <textarea
-            aria-label={t("header.editArchiveComment")}
+            aria-label={t("header.editTrashComment")}
             value={body}
             onChange={(event) => setBody(event.target.value)}
             className="w-full resize-y rounded-none border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
@@ -132,18 +132,23 @@ function ArtifactHistoryComment({
     </div>
   );
 }
-export function ArtifactArchiveDialog({
-  artifactId,
+export function ArtifactTrashDialog({
+  detail,
+  openCopy,
   onCancel,
   onDone,
 }: {
-  artifactId: string;
+  detail: ArtifactDetail;
+  openCopy: (id: string) => void;
   onCancel: () => void;
   onDone: (notice: Omit<NotificationProps, "onDismiss">) => void;
 }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState("");
+  const [copy, setCopy] = useState(false);
+  const [seq] = useState(detail.latestVersion?.seq);
+  const artifactId = detail.id;
   const [operationKey] = useState(() => crypto.randomUUID());
   const request = useRef<{
     comment: { body: string };
@@ -156,7 +161,7 @@ export function ArtifactArchiveDialog({
     node?.showModal();
     return () => node?.close();
   }, []);
-  const archive = useMutation({
+  const trash = useMutation({
     mutationFn: () => {
       // A lost response retries exactly the original transition and message.
       request.current ??= {
@@ -165,13 +170,17 @@ export function ArtifactArchiveDialog({
         },
         operationKey,
       };
-      return artifactApi.lifecycle(artifactId, { event: "archived", ...request.current });
+      if (copy && seq)
+        return artifactApi.keepLatest(artifactId, seq, operationKey, request.current.comment.body);
+      return artifactApi.lifecycle(artifactId, { event: "trashed", ...request.current });
     },
     onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: ["artifact", artifactId] });
       void qc.invalidateQueries({ queryKey: ["artifacts"] });
+      if ("replacementId" in result && typeof result.replacementId === "string")
+        openCopy(result.replacementId);
       onDone({
-        title: t("header.artifactArchived"),
+        title: t("header.artifactTrashed"),
         tone: "success",
         message: result.event.comment?.body
           ? t("header.yourCommentIsSavedInTheArtifact")
@@ -182,31 +191,43 @@ export function ArtifactArchiveDialog({
   return (
     <dialog
       ref={dialog}
-      aria-labelledby="artifact-archive-title"
+      aria-labelledby="artifact-trash-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!archive.isPending) onCancel();
+        if (!trash.isPending) onCancel();
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-neutral-300 bg-white p-5 text-neutral-900 r3-modal backdrop:bg-black/40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
     >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          archive.mutate();
+          trash.mutate();
         }}
       >
-        <h2 id="artifact-archive-title" className="font-semibold">
-          {t("common.archiveArtifact")}
+        <h2 id="artifact-trash-title" className="font-semibold">
+          {t("common.trashArtifact")}
         </h2>
         <p className="mt-2 text-sm text-neutral-500">
           {t("header.optionallyLeaveAMessageForTheCurrent")}
         </p>
+        <p>{t("header.trashRetention", { days: detail.trashRetentionDays })}</p>
+        {seq && (
+          <label className="flex gap-2">
+            <input
+              type="checkbox"
+              disabled={trash.isPending || request.current !== null}
+              checked={copy}
+              onChange={(e) => setCopy(e.target.checked)}
+            />
+            {t("header.keepLatest", { seq })}
+          </label>
+        )}
         <textarea
-          aria-label={t("header.archiveCommentOptional")}
+          aria-label={t("header.trashCommentOptional")}
           placeholder={t("header.commentForTheAgentOptional")}
           rows={4}
           value={message}
-          disabled={archive.isPending || request.current !== null}
+          disabled={trash.isPending || request.current !== null}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -216,21 +237,21 @@ export function ArtifactArchiveDialog({
           }}
           className="mt-4 w-full border border-neutral-300 bg-transparent p-2 text-sm max-md:text-base dark:border-neutral-700"
         />
-        {archive.error && (
+        {trash.error && (
           <p role="alert" className="mt-2 text-sm text-red-600">
-            {archive.error.message}
+            {trash.error.message}
           </p>
         )}
         <div className="mt-4 flex justify-end gap-2">
-          <Button type="button" disabled={archive.isPending} onClick={onCancel}>
+          <Button type="button" disabled={trash.isPending} onClick={onCancel}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={archive.isPending}>
-            {archive.isPending
-              ? t("header.archiving")
-              : archive.error
-                ? t("header.retryArchive")
-                : t("header.archive")}
+          <Button type="submit" variant="primary" disabled={trash.isPending}>
+            {trash.isPending
+              ? t("header.trashing")
+              : trash.error
+                ? t("header.retryTrash")
+                : t("header.trash")}
           </Button>
         </div>
       </form>
@@ -274,7 +295,7 @@ export function ArtifactHeader({
   const artifactApi = useArtifactClient();
   const qc = useQueryClient();
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const details = useRef<HTMLDivElement>(null);
@@ -355,9 +376,9 @@ export function ArtifactHeader({
           </div>
         )}
       </div>
-      {detail.state === "archived" && (
+      {detail.state === "trashed" && (
         <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
-          {t("common.archived")}
+          {t("common.trashed")}
         </span>
       )}
       <div className="min-w-0 flex-1" />
@@ -625,7 +646,7 @@ export function ArtifactHeader({
                   className="border-l-2 border-neutral-200 pl-2 dark:border-neutral-700"
                 >
                   <div>
-                    {event.event === "archived" ? t("common.archived") : t("common.restored")} ·{" "}
+                    {event.event === "trashed" ? t("common.trashed") : t("common.restored")} ·{" "}
                     <time dateTime={event.createdAt}>
                       {new Date(event.createdAt).toLocaleString(getLanguageTag())}
                     </time>
@@ -633,7 +654,7 @@ export function ArtifactHeader({
                   {event.comment && (
                     <ArtifactHistoryComment
                       comment={event.comment}
-                      readOnly={detail.state === "archived"}
+                      readOnly={detail.state === "trashed"}
                     />
                   )}
                 </li>
@@ -648,10 +669,10 @@ export function ArtifactHeader({
               className="w-full justify-start"
               onClick={() => {
                 setDetailsOpen(false);
-                setArchiveOpen(true);
+                setTrashOpen(true);
               }}
             >
-              {t("common.archiveArtifact")}
+              {t("common.trashArtifact")}
             </Button>
           ) : (
             <Button
@@ -666,7 +687,7 @@ export function ArtifactHeader({
               {t("header.restoreArtifact")}
             </Button>
           )}
-          {detail.state === "archived" && (
+          {detail.state === "trashed" && (
             <Button
               variant="ghost"
               className="w-full justify-start text-danger-600!"
@@ -715,12 +736,15 @@ export function ArtifactHeader({
           }}
         />
       )}
-      {archiveOpen && (
-        <ArtifactArchiveDialog
-          artifactId={detail.id}
-          onCancel={() => setArchiveOpen(false)}
+      {trashOpen && (
+        <ArtifactTrashDialog
+          detail={detail}
+          openCopy={(id) =>
+            chrome?.onOpenArtifact?.(id, `/artifact-workspace/${encodeURIComponent(id)}`)
+          }
+          onCancel={() => setTrashOpen(false)}
           onDone={(text) => {
-            setArchiveOpen(false);
+            setTrashOpen(false);
             setNotice(text);
           }}
         />

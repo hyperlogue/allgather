@@ -52,7 +52,7 @@ export async function watchArtifact(
             const value = JSON.parse(data.join("\n"));
             if (
               !value ||
-              !["comments", "archived", "timeout", "superseded", "cancelled", "deleted"].includes(
+              !["comments", "trashed", "timeout", "superseded", "cancelled", "deleted"].includes(
                 value.result,
               )
             )

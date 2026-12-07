@@ -48,9 +48,9 @@ export function artifactApi(
     if (!p) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     return w.access.run(p, async () => {
       const artifact = /^\/api\/artifacts\/([^/]+)/.exec(c.req.path)?.[1];
-      if (artifact && artifact !== "archive") {
+      if (artifact && artifact !== "trash") {
         const id = decodeURIComponent(artifact);
-        if (p.kind === "owner" && !w.one("SELECT 1 FROM artifacts WHERE id=?", id))
+        if (p.kind === "owner" && !w.access.artifact(id))
           throw new AppError("not_found", "Artifact not found", 404);
         w.access.require(w.access.artifact(id));
       }
@@ -185,7 +185,7 @@ export function artifactApi(
   get("/api/artifacts", (c) =>
     json(
       service.store.list({
-        state: c.req.query("state") as "active" | "archived" | undefined,
+        state: c.req.query("state") as "active" | "trashed" | undefined,
         kind: c.req.query("kind") as "files" | "html" | "diff" | undefined,
         projectId: c.req.query("project"),
       }),
@@ -233,6 +233,17 @@ export function artifactApi(
   api.patch("/api/artifacts/:id", async (c) => {
     const b = await body(c);
     return json(await write(c, "artifacts_edit", { artifact_id: param(c, "id"), input: b }, b));
+  });
+  api.post("/api/artifacts/:id/keep-latest", async (c) => {
+    const b = await body(c);
+    return json(
+      await write(
+        c,
+        "artifacts_keep_latest",
+        { artifact_id: param(c, "id"), expected_seq: b.expectedSeq, comment: b.comment },
+        b,
+      ),
+    );
   });
   api.delete("/api/artifacts/:id", async (c) =>
     json(await write(c, "artifacts_delete", { artifact_id: param(c, "id") })),
@@ -427,32 +438,32 @@ export function artifactApi(
   });
   api.post("/api/artifacts/:id/lifecycle", async (c) => {
     const b = await body(c);
-    if (!["archived", "restored"].includes(String(b.event)))
+    if (!["trashed", "restored"].includes(String(b.event)))
       throw new ArtifactError("Invalid lifecycle event");
     const result = (await write(
       c,
-      b.event === "archived" ? "artifacts_archive" : "artifacts_restore",
+      b.event === "trashed" ? "artifacts_trash" : "artifacts_restore",
       { artifact_id: param(c, "id"), comment: (b.comment as Input | undefined)?.body },
       b,
     )) as Input;
     return json(result);
   });
-  api.post("/api/artifacts/archive", async (c) => {
+  api.post("/api/artifacts/trash", async (c) => {
     const b = await body(c);
     if (!Array.isArray(b.items) || b.items.length > 100)
-      throw new ArtifactError("Supply up to 100 archive items");
+      throw new ArtifactError("Supply up to 100 trash items");
     const results = [];
     for (const item of b.items as Input[]) {
       try {
         const result = (await write(
           c,
-          "artifacts_archive",
+          "artifacts_trash",
           { artifact_id: item.id, comment: (b.comment as Input | undefined)?.body },
           { ...b, operationKey: item.operationKey },
         )) as { event: { id: string }; replayed: boolean; notification: { state: string } };
         results.push({
           id: item.id,
-          state: "archived",
+          state: "trashed",
           eventId: result.event.id,
           replayed: result.replayed,
           notification: result.notification ?? { state: "none" },
@@ -463,15 +474,15 @@ export function artifactApi(
           e.code === "artifact_conflict" &&
           w.access.artifact(String(item.id)) &&
           w.one<{ state: string }>("SELECT state FROM artifacts WHERE id=?", String(item.id))
-            ?.state === "archived"
+            ?.state === "trashed"
         )
-          results.push({ id: item.id, state: "skipped", reason: "already_archived" });
+          results.push({ id: item.id, state: "skipped", reason: "already_trashed" });
         else
           results.push({
             id: item.id,
             state: "failed",
             status: e instanceof AppError ? e.status : 500,
-            error: e instanceof Error ? e.message : "Archive failed",
+            error: e instanceof Error ? e.message : "Trash failed",
           });
       }
     }

@@ -479,7 +479,7 @@ export class ArtifactConversations {
             author: standalone.author.role,
             agent_session_id: standalone.author.sessionId,
           });
-          if (images?.length) throw new ArtifactError("Archive Comments support text only");
+          if (images?.length) throw new ArtifactError("Trash Comments support text only");
           const body = messageBody(input.body === undefined ? standalone.body : input.body, 0);
           if (body === standalone.body) return standalone;
           this.db
@@ -530,7 +530,7 @@ export class ArtifactConversations {
           if (threads.status !== "open")
             throw new ArtifactError("Resolved threads cannot be claimed", 409);
           if (this.artifacts.get(threads.artifactId).state !== "active")
-            throw new ArtifactError("Artifact is archived", 409);
+            throw new ArtifactError("Artifact is trashed", 409);
           if (threads.claim !== null && threads.claim.sessionId !== sessionId)
             throw new ArtifactError("Thread is already claimed by another agent", 409);
           const claimedAt = threads.claim?.claimedAt ?? time;
@@ -566,7 +566,7 @@ export class ArtifactConversations {
   // The revision prevents edit/revert cycles from revalidating an old snapshot.
   snapshot(id: string, only?: string[]) {
     if (this.artifacts.get(id).state !== "active")
-      throw new ArtifactError("Artifact is archived", 409);
+      throw new ArtifactError("Artifact is trashed", 409);
     const revision = this.db
       .query<
         {

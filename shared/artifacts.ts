@@ -20,7 +20,7 @@ export type {
 // publisher-local paths and live working trees never participate in reads.
 export const ARTIFACT_KINDS = ["files", "html", "diff"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
-export type ArtifactState = "active" | "archived";
+export type ArtifactState = "active" | "trashed";
 export type Representation = "source" | "rendered" | "diff" | "media";
 export type ArtifactActor =
   | {
@@ -74,7 +74,8 @@ export interface Artifact {
   nextSeq: number;
   createdAt: string;
   updatedAt: string;
-  archivedAt: string | null;
+  trashedAt: string | null;
+  purgeAfter: string | null;
   watching: boolean;
   working: boolean;
   // Open threads whose latest message is from an agent; independent of reading.
@@ -298,13 +299,14 @@ export interface ArtifactLifecycleEvent {
   id: string;
   seq: number;
   artifactId: string;
-  event: "archived" | "restored";
+  event: "trashed" | "restored";
   operationKey: string;
   actor: ArtifactActor;
   comment: ArtifactComment | null;
   createdAt: string;
 }
 export interface ArtifactDetail extends Artifact {
+  trashRetentionDays: number;
   // Optional cursor for bounded incremental reads; invalid after server restart.
   syncCursor?: string;
   versions: ArtifactVersion[];
@@ -437,27 +439,27 @@ export function hasUnsentArtifactThread(thread: ArtifactThread): boolean {
 export interface ArtifactLifecycleBody {
   actor: ArtifactActor;
   operationKey: string;
-  event: "archived" | "restored";
+  event: "trashed" | "restored";
   comment?: { body: string };
 }
-export const ARTIFACT_BULK_ARCHIVE_LIMIT = 100;
-export interface ArtifactBulkArchiveBody {
+export const ARTIFACT_BULK_TRASH_LIMIT = 100;
+export interface ArtifactBulkTrashBody {
   actor: ArtifactActor;
   items: { id: string; operationKey: string }[];
   comment?: { body: string };
 }
-export type ArtifactBulkArchiveResult =
+export type ArtifactBulkTrashResult =
   | {
       id: string;
-      state: "archived";
+      state: "trashed";
       eventId: string;
       replayed: boolean;
       notification: ArtifactLifecycleResponse["notification"];
     }
-  | { id: string; state: "skipped"; reason: "already_archived" }
+  | { id: string; state: "skipped"; reason: "already_trashed" }
   | { id: string; state: "failed"; status: number; error: string };
-export interface ArtifactBulkArchiveResponse {
-  results: ArtifactBulkArchiveResult[];
+export interface ArtifactBulkTrashResponse {
+  results: ArtifactBulkTrashResult[];
 }
 export type ArtifactStreamEvent =
   | {
@@ -495,7 +497,7 @@ export type ArtifactStreamEvent =
       type: "superseded";
       artifactId: string;
     };
-export const ARTIFACT_WATCH_EXIT = { archived: 0, comments: 10, timeout: 2, busy: 4 } as const;
+export const ARTIFACT_WATCH_EXIT = { trashed: 0, comments: 10, timeout: 2, busy: 4 } as const;
 export interface ArtifactWatcher {
   connectionState?: "connected" | "disconnected" | "failed";
   error?: string | null;
@@ -511,7 +513,7 @@ export interface ArtifactNudge {
   id: string;
   artifactId: string;
   title: string | null;
-  event: "submitted" | "archived";
+  event: "submitted" | "trashed";
   versionSeq?: number;
   lifecycleEventId: string | null;
   comment: (Pick<ArtifactComment, "id" | "body"> & { truncated?: boolean }) | null;
@@ -532,7 +534,7 @@ export interface ArtifactLifecycleResponse {
 }
 export type ArtifactWatchResult =
   | {
-      result: "archived";
+      result: "trashed";
       event: ArtifactLifecycleEvent | null;
     }
   | {

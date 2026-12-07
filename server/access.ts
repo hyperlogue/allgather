@@ -77,7 +77,7 @@ export class Access {
   }
   artifact(id: string) {
     const row = this.row<{ project_id: string | null }>(
-      "SELECT project_id FROM artifacts WHERE id=?",
+      "SELECT project_id FROM artifacts WHERE id=?1 UNION ALL SELECT project_id FROM entities WHERE id=?1 AND kind='artifact' AND deleted_at IS NOT NULL LIMIT 1",
       id,
     );
     return !!row && this.project(row.project_id);

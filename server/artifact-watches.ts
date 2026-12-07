@@ -23,10 +23,10 @@ export class ArtifactWatches {
   }
   terminal(id: string): ArtifactWatchResult | null {
     if (!this.w.one("SELECT 1 FROM artifacts WHERE id=?", id)) return { result: "deleted" };
-    if (this.artifacts.store.get(id).state === "archived")
+    if (this.artifacts.store.get(id).state === "trashed")
       return {
-        result: "archived",
-        event: this.artifacts.lifecycle.events(id).findLast((e) => e.event === "archived") ?? null,
+        result: "trashed",
+        event: this.artifacts.lifecycle.events(id).findLast((e) => e.event === "trashed") ?? null,
       };
     return null;
   }

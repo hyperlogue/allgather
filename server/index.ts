@@ -82,7 +82,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         {
           dataDir: settings.dataDir,
           managedSessions: settings.managedSessions,
-          archiveTtlDays: settings.archiveTtlDays,
+          trashTtlDays: settings.trashTtlDays,
         },
       );
     upstream = new UpstreamSync(

@@ -327,7 +327,7 @@ export class ArtifactNotifications {
   latest(id: string, notificationId?: string): ArtifactDelivery | null {
     const row = this.w.one<{
       id: string;
-      event: "submitted" | "archived";
+      event: "submitted" | "trashed";
       state: string;
       receipt: string | null;
       error: string | null;
@@ -424,7 +424,7 @@ export class ArtifactNotifications {
       updated_at: row.updated_at,
     };
   }
-  async deliverArchive(
+  async deliverTrash(
     id: string,
     lifecycle: { id: string; comment: { id: string; body: string } | null },
     principal: Principal,
@@ -446,19 +446,19 @@ export class ArtifactNotifications {
         ...context,
         artifact_id: id,
         registration_id: selected.subscription.id,
-        event: "archived",
+        event: "trashed",
         lifecycle,
-        operation_key: `archive-notification:${lifecycle.id}:${selected.subscription.id}`,
+        operation_key: `trash-notification:${lifecycle.id}:${selected.subscription.id}`,
       },
       principal,
-      () => this.enqueue(id, "archived", lifecycle),
+      () => this.enqueue(id, "trashed", lifecycle),
     );
     this.w.onChange();
     const deadline = Date.now() + 35000;
     while (Date.now() < deadline) {
       this.refresh();
       const row = this.w.one<{ id: string; state: string; error: string | null }>(
-        "SELECT id,state,error FROM artifact_notifications WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND event='archived'",
+        "SELECT id,state,error FROM artifact_notifications WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND event='trashed'",
         id,
         selected.subscription.id,
         lifecycle.id,
@@ -476,7 +476,7 @@ export class ArtifactNotifications {
       if (!row || ["unknown", "failed"].includes(row.state))
         throw new AppError(
           "notification_failed",
-          row?.error ?? "Archive notification failed; the artifact remains active",
+          row?.error ?? "Trash notification failed; the artifact remains active",
           409,
         );
       await Bun.sleep(50);
@@ -488,7 +488,7 @@ export class ArtifactNotifications {
       lifecycle.id,
     );
     if (pending?.command_id) {
-      this.failQueued(pending.command_id, "Archive notification timed out before dispatch");
+      this.failQueued(pending.command_id, "Trash notification timed out before dispatch");
       this.w.run(
         "UPDATE session_commands SET state='unknown',updated_at=? WHERE id=? AND state='sent'",
         this.w.now(),
@@ -497,20 +497,20 @@ export class ArtifactNotifications {
       this.refresh();
     }
     this.w.run(
-      "UPDATE artifact_notifications SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,error='Archive notification timed out' WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND state IN ('queued','sending')",
+      "UPDATE artifact_notifications SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,error='Trash notification timed out' WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND state IN ('queued','sending')",
       id,
       selected.subscription.id,
       lifecycle.id,
     );
     throw new AppError(
       "notification_failed",
-      "Archive notification timed out; the artifact remains active",
+      "Trash notification timed out; the artifact remains active",
       409,
     );
   }
   enqueue(
     id: string,
-    event: "submitted" | "archived",
+    event: "submitted" | "trashed",
     lifecycle?: { id: string; comment: { id: string; body: string } | null },
   ) {
     const artifact = this.artifacts.store.get(id);
@@ -533,7 +533,7 @@ export class ArtifactNotifications {
         409,
       );
     const fingerprint =
-        event === "archived"
+        event === "trashed"
           ? String(lifecycle?.id)
           : this.artifacts.conversations.snapshot(id).acknowledgment.expectedFingerprint,
       subscription = selected.subscription;
@@ -570,7 +570,7 @@ export class ArtifactNotifications {
         artifactId: id,
         title: artifact.title,
         event,
-        ...(event === "archived" && artifact.latestVersion
+        ...(event === "trashed" && artifact.latestVersion
           ? { versionSeq: artifact.latestVersion.seq }
           : {}),
         lifecycleEventId: lifecycle?.id ?? null,

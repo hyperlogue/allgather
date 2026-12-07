@@ -818,7 +818,7 @@ export function ArtifactThreads({
   const indicator = useThreadTabIndicator(tab);
   useEffect(() => {
     // Deleted threads have no comment destination. Reap only missing membership;
-    // resolved and archived conversations keep their drafts.
+    // resolved and trashed conversations keep their drafts.
     artifactDrafts.pruneComments(detail.id, new Set(detail.threads.map((note) => note.id)));
   }, [detail.id, detail.threads]);
   const selected = useRef<string | null | undefined>(undefined);

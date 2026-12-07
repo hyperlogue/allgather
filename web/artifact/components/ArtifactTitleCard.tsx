@@ -117,8 +117,8 @@ export function ArtifactTitleCard({ detail }: { detail: ArtifactDetail }) {
               </span>
             </Row>
             <Row label={t("titleCard.kind")}>{kind}</Row>
-            {detail.state === "archived" && (
-              <Row label={t("titleCard.state")}>{t("common.archived")}</Row>
+            {detail.state === "trashed" && (
+              <Row label={t("titleCard.state")}>{t("common.trashed")}</Row>
             )}
             {latest && (
               <Row label={t("titleCard.latest")}>

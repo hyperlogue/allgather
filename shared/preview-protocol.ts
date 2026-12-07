@@ -29,7 +29,7 @@ export interface PreviewPageContext {
   path: string;
   resourceRoot: string;
   representation: "rendered" | "source";
-  state: "active" | "archived";
+  state: "active" | "trashed";
 }
 
 export interface PreviewDisplay {

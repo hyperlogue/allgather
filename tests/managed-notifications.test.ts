@@ -283,13 +283,13 @@ test("managed notification needs caller control, machine consent, and a current 
   }
 });
 
-test("archive waits for managed admission and retains separate turn outcome", async () => {
+test("trash waits for managed admission and retains separate turn outcome", async () => {
   const f = await fixture();
   try {
     const artifact = await f.artifact();
-    const archiving = f.artifactCall<{ notification: { acknowledgement: string } }>(
-      "artifacts_archive",
-      { artifact_id: artifact, comment: "Proceed with review", operation_key: "archive-managed" },
+    const trashing = f.artifactCall<{ notification: { acknowledgement: string } }>(
+      "artifacts_trash",
+      { artifact_id: artifact, comment: "Proceed with review", operation_key: "trash-managed" },
     );
     const n = f.w.one<{ command_id: string; envelope: string }>(
       "SELECT command_id,envelope FROM artifact_notifications WHERE artifact_id=?",
@@ -298,11 +298,11 @@ test("archive waits for managed admission and retains separate turn outcome", as
     expect(n.command_id).toBeTruthy();
     expect(f.w.artifacts!.store.get(artifact).state).toBe("active");
     expect(f.w.executions.command(n.command_id).payload).toMatchObject({
-      source: { event: "archived", lifecycle_event_id: JSON.parse(n.envelope).lifecycleEventId },
+      source: { event: "trashed", lifecycle_event_id: JSON.parse(n.envelope).lifecycleEventId },
     });
     await f.accepted(n.command_id);
-    expect((await archiving).notification.acknowledgement).toBe("adapter");
-    expect(f.w.artifacts!.store.get(artifact).state).toBe("archived");
+    expect((await trashing).notification.acknowledgement).toBe("adapter");
+    expect(f.w.artifacts!.store.get(artifact).state).toBe("trashed");
     expect(f.w.artifacts!.notifications.latest(artifact)?.turn_state).toBeNull();
     expect(
       f.w.one("SELECT 1 FROM audit_operations WHERE operation='artifact_notification_queue'"),
@@ -317,7 +317,7 @@ test("archive waits for managed admission and retains separate turn outcome", as
   }
 });
 
-test("archive timeout cancels an undispatched managed prompt", async () => {
+test("trash timeout cancels an undispatched managed prompt", async () => {
   let now = Date.now();
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   const f = await fixture();
@@ -328,10 +328,10 @@ test("archive timeout cancels an undispatched managed prompt", async () => {
       content: [{ type: "text", text: "Hold" }],
     });
     const result = f
-      .artifactCall("artifacts_archive", {
+      .artifactCall("artifacts_trash", {
         artifact_id: artifact,
-        comment: "Archive after review",
-        operation_key: "archive-timeout",
+        comment: "Trash after review",
+        operation_key: "trash-timeout",
       })
       .then(
         () => null,
@@ -452,12 +452,12 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
   }
 });
 
-test("an archive without a comment notifies the retained listener of the archived version", async () => {
+test("a Trash operation without a comment notifies the retained listener of the trashed version", async () => {
   const f = await fixture();
   try {
     const { id } = await f.artifactCall<{ id: string }>("artifacts_create", {
       kind: "html",
-      title: "Quiet archive",
+      title: "Quiet trash",
     });
     const content = {
       kind: "html",
@@ -485,43 +485,43 @@ test("an archive without a comment notifies the retained listener of the archive
     await f.artifactCall("artifacts_publish", { artifact_id: id, expected_seq: 1, content });
     expect(f.w.artifacts!.notifications.selected(id)?.subscription.id).toBe(fallback!.id);
 
-    const archiving = f.artifactCall<{ notification: { state: string } }>("artifacts_archive", {
+    const trashing = f.artifactCall<{ notification: { state: string } }>("artifacts_trash", {
       artifact_id: id,
-      operation_key: "archive-quiet",
+      operation_key: "trash-quiet",
     });
     const n = f.w.one<{ command_id: string; body: string; envelope: string }>(
-      "SELECT command_id,body,envelope FROM artifact_notifications WHERE artifact_id=? AND event='archived'",
+      "SELECT command_id,body,envelope FROM artifact_notifications WHERE artifact_id=? AND event='trashed'",
       id,
     )!;
-    expect(n.body.split("\n")[0]).toBe(`[allgather] ${id} — archived at v2`);
+    expect(n.body.split("\n")[0]).toBe(`[allgather] ${id} — trashed at v2`);
     expect(JSON.parse(n.envelope)).toMatchObject({ versionSeq: 2, comment: null });
     f.accepted(n.command_id);
-    expect((await archiving).notification.state).toBe("sent");
-    expect(f.w.artifacts!.store.get(id).state).toBe("archived");
+    expect((await trashing).notification.state).toBe("sent");
+    expect(f.w.artifacts!.store.get(id).state).toBe("trashed");
     expect(f.w.artifacts!.notifications.selected(id)).toBeFalsy();
   } finally {
     f.close();
   }
 });
 
-test("an archive without a comment proceeds when the listener cannot be reached", async () => {
+test("a Trash operation without a comment proceeds when the listener cannot be reached", async () => {
   const f = await fixture();
   try {
     const id = await f.artifact();
     const commented = await f.artifact();
     f.connection.socket.close();
-    const archived = await f.artifactCall<{ notification: { state: string; error: string } }>(
-      "artifacts_archive",
-      { artifact_id: id, operation_key: "archive-offline" },
+    const trashed = await f.artifactCall<{ notification: { state: string; error: string } }>(
+      "artifacts_trash",
+      { artifact_id: id, operation_key: "trash-offline" },
     );
-    expect(archived.notification).toMatchObject({ state: "failed" });
-    expect(archived.notification.error).toContain("offline");
-    expect(f.w.artifacts!.store.get(id).state).toBe("archived");
+    expect(trashed.notification).toMatchObject({ state: "failed" });
+    expect(trashed.notification.error).toContain("offline");
+    expect(f.w.artifacts!.store.get(id).state).toBe("trashed");
     await expect(
-      f.artifactCall("artifacts_archive", {
+      f.artifactCall("artifacts_trash", {
         artifact_id: commented,
         comment: "Needs the agent",
-        operation_key: "archive-offline-comment",
+        operation_key: "trash-offline-comment",
       }),
     ).rejects.toThrow("offline");
     expect(f.w.artifacts!.store.get(commented).state).toBe("active");

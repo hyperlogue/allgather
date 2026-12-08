@@ -558,7 +558,7 @@ export const operations = {
       remote_url: z.string().optional(),
     }),
     "artifacts:contribute",
-    "Create an artifact with shared project and optional task context.",
+    "Create a Library document with optional tags and task context. Creating diff, files, or HTML artifacts requires an agent publication grant.",
     true,
   ),
   docs_publish: spec(
@@ -604,7 +604,7 @@ export const operations = {
   docs_trash: spec(
     z.object({ ...key, artifact_id: id, comment: note.optional() }),
     "docs:purge",
-    "Trash an artifact with an optional separate comment.",
+    "Move a document to Trash and schedule its permanent deletion, optionally attaching a comment.",
     true,
   ),
   docs_keep_latest: spec(
@@ -761,7 +761,7 @@ export const operations = {
   docs_submit: spec(
     z.object({ ...key, artifact_id: id, recipients: z.array(id).min(1).max(100) }),
     "artifacts:contribute",
-    "Queue a review notification. Managed recipients also require session control and explicit machine consent.",
+    "Send posted discussion to the selected agent sessions. Managed recipients also require session control and explicit machine consent.",
     true,
   ),
   docs_watchers: spec(

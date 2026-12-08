@@ -37,9 +37,9 @@ export const permissions = {
   "sessions:assets": permission("Sessions", "Upload session assets"),
   "transcripts:read": permission("Transcripts", "Read retained agent conversations", true),
   "transcripts:import": permission("Transcripts", "Import historical conversations"),
-  "artifacts:read": permission("Artifacts", "Read artifacts, source files and reviews", true),
+  "artifacts:read": permission("Library", "Read documents, publications and discussions", true),
   "artifacts:contribute": permission(
-    "Artifacts",
+    "Library",
     "Create documents, edit Pages, organize tags and discuss work",
     true,
   ),
@@ -47,9 +47,9 @@ export const permissions = {
   "docs:manage": permission("Library", "Recover documents and manage discussion threads"),
   "docs:purge": permission(
     "Unrecoverable operations",
-    "Move documents to Trash or permanently delete them",
+    "Move to Trash, keep the latest version as a new document, and permanently delete trashed documents",
   ),
-  "artifacts:notify": permission("Artifacts", "Manage local agent notification subscriptions"),
+  "artifacts:notify": permission("Library", "Manage agent notification subscriptions"),
   admin: permission("Administration", "Administrative API access, including execution and backups"),
 } as const;
 export type Scope = keyof typeof permissions;

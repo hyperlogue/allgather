@@ -115,7 +115,7 @@ export class ArtifactNotifications {
   pushWarning(sessionId: string) {
     const provider = sessionProvider(this.w.sessions.get(sessionId).agent_type);
     return provider && pushProviders.has(provider) && !this.target(sessionId)
-      ? "No connected Tower session can push review notifications to this agent. Start Tower on its host, or wait with artifact watch."
+      ? "No connected Tower session can push review notifications to this agent. Start Tower on its host, or wait with allgather doc watch."
       : null;
   }
   target(sessionId: string) {

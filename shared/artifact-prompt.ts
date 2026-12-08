@@ -206,8 +206,8 @@ export function artifactNudgeText(nudge: ArtifactNudge): string {
   const lines = [
     `[allgather] ${nudge.artifactId} — ${nudge.event === "trashed" ? "trashed" : "comments submitted"}`,
   ];
-  if (nudge.event === "trashed" && nudge.versionSeq !== undefined)
-    lines[0] += ` at v${nudge.versionSeq}`;
+  if (nudge.event === "trashed")
+    lines[0] += nudge.versionSeq === undefined ? " · no snapshot yet" : ` at v${nudge.versionSeq}`;
   if (nudge.title) lines.push(`Artifact: ${nudge.title.slice(0, 500)}`);
   if (nudge.event === "submitted") lines.push(`Run: allgather doc comments ${nudge.artifactId}`);
   else {

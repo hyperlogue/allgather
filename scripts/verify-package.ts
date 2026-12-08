@@ -88,7 +88,10 @@ try {
       if (!result.ok) throw new Error(`Bundled asset failed at ${route}`);
     }
   }
-  const key = await fixtureApiToken(origin, await fixtureLogin(join(directory, "state"), origin));
+  const key = await fixtureApiToken(origin, await fixtureLogin(join(directory, "state"), origin), [
+    "admin",
+    "docs:publish",
+  ]);
   const invoke = async (...args: string[]) => {
     const child = Bun.spawn([executable, ...args, "--json"], {
       cwd: directory,
@@ -125,7 +128,7 @@ try {
   if (completed.status !== "closed" || !completed.is_done)
     throw new Error("Packaged CLI did not complete the task");
   const artifact = await invoke(
-    "artifact",
+    "doc",
     "create",
     "--kind",
     "html",
@@ -134,12 +137,36 @@ try {
     "--project",
     project.id,
     "--operator-kind",
-    "user",
+    "agent",
+    "--session",
+    "fixture-publisher",
   );
   const capture = join(directory, "capture");
   mkdirSync(capture);
   writeFileSync(join(capture, "index.html"), "<h1>Packaged artifact</h1><p>Retained evidence.</p>");
-  await invoke("artifact", "publish", artifact.id, "--root", capture, "--no-listen");
+  await invoke(
+    "doc",
+    "publish",
+    artifact.id,
+    "--root",
+    capture,
+    "--no-listen",
+    "--operator-kind",
+    "agent",
+    "--session",
+    "fixture-publisher",
+  );
+  const page = await invoke(
+    "doc",
+    "create",
+    "--kind",
+    "page",
+    "--title",
+    "Working brief",
+    "--project",
+    project.id,
+  );
+  await invoke("doc", "snapshot", page.id, "--revision", "0");
   const source = await fetch(
     `${origin}/api/docs/${artifact.id}/versions/1/source?path=index.html`,
     { headers: { authorization: `Bearer ${key}` } },

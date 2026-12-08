@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server/index.ts";
+import { withFixturePublisher } from "../tests/fixtures/document-publisher.ts";
 import { verifyArtifactBrowser } from "./artifact-browser.ts";
 import { fixtureLoginLink } from "./fixture-auth.ts";
 
@@ -16,12 +17,14 @@ const dir = mkdtempSync(join(tmpdir(), "allgather-artifact-ui-")),
   }),
   p = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
 try {
-  const artifact = (await server.workspace.dispatch(
+  const artifact = (await withFixturePublisher(
+    server.workspace,
     "docs_create",
     { kind: "html", title: "Captured plan", operation_key: "create" },
     p,
   )) as { id: string };
-  await server.workspace.dispatch(
+  await withFixturePublisher(
+    server.workspace,
     "docs_publish",
     {
       artifact_id: artifact.id,

@@ -3,7 +3,9 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import artifactSchema from "../server/artifact-schema.json";
 import { OWNER } from "../server/auth.ts";
+import { migrateNotifications } from "../server/notification-migration.ts";
 import { openDatabase, SCHEMA_VERSION } from "../server/storage.ts";
 import { migrateTerminalSessions } from "../server/terminal-migration.ts";
 import { Workspace } from "../server/workspace.ts";
@@ -13,6 +15,14 @@ import { restoreSessionSchema31 } from "./fixtures/session-schema.ts";
 import { restoreTaskSchema36 } from "./fixtures/task-schema.ts";
 import { fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
+function installLibraryFixture(db: Database, version: 15 | 18) {
+  for (const statement of artifactSchema) db.exec(statement);
+  migrateNotifications(db);
+  db.exec(`ALTER TABLE artifact_notifications ADD COLUMN command_id TEXT REFERENCES session_commands(id);
+    ALTER TABLE artifact_notifications ADD COLUMN envelope TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE artifact_notifications ADD COLUMN route TEXT NOT NULL DEFAULT 'message';
+    PRAGMA user_version=${version};`);
+}
 test("retired project backfill rejects older populated databases without changing their records", () => {
   const dir = mkdtempSync(join(tmpdir(), "allgather-retired-upgrade-"));
   const path = join(dir, "data.sqlite");
@@ -46,7 +56,7 @@ test("version 15 repository memberships migrate without inventing project prefix
       CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT);
       CREATE TABLE agent_sessions(id TEXT PRIMARY KEY);
       CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,protocol TEXT NOT NULL DEFAULT 'terminal',controls TEXT,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
-      CREATE TABLE session_commands(runtime_id TEXT,state TEXT,payload TEXT,result TEXT,updated_at TEXT);
+      CREATE TABLE session_commands(id TEXT PRIMARY KEY,runtime_id TEXT,state TEXT,payload TEXT,result TEXT,updated_at TEXT);
       CREATE TABLE session_requests(id TEXT PRIMARY KEY,runtime_id TEXT,state TEXT,revision INTEGER);
       CREATE TABLE private_request_metadata(request_id TEXT,retired INTEGER);
       CREATE TABLE runtime_takeovers(id TEXT);
@@ -59,6 +69,7 @@ test("version 15 repository memberships migrate without inventing project prefix
     db.exec(
       readFileSync(new URL("./fixtures/transcript-sources-v17.sql", import.meta.url), "utf8"),
     );
+    installLibraryFixture(db, 15);
     db.exec(readFileSync(new URL("./fixtures/auth-v20.sql", import.meta.url), "utf8"));
     db.close();
     db = openDatabase(path);
@@ -261,6 +272,7 @@ test("version 18 retires only undispatched takeover replacements and preserves e
       INSERT INTO session_commands VALUES('queued','queued','queued','{"takeover":{"owner_action_id":"grant"}}',NULL,'before'),('sent','running','sent','{"takeover":{"owner_action_id":"grant"}}',NULL,'before'),('normal','normal','queued','{}',NULL,'before');
       PRAGMA user_version=18;
     `);
+    installLibraryFixture(db, 18);
     db.exec(readFileSync(new URL("./fixtures/auth-v20.sql", import.meta.url), "utf8"));
     db.close();
     db = openDatabase(path);

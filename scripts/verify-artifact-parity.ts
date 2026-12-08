@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server/index.ts";
+import { withFixturePublisher } from "../tests/fixtures/document-publisher.ts";
 import { browserPasskeyLogin, browserSession } from "./browser.ts";
 import { fixtureLoginLink } from "./fixture-auth.ts";
 
@@ -18,12 +19,14 @@ const running = await startServer({
 const owner = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
 const body = `<!doctype html><html><body><h1 id="title">Storage review</h1><section><p id="paragraph">Select this review evidence.</p></section><button id="export">Export</button><iframe srcdoc="&lt;script&gt;window.childInitial=localStorage.getItem('value');window.childReady=true&lt;/script&gt;"></iframe><script>window.initialValue=localStorage.getItem('value');window.privateValue=localStorage.getItem('application-secret');window.storageReady=true;document.querySelector('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['exported review'],{type:'text/plain'}));a.download='review.txt';a.click()};</script></body></html>`;
 const create = async () => {
-  const artifact = (await running.workspace.dispatch(
+  const artifact = (await withFixturePublisher(
+    running.workspace,
     "docs_create",
     { kind: "html", title: "Storage review", operation_key: crypto.randomUUID() },
     owner,
   )) as { id: string };
-  await running.workspace.dispatch(
+  await withFixturePublisher(
+    running.workspace,
     "docs_publish",
     {
       artifact_id: artifact.id,
@@ -174,6 +177,11 @@ try {
   const screenshot = await b.command("Page.captureScreenshot", { format: "png" });
   mkdirSync("workspace/browser", { recursive: true });
   writeFileSync("workspace/browser/parity.png", Buffer.from(String(screenshot.data), "base64"));
+  await running.workspace.dispatch(
+    "docs_trash",
+    { artifact_id: first, operation_key: crypto.randomUUID() },
+    owner,
+  );
   await running.workspace.dispatch(
     "docs_delete",
     { artifact_id: first, operation_key: crypto.randomUUID() },

@@ -269,7 +269,9 @@ test("listening warns only push-capable agents that no Tower session can reach",
         session_id,
       });
     for (const agent of ["claude-code", "codex", "agy"])
-      expect((await listen(`push-${agent}`, agent)).listen_warning).toContain("artifact watch");
+      expect((await listen(`push-${agent}`, agent)).listen_warning).toContain(
+        "allgather doc watch",
+      );
     expect(await listen("custom", "fixture")).not.toHaveProperty("listen_warning");
   } finally {
     f.close();

@@ -21,7 +21,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   login [HOSTNAME_OR_URL] [--force] [--tower | --no-tower | --tower-only] [--code-stdin]
   project list | create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
-  task create --project ID --title TEXT [--body TEXT] [--parent ID]
+  task create --title TEXT [--project ID] [--body TEXT] [--parent ID] [--origin ID] [--review-version DOC@N]
   task search [QUERY] [--project ID] [--status open|blocked|closed]
   task ready [--assignee owner|session:ID|role:ID | --unassigned]
   task show ID | context ID
@@ -244,6 +244,8 @@ export async function main(argv = process.argv.slice(2)) {
       project: "project_id",
       epic: "epic_id",
       parent: "parent_id",
+      origin: "origin_id",
+      "review-version": "review_version_id",
       repository: "repository_id",
       commit: "commit_id",
       key: "operation_key",

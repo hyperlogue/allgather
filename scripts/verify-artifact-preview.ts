@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server/index.ts";
+import { withFixturePublisher } from "../tests/fixtures/document-publisher.ts";
 import { browserPasskeyLogin, browserSession } from "./browser.ts";
 import { fixtureLoginLink } from "./fixture-auth.ts";
 
@@ -17,7 +18,8 @@ const running = await startServer({
 });
 const owner = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] } as const;
 const dispatch = <T>(name: string, input: Record<string, unknown>) =>
-  running.workspace.dispatch(
+  withFixturePublisher(
+    running.workspace,
     name as never,
     { operation_key: crypto.randomUUID(), ...input },
     owner,

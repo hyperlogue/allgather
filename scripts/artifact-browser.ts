@@ -58,7 +58,7 @@ export async function verifyArtifactBrowser(
     );
     try {
       await b.until(
-        `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify("allgather doc comments " + id)})`,
+        `document.querySelector('dialog[open]')?.textContent.includes('Send to agents') && [...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Send' && b.disabled)`,
       );
     } catch (e) {
       console.log(

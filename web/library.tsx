@@ -281,21 +281,9 @@ export function LibraryView({
             }}
           />
         )}
-        {detail?.id === selected && !!detail.originalWork?.length && (
-          <details className="document-tags">
-            <summary>Work on the original</summary>
-            {detail.originalWork.map((item) => (
-              <ContextLink
-                key={item.id}
-                id={item.id}
-                label={`${item.kind === "task" ? "Review task" : "Thread"} · ${item.label}${item.deleted ? " · Deleted" : ""}`}
-              />
-            ))}
-          </details>
-        )}
         <iframe
           ref={frame}
-          title="Artifact workspace"
+          title="Document workspace"
           src={`/doc/${encodeURIComponent(selected)}${new URLSearchParams(location.search).has("version") ? `?version=${encodeURIComponent(new URLSearchParams(location.search).get("version") ?? "")}` : ""}`}
           className="artifact-frame"
         />
@@ -309,13 +297,14 @@ export function LibraryView({
           <h1>Library</h1>
           <p>Pages, published artifacts, and their discussions.</p>
         </div>
+        {project && <ContextLink id={project} label="Project links" />}
         <Button variant="primary" onClick={() => setCreate(true)}>
           New Page
         </Button>
       </PageHeading>
       <div className="task-toolbar library-toolbar">
         <Segmented
-          label="Artifact state"
+          label="Document state"
           options={artifactStates}
           value={state}
           change={(v) => {
@@ -372,7 +361,7 @@ export function LibraryView({
           </>
         )}
       </nav>
-      <section className="artifact-list" aria-label="Artifacts">
+      <section className="artifact-list" aria-label="Documents">
         {page.items.map((a) => (
           <button type="button" className="artifact-row" key={a.id} onClick={() => opened(a.id)}>
             <span className={`artifact-kind ${a.kind}`} aria-hidden="true">
@@ -414,13 +403,13 @@ export function LibraryView({
         {!page.items.length && (
           <EmptyState title={query ? "No matching documents" : "No documents here yet"}>
             {query
-              ? "Try different words, or search trashed artifacts."
+              ? "Try different words, or search documents in Trash."
               : "Create a Page or publish an artifact from an agent."}
           </EmptyState>
         )}
         {(cursor > 0 || page.next_cursor !== null) && (
           <div className="pagination">
-            <span className="muted small">{page.total} artifacts</span>
+            <span className="muted small">{page.total} documents</span>
             <span className="pagination-buttons">
               <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
                 Previous

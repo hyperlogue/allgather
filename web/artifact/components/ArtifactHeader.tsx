@@ -439,7 +439,29 @@ export function ArtifactHeader({
       <ArtifactKindIcon kind={detail.kind} />
       <div className="flex min-w-0 items-center self-stretch">
         <ArtifactTitleCard detail={detail} />
-        {onSelectVersion && (
+        {detail.kind === "page" && onSelectVersion && (
+          <label className="flex items-center gap-1 px-2 text-xs">
+            History
+            <select
+              aria-label="Page history"
+              value={selectedVersion ?? ""}
+              onChange={(e) => onSelectVersion(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">Current Page</option>
+              {detail.versions.toReversed().map((v) => (
+                <option key={v.seq} value={v.seq}>
+                  v{v.seq}
+                  {v.label && ` · ${v.label}`} ·{" "}
+                  {v.publishedBy.sessionId
+                    ? (detail.agentLabels?.[v.publishedBy.sessionId] ?? v.publishedBy.sessionId)
+                    : "Owner"}{" "}
+                  · {new Date(v.publishedAt).toLocaleString(getLanguageTag())}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {onSelectVersion && detail.kind !== "page" && (
           <div className="flex shrink-0 self-stretch max-md:hidden">
             <ArtifactVersionSelect
               versions={detail.versions}

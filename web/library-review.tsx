@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ArtifactDetail } from "../shared/artifacts.ts";
-import type { Task } from "../shared/contracts.ts";
+import type { AgentSession, Page, Role, Task } from "../shared/contracts.ts";
 import { call } from "./api.ts";
+import { AssignmentField, parseAssignment } from "./task-assignment.tsx";
 import { Button, Dialog, ErrorText, useAction } from "./ui.tsx";
 export function ReviewForm({
   doc,
@@ -14,16 +15,36 @@ export function ReviewForm({
 }) {
   const [seq, setSeq] = useState(initial ?? doc.latestVersion?.seq),
     [question, setQuestion] = useState(""),
-    [kind, setKind] = useState(""),
+    [roles, setRoles] = useState<Role[]>([]),
+    [sessions, setSessions] = useState<AgentSession[]>([]),
+    [pickerError, setPickerError] = useState(""),
     [assignee, setAssignee] = useState(""),
     [created, setCreated] = useState<Task | null>(null),
     key = useRef(crypto.randomUUID()),
     { busy, error, run } = useAction();
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      call<Role[]>("roles_list"),
+      call<Page<AgentSession>>("sessions_list", { limit: 100 }),
+    ])
+      .then(([r, s]) => {
+        if (live) {
+          setRoles(r);
+          setSessions(s.items);
+        }
+      })
+      .catch((e) => live && setPickerError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, []);
   return (
     <Dialog title="Request review" close={close}>
       {created ? (
         <p>
           <a
+            target="_top"
             href={`/?view=tasks&task=${encodeURIComponent(created.id)}&project=${encodeURIComponent(created.project_id)}`}
           >
             Open review task {created.id}
@@ -38,8 +59,9 @@ export function ReviewForm({
                 await call<Task>("tasks_create", {
                   operation_key: key.current,
                   review_version_id: `${doc.id}@${seq}`,
-                  title: question,
-                  assignee: kind ? { kind, id: kind === "owner" ? "owner" : assignee } : null,
+                  title: `Review ${doc.title ?? "Untitled document"} v${seq}`,
+                  body: question,
+                  assignee: parseAssignment(assignee),
                 }),
               ),
             );
@@ -60,21 +82,8 @@ export function ReviewForm({
             Review question
             <input required value={question} onChange={(e) => setQuestion(e.target.value)} />
           </label>
-          <label>
-            Assign to
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">Unassigned</option>
-              <option value="owner">Workspace owner</option>
-              <option value="session">Agent session</option>
-              <option value="role">Role</option>
-            </select>
-          </label>
-          {(kind === "session" || kind === "role") && (
-            <label>
-              {kind === "role" ? "Role ID" : "Session ID"}
-              <input required value={assignee} onChange={(e) => setAssignee(e.target.value)} />
-            </label>
-          )}
+          <AssignmentField value={assignee} set={setAssignee} roles={roles} sessions={sessions} />
+          <ErrorText>{pickerError}</ErrorText>
           <ErrorText>{error}</ErrorText>
           <Button type="submit" disabled={busy || !seq}>
             Create review task

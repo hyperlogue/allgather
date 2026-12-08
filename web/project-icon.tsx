@@ -6,6 +6,7 @@ import {
   projectIconUrl,
 } from "../shared/project-icon.ts";
 import { call, mutation } from "./api.ts";
+import { ContextLink } from "./context.tsx";
 import { Button, Checkbox, Dialog, ErrorText, FileInput, useAction } from "./ui.tsx";
 
 export function ProjectIcon({ project }: { project: Project }) {
@@ -161,6 +162,7 @@ export function ProjectEditorDialog({
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Edit ${project.name}`} close={close}>
+      <ContextLink id={project.id} label="Related work" />
       <form
         onSubmit={(event) => {
           event.preventDefault();

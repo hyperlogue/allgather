@@ -31,6 +31,8 @@ function destination(e: Entity) {
   if (e.kind === "session") return `/?view=sessions&session=${encodeURIComponent(e.id)}`;
   if (e.kind.startsWith("artifact")) {
     const id = e.kind === "artifact" ? e.id : String(v?.artifactId ?? e.id.split("@")[0]);
+    if (e.kind === "artifact_thread")
+      return `/doc/${encodeURIComponent(id)}?thread=${encodeURIComponent(e.id)}`;
     return `/?view=library&doc=${encodeURIComponent(id)}${v?.seq ? `&version=${v.seq}` : ""}`;
   }
   return null;
@@ -47,6 +49,60 @@ export function ContextLink({ id, label = "View context" }: { id: string; label?
   );
 }
 
+export function LinkTarget({
+  target,
+  setTarget,
+}: {
+  target: string;
+  setTarget: (id: string) => void;
+}) {
+  const match = /^(doc_[A-Za-z0-9]{22})(?:@(\d+))?$/.exec(target);
+  const docId = match?.[1];
+  const [versions, setVersions] = useState<{ seq: number; label: string | null }[]>([]);
+  useEffect(() => {
+    let live = true;
+    setVersions([]);
+    if (docId)
+      void call<{ versions: { seq: number; label: string | null }[] }>("docs_get", {
+        artifact_id: docId,
+      })
+        .then((detail) => live && setVersions(detail.versions))
+        .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [docId]);
+  return (
+    <>
+      <label>
+        Target entity ID
+        <input
+          required
+          value={target}
+          placeholder="Document, task or project ID"
+          onChange={(e) => setTarget(e.target.value)}
+        />
+      </label>
+      {docId && versions.length > 0 && (
+        <label>
+          Document target
+          <select
+            value={match?.[2] ?? ""}
+            onChange={(e) => setTarget(e.target.value ? `${docId}@${e.target.value}` : docId)}
+          >
+            <option value="">Current document</option>
+            {versions.map((v) => (
+              <option key={v.seq} value={v.seq}>
+                v{v.seq}
+                {v.label && ` · ${v.label}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
 export function ContextDialog({ id, close }: { id: string; close: () => void }) {
   const [selected, setSelected] = useState(id),
     [data, setData] = useState<Context | null>(null),
@@ -81,7 +137,9 @@ export function ContextDialog({ id, close }: { id: string; close: () => void }) 
           <h2>{title(data.entity)}</h2>
           {destination(data.entity) && (
             <p>
-              <a href={destination(data.entity)!}>Open {data.entity.kind.replaceAll("_", " ")}</a>
+              <a target="_top" href={destination(data.entity)!}>
+                Open {data.entity.kind.replaceAll("_", " ")}
+              </a>
             </p>
           )}
           {data.entity.deleted_at && (
@@ -141,15 +199,7 @@ export function ContextDialog({ id, close }: { id: string; close: () => void }) 
                 }
               }}
             >
-              <label>
-                Link to{" "}
-                <input
-                  required
-                  value={target}
-                  placeholder="Document, version, task or project ID"
-                  onChange={(e) => setTarget(e.target.value)}
-                />
-              </label>
+              <LinkTarget target={target} setTarget={setTarget} />
               <label>
                 Relationship{" "}
                 <input

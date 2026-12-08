@@ -13,12 +13,13 @@ import type {
   TaskContext,
 } from "../shared/contracts.ts";
 import { call, mutation } from "./api.ts";
-import { ContextLink } from "./context.tsx";
+import { ContextLink, LinkTarget } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { LoadingIndicator } from "./loading-indicator.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
+import { AssignmentField, parseAssignment } from "./task-assignment.tsx";
 import { TaskBlocker, TaskMarkdown } from "./task-blocker.tsx";
 import {
   Button,
@@ -64,43 +65,6 @@ const localDateTime = (value: string) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, -1);
 };
 const assignmentValue = (a: Assignment | null) => (a ? `${a.kind}:${a.id}` : "");
-const parseAssignment = (s: string): Assignment | null =>
-  !s
-    ? null
-    : s === "owner:owner"
-      ? { kind: "owner", id: "owner" }
-      : { kind: s.startsWith("role:") ? "role" : "session", id: s.slice(s.indexOf(":") + 1) };
-function AssignmentField({
-  value,
-  set,
-  roles,
-  sessions,
-}: {
-  value: string;
-  set: (s: string) => void;
-  roles: Role[];
-  sessions: AgentSession[];
-}) {
-  return (
-    <label>
-      Assigned to
-      <Select value={value} onChange={(e) => set(e.target.value)}>
-        <option value="">Unassigned</option>
-        <option value="owner:owner">Owner</option>
-        {roles.map((r) => (
-          <option key={r.id} value={`role:${r.id}`}>
-            {r.name} · role
-          </option>
-        ))}
-        {sessions.map((s) => (
-          <option key={s.id} value={`session:${s.id}`}>
-            {s.label ?? s.id} · session
-          </option>
-        ))}
-      </Select>
-    </label>
-  );
-}
 function TaskEditor({
   task,
   project,
@@ -788,9 +752,10 @@ function TaskDetail({
                 </Select>
               </label>
             )}
-            {(action === "links_add" || (action === "tasks_block" && waiting === "task")) && (
+            {action === "links_add" && <LinkTarget target={target} setTarget={setTarget} />}
+            {action === "tasks_block" && waiting === "task" && (
               <label>
-                {action === "links_add" ? "Target entity ID" : "Prerequisite task ID"}
+                Prerequisite task ID
                 <input required value={target} onChange={(e) => setTarget(e.target.value)} />
               </label>
             )}

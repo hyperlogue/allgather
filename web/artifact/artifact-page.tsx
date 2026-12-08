@@ -14,6 +14,7 @@ import {
 } from "../../shared/artifacts.ts";
 import { hasMessageContent } from "../../shared/attachments.ts";
 import type { PreviewLocateState } from "../../shared/preview-protocol.ts";
+import { ContextLink } from "../context.tsx";
 import { LibraryPage } from "../library-page.tsx";
 import { ReviewForm } from "../library-review.tsx";
 import { artifactComposerField, focusArtifactComposer } from "./artifact-composer-keys.ts";
@@ -734,7 +735,18 @@ function Workspace({
   useEffect(() => {
     if (!initialSearchEntry.current) return;
     initialSearchEntry.current = false;
-    if (!entry) return;
+    if (!entry) {
+      const id = new URLSearchParams(initialSearch).get("thread");
+      if (!id) return;
+      const thread = detail.threads.find((t) => t.id === id);
+      if (thread) {
+        void locate(thread.target, id);
+        setThreadTab("active");
+        if (mobile) setSheet("full");
+        else showDiscussionPanel();
+      } else setNotice(t("artifactPage.thisConversationIsUnavailable"));
+      return;
+    }
     if (entry.category === "summary" && entry.versionSeq !== null)
       locate({ kind: "version_summary", versionSeq: entry.versionSeq, locator: null });
     else if (entry.category === "content" && entry.target) locate(entry.target);
@@ -749,7 +761,7 @@ function Workspace({
     } else locate(thread.target, thread.id);
     if (mobile) setSheet("full");
     else showDiscussionPanel();
-  }, [detail.threads, locate, mobile, entry, t]);
+  }, [detail.threads, locate, mobile, entry, t, initialSearch]);
   const jumpRef = useCallback<ArtifactRefJump>(
     (ref, messageContext) => {
       comparison.close(false);
@@ -1028,6 +1040,18 @@ function Workspace({
         captureRef={setCaptureContainer}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       />
+      {!!detail.originalWork?.length && (
+        <details className="px-3 text-sm">
+          <summary>Work on the original</summary>
+          {detail.originalWork.map((item) => (
+            <ContextLink
+              key={item.id}
+              id={item.id}
+              label={`${item.kind === "task" ? "Review task" : "Thread"} · ${item.label}${item.deleted ? " · Deleted" : ""}`}
+            />
+          ))}
+        </details>
+      )}
       {detail.state === "active" &&
         version &&
         (detail.kind !== "page" || view.versionSeq !== null) && (

@@ -58,6 +58,7 @@ export function LibraryPage({
     [ready, setReady] = useState(false),
     [status, setStatus] = useState("Opening Page…"),
     [busy, setBusy] = useState(false),
+    [label, setLabel] = useState(""),
     [drafts, setDrafts] = useState<Block[]>([]),
     [reload, setReload] = useState(0);
   const editable = active && seq === null,
@@ -185,6 +186,7 @@ export function LibraryPage({
         await synchronize.current();
         const revision = await synchronize.current();
         const version = await call<ArtifactVersion>("docs_snapshot", {
+          label: label.trim() || undefined,
           artifact_id: id,
           expected_revision: revision,
           operation_key: crypto.randomUUID(),
@@ -202,6 +204,13 @@ export function LibraryPage({
     <section ref={contentRef} className="p-4">
       <div className="flex flex-wrap items-center gap-3 p-2">
         <span role="status">{status}</span>
+        <a
+          href={`/doc/${encodeURIComponent(id)}${seq ? `?version=${seq}` : ""}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {seq ? `Link to v${seq}` : "Current Page link"}
+        </a>
         {anchorNotice && <span role="status">{anchorNotice}</span>}
         {active && ready && (
           <button
@@ -230,6 +239,13 @@ export function LibraryPage({
         )}
         {editable && (
           <>
+            <input
+              aria-label="Snapshot label"
+              placeholder="Snapshot label (optional)"
+              maxLength={256}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
             <button type="button" disabled={busy || !ready} onClick={() => void action("snapshot")}>
               Take snapshot
             </button>

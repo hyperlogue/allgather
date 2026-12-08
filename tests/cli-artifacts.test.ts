@@ -486,6 +486,59 @@ test(
     expect(stdinPublish.json().summary).toBe("Summary from stdin");
     for (const topic of ["files", "html", "diff"])
       expect((await invoke(["guide", topic])).code).toBe(0);
+    const keepAndPurgeSource = async (id: string) => {
+      const { replacementId } = await ok("keep-latest", id, "--expected-seq", "1", "--json");
+      expect(replacementId).not.toBe(id);
+      expect((await ok("show", id)).state).toBe("trashed");
+      await ok("delete", id, "--json");
+      expect(await ok("versions", replacementId, "--json")).toHaveLength(1);
+      return replacementId;
+    };
+    const keptDiff = await keepAndPurgeSource(diff.json().id);
+    expect((await invoke(["patch", keptDiff])).out.toString()).toBe(patchText);
+    const keptHtml = await keepAndPurgeSource(html.id);
+    for (const path of ["index.html", "image.png"]) {
+      const downloaded = await invoke(["download", keptHtml, "--path", path]);
+      expect(downloaded.code).toBe(0);
+      expect(downloaded.out).toEqual(readFileSync(join(capture, path)));
+    }
+  }),
+  20000,
+);
+
+test(
+  "document CLI snapshots a Page and keeps its working edits in an independent document",
+  withHarness(async ({ invoke, ok }) => {
+    const { id } = await ok("create", "--kind", "page", "--operator-kind", "user");
+    const initial = await ok("page", id);
+    const update = async (revision: number, content: string) => {
+      const r = await invoke(
+        ["page-edit", id, "--revision", String(revision), "--input", "-"],
+        JSON.stringify([{ op: "update", id: initial.blocks[0].id, block: { content } }]),
+      );
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      return r.json().revision as number;
+    };
+    const saved = await update(initial.revision, "Signed off");
+    await ok("snapshot", id, "--revision", String(saved), "--label", "Sign-off");
+    const current = await update(saved, "Next draft");
+    const { replacementId } = await ok(
+      "keep-latest",
+      id,
+      "--expected-seq",
+      "1",
+      "--revision",
+      String(current),
+      "--snapshot-current",
+      "--json",
+    );
+    expect((await ok("page", id, "--version", "1")).blocks[0].content[0].text).toBe("Signed off");
+    await ok("delete", id, "--json");
+    expect(await ok("versions", replacementId, "--json")).toHaveLength(1);
+    expect((await ok("page", replacementId, "--version", "1")).blocks[0].content[0].text).toBe(
+      "Next draft",
+    );
   }),
   20000,
 );

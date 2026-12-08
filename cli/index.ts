@@ -68,7 +68,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   doc page ID | page-edit ID --revision N --input FILE | snapshot ID --revision N
   doc tags [--prefix BRANCH] | tag ID --tag TAG [--remove] | list [--tag-prefix TEXT]
   doc submit ID --recipient SESSION [--recipient SESSION ...] | deliveries ID | watchers ID | stat | gc [--apply]
-  doc watch ID [--timeout SECONDS] | guide [files|html|diff|page-utility]
+  doc watch ID [--name NAME] [--timeout SECONDS] | guide [files|html|diff|page-utility]
   machine list | create --name NAME | show ID | update ID --name NAME --expected-revision N
   checkout list [--machine ID] [--repository ID] [--include-removed]
   session launch --machine ID --harness NAME --cwd PATH [--mode managed|terminal] [--project ID] [--label NAME] [--role ID] [--task ID]

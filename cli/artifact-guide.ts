@@ -21,10 +21,11 @@ Browse tags with doc tags, doc list --tag plan, doc list --tag-prefix plan/20, a
 Submit discussion with doc submit ID --recipient SESSION [--recipient SESSION]. Use doc recipients ID to see who is ready. Posting a comment and reading the discussion leave it unsent.
 In the selected session, doc comments ID --batch BATCH prints its delivery. It acknowledges after output and image saves succeed. --no-ack keeps that receipt pending. --all reads document history.
 Register a background watch with doc watch ID --session SESSION --operator-kind agent [--timeout SECONDS]. Different sessions can watch simultaneously. A new watch supersedes an earlier watch by the same session.
+Without a session, doc watch ID [--name NAME] waits as this client and its process ID, or as NAME across re-runs, and appears in doc recipients ID while it runs. --name takes 1 to 64 letters, digits, dots, underscores or hyphens.
 Use doc deliveries ID to check individual receipts, and doc retry ID --batch BATCH --recipient SESSION to retry a confirmed failure. A watch ends when the document moves to Trash.
 Move to Trash with doc trash ID. To preserve one version, use doc keep-latest ID --expected-seq N. For a Page supply --revision N and choose --snapshot-current to include current edits. Use doc restore ID before automatic purge or doc delete ID to purge immediately.
-API: POST /api/docs/ID/watch with JSON timeout_ms (0 means unlimited) and optional operator metadata. Requires artifacts:read and artifacts:notify; SSE events are ready, heartbeat, result, or error.
-Watch exits: 10 delivered, 0 trashed, 2 timeout, 4 superseded, cancelled, or acknowledgment conflict. Handle nonzero exits explicitly.
+API: POST /api/docs/ID/watch with JSON timeout_ms (0 means unlimited), optional operator metadata, and watcher_pid or watcher_name when no session is given. Requires artifacts:read and artifacts:notify; SSE events are ready, heartbeat, result, or error.
+Watch exits: 10 delivered, 0 trashed, 2 timeout, 4 superseded or cancelled. Handle nonzero exits explicitly.
 List: doc list [--meta key=value] [--mine]; mine matches meta.session to the current agent session.
 Search: doc search QUERY [--attention] [--type all|content|conversation] [--history latest|all]
 Downloads stream original bytes unless --output FILE is supplied. Existing output files are protected.

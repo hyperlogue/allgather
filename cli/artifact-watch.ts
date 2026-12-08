@@ -1,4 +1,5 @@
 import type { ArtifactWatchResult } from "../shared/artifacts.ts";
+import { watcherName } from "../shared/contracts.ts";
 import type { Client } from "./client.ts";
 
 export function watchOperator(client: Client) {
@@ -7,10 +8,20 @@ export function watchOperator(client: Client) {
     : { ...client.operator, operator_kind: "user" as const };
 }
 
-export function watcherIdentity(client: Client) {
-  return client.operator.session_id
-    ? {}
-    : { operator_kind: "user" as const, watcher_pid: process.pid };
+export function watcherIdentity(client: Client, name?: string) {
+  if (client.operator.session_id) {
+    if (name !== undefined) throw new Error("--name applies only to watches without a session");
+    return {};
+  }
+  if (name !== undefined && !watcherName.safeParse(name).success)
+    throw new Error(
+      "--name takes 1 to 64 letters, digits, dots, underscores or hyphens, starting with a letter or digit",
+    );
+  return {
+    operator_kind: "user" as const,
+    watcher_pid: process.pid,
+    ...(name === undefined ? {} : { watcher_name: name }),
+  };
 }
 
 export async function watchArtifact(

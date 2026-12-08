@@ -18,7 +18,7 @@ const commands: Record<string, string> = {
   patch: "version output",
   image: "image output",
   comments: "batch all no-ack attachments-dir threads",
-  watch: "timeout attachments-dir",
+  watch: "timeout attachments-dir name",
   prompt: "",
   "thread-source": "",
   "comment-show": "",

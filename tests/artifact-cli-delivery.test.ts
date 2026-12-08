@@ -151,6 +151,20 @@ test("a sessionless watch fetches and acknowledges its batch as the same watcher
       expect.objectContaining({ name: "docs_batch_fetch", batch_id: "batch_watch", ...watcher }),
       expect.objectContaining({ name: "docs_batch_ack", batch_id: "batch_watch", ...watcher }),
     ]);
+    sent.length = 0;
+    await artifactCommand(client, ["artifact", "watch", "artifact"], { name: "reviewer-2" });
+    expect(sent[0]).toMatchObject({ watcher_pid: process.pid, watcher_name: "reviewer-2" });
+    expect(sent.at(-1)).toMatchObject({ name: "docs_batch_ack", watcher_name: "reviewer-2" });
+    sent.length = 0;
+    for (const name of ["", "-lead", "a b", "x".repeat(65)])
+      await expect(
+        artifactCommand(client, ["artifact", "watch", "artifact"], { name }),
+      ).rejects.toThrow("--name");
+    const session = { ...client, operator: { operator_kind: "agent", session_id: "s1" } } as Client;
+    await expect(
+      artifactCommand(session, ["artifact", "watch", "artifact"], { name: "reviewer" }),
+    ).rejects.toThrow("--name applies only");
+    expect(sent).toEqual([]);
     result = '{"result":"comments"}';
     await expect(
       artifactCommand(client, ["artifact", "watch", "artifact"], { timeout: "1" }),

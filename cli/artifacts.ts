@@ -402,7 +402,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "watch") {
-    const watcher = watcherIdentity(client);
+    const watcher = watcherIdentity(client, text("name"));
     const result = await watchArtifact(
       client,
       id,

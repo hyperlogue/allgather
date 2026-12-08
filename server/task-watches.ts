@@ -110,6 +110,10 @@ export class TaskWatches {
     SELECT w.* FROM task_watchers w WHERE w.task_id IN (SELECT id FROM changed UNION SELECT task_id FROM task_blockers WHERE waiting_on_task_id IN (SELECT id FROM changed))`,
       operation,
     );
+    const actor = this.w.one<{ session_id: string | null }>(
+      "SELECT session_id FROM audit_operations WHERE id=?",
+      operation,
+    )?.session_id;
     for (const watch of watches) {
       const p = JSON.parse(watch.principal) as Principal;
       try {
@@ -129,6 +133,7 @@ export class TaskWatches {
               status,
               watch.registration_id,
             );
+          if (watch.session_id === actor) return;
           const comments = watch.comments
             ? this.w.all<{ id: string; body: string }>(
                 "SELECT c.id,c.body FROM task_comments c JOIN audit_changes d ON d.entity_type='task_comments' AND d.entity_id=c.id AND d.change_kind='insert' WHERE d.operation_id=? AND c.task_id=? ORDER BY c.sequence",

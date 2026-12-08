@@ -93,3 +93,63 @@ test("task watchers independently select comments and status, including prerequi
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("task watchers are not notified of their own session's changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "task-watch-self-")),
+    db = openDatabase(":memory:"),
+    w = new Workspace(db, undefined, undefined, { dataDir: root });
+  const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
+  const agent = (id: string): Principal => ({
+    id,
+    kind: "client",
+    inlet: "api",
+    scopes: ["tasks:read", "tasks:write", "artifacts:notify"],
+    resources: fixtureResources,
+  });
+  const call = <T>(op: Operation, args: Record<string, unknown>, session?: string) =>
+    w.dispatch(
+      op,
+      {
+        ...(operations[op].write ? { operation_key: crypto.randomUUID() } : {}),
+        ...(session ? { session_id: session, operator_kind: "agent" } : {}),
+        ...args,
+      },
+      session ? agent(session) : owner,
+    ) as Promise<T>;
+  try {
+    const task = await call<Task>("tasks_create", { title: "Review" }),
+      args = { task_id: task.id };
+    await call("tasks_watch", args, "self");
+    await call("tasks_watch", args, "peer");
+    const updates = async (s: string) =>
+      (
+        await call<Page<{ status?: string; from?: string; comments: { body: string }[] }>>(
+          "tasks_updates",
+          args,
+          s,
+        )
+      ).items;
+    await call("task_comments_add", { ...args, body: "Started" }, "self");
+    await call(
+      "tasks_cancel",
+      { ...args, expected_revision: w.task(task.id).revision, comment: "Deferred" },
+      "self",
+    );
+    expect(await updates("self")).toEqual([]);
+    expect((await updates("peer")).map((u) => [u.status, u.comments.map((c) => c.body)])).toEqual([
+      [undefined, ["Started"]],
+      ["cancelled", ["Deferred"]],
+    ]);
+    await call("tasks_reopen", {
+      ...args,
+      expected_revision: w.task(task.id).revision,
+      reason: "Resumed",
+    });
+    expect((await updates("self")).map((u) => ({ from: u.from, status: u.status }))).toEqual([
+      { from: "cancelled", status: "open" },
+    ]);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

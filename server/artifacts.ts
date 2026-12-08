@@ -588,7 +588,7 @@ export class Artifacts {
     this.store.orphaned = true;
     this.sweeper = setInterval(() => {
       this.sweep().catch((error) =>
-        console.error("Upload sweep failed", error instanceof Error ? error.message : error),
+        console.error("Library sweep failed", error instanceof Error ? error.message : error),
       );
     }, intervalMs);
     this.sweeper.unref();
@@ -602,34 +602,48 @@ export class Artifacts {
       "SELECT id,trashed_at,purge_after FROM artifacts WHERE state='trashed' AND purge_after <= ? ORDER BY purge_after,id LIMIT 100",
       this.w.now(),
     );
+    const failures: Error[] = [];
     for (const row of expired) {
-      this.w.execute(
-        "docs_delete",
-        {
-          artifact_id: row.id,
-          operator_kind: "user",
-          operation_key: `retention:${row.id}:${row.purge_after}`,
-        },
-        { id: "library-retention", kind: "owner", scopes: ["docs:purge"] },
-        () => {
-          if (
-            !this.w.one(
-              "SELECT 1 FROM artifacts WHERE id=? AND state='trashed' AND trashed_at=? AND purge_after=? AND purge_after<=?",
-              row.id,
-              row.trashed_at,
-              row.purge_after,
-              this.w.now(),
+      try {
+        this.w.execute(
+          "docs_delete",
+          {
+            artifact_id: row.id,
+            operator_kind: "user",
+            operation_key: `retention:${row.id}:${row.purge_after}`,
+          },
+          { id: "library-retention", kind: "owner", scopes: ["docs:purge"] },
+          () => {
+            if (
+              !this.w.one(
+                "SELECT 1 FROM artifacts WHERE id=? AND state='trashed' AND trashed_at=? AND purge_after=? AND purge_after<=?",
+                row.id,
+                row.trashed_at,
+                row.purge_after,
+                this.w.now(),
+              )
             )
-          )
-            return { deleted: false, id: row.id };
-          this.store.delete(row.id);
-          return { deleted: true, id: row.id };
-        },
-      );
-      this.previews.revokeArtifact(row.id);
+              return { deleted: false, id: row.id };
+            this.store.delete(row.id);
+            return { deleted: true, id: row.id };
+          },
+        );
+        this.previews.revokeArtifact(row.id);
+      } catch (error) {
+        failures.push(
+          new Error(`${row.id}: ${error instanceof Error ? error.message : String(error)}`, {
+            cause: error,
+          }),
+        );
+      }
     }
     if (expired.length) this.store.orphaned = true;
     await this.sweepUploads();
+    if (failures.length)
+      throw new AggregateError(
+        failures,
+        `Trash purge failed for ${failures.map((failure) => failure.message).join("; ")}`,
+      );
   }
   async sweepUploads() {
     const expired = this.w.run(

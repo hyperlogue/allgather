@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,6 +89,40 @@ test("keeping the latest publication makes an independent copy and honors the or
     expect(links).toContainEqual(expect.objectContaining({ id: review.id, deleted: false }));
     const file = store.files(result.replacementId, 1)[0];
     expect((await w.blobs!.read(file.hash)).toString()).toBe("second");
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("one failed Trash purge does not block other purges or upload cleanup", async () => {
+  const root = mkdtempSync(join(tmpdir(), "library-trash-sweep-"));
+  const db = openDatabase(":memory:");
+  const actor: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
+  let now = new Date("2026-01-01T00:00:00Z");
+  const w = new Workspace(db, () => now, undefined, { dataDir: root, trashTtlDays: 1 });
+  const call = <T>(name: Operation, input: Record<string, unknown>) =>
+    withFixturePublisher(w, name, { operation_key: randomUUID(), ...input }, actor) as Promise<T>;
+  try {
+    const docs: Artifact[] = [];
+    for (const title of ["Broken", "Healthy"]) {
+      const doc = await call<Artifact>("docs_create", { kind: "page", title });
+      await call("docs_trash", { artifact_id: doc.id });
+      docs.push(doc);
+    }
+    const artifacts = w.artifacts!,
+      store = artifacts.store,
+      remove = store.delete.bind(store);
+    store.delete = (id: string) => {
+      if (id === docs[0].id) throw new Error("disk unavailable");
+      remove(id);
+    };
+    const uploads = spyOn(artifacts, "sweepUploads");
+    now = new Date("2026-01-03T00:00:00Z");
+    await expect(artifacts.sweep()).rejects.toThrow(`${docs[0].id}: disk unavailable`);
+    expect(store.get(docs[0].id).state).toBe("trashed");
+    expect(w.graph.entity(docs[1].id).deleted_at).toBeTruthy();
+    expect(uploads).toHaveBeenCalledTimes(1);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

@@ -27,7 +27,7 @@ import {
   validateArtifactOptions,
 } from "./artifact-options.ts";
 import { stageLargeFiles } from "./artifact-upload.ts";
-import { watchArtifact, watchOperator } from "./artifact-watch.ts";
+import { watchArtifact } from "./artifact-watch.ts";
 import { captureFiles } from "./capture.ts";
 import { captureGitCommit, captureGitDiff, captureGitFiles } from "./capture-git.ts";
 import type { Client } from "./client.ts";
@@ -364,10 +364,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       attachments: ArtifactAttachment[];
       itemCount: number;
     };
-  const deliverComments = async (
-    result: Awaited<ReturnType<typeof fetchComments>>,
-    subscribe: boolean,
-  ) => {
+  const deliverComments = async (result: Awaited<ReturnType<typeof fetchComments>>) => {
     const files: Record<string, string> = {};
     if (f["attachments-dir"]) {
       const saved = await downloadCommentImages(
@@ -385,33 +382,13 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         (Object.keys(files).length ? `\nSaved attachments: ${JSON.stringify(files)}\n` : "");
     await writeOutput(`${output}\n`);
     if (verb === "watch" && (await detail()).state === "trashed") return false;
-    if (result.acknowledgment && !f.all && !f["no-ack"]) {
-      await call("doc_comments_ack", {
-        artifact_id: id,
-        receipt: result.acknowledgment,
-        ...(verb === "watch" ? watchOperator(client) : {}),
-      });
-      if (subscribe && client.operator.operator_kind === "agent") {
-        try {
-          await call("docs_listen", {
-            artifact_id: id,
-            mode: "explicit",
-            operation_key: phaseKey("listen"),
-          });
-        } catch (error) {
-          console.error(
-            `Comments delivered, but subscription failed: ${(error as Error).message}. Use artifact listen or watch.`,
-          );
-        }
-      }
-    }
     return true;
   };
   async function receiveBatch(batch?: string) {
     const result = await client.call<
       Awaited<ReturnType<typeof fetchComments>> & { batch_id: string }
     >("docs_batch_fetch", { artifact_id: id, batch_id: batch });
-    await deliverComments(result, false);
+    await deliverComments(result);
     if (!f["no-ack"]) await call("docs_batch_ack", { artifact_id: id, batch_id: result.batch_id });
   }
   if (
@@ -422,7 +399,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "comments") {
-    await deliverComments(await fetchComments(), true);
+    await deliverComments(await fetchComments());
     return;
   }
   if (verb === "watch") {
@@ -444,7 +421,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     else if (result.result === "deleted") throw new Error("Artifact was deleted while watching");
     else {
       try {
-        process.exitCode = (await deliverComments(await fetchComments(), false)) ? 10 : 0;
+        process.exitCode = (await deliverComments(await fetchComments())) ? 10 : 0;
       } catch (error) {
         if ((error as { status?: number }).status !== 409) throw error;
         process.exitCode = (await detail()).state === "trashed" ? 0 : 4;

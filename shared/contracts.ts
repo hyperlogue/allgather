@@ -697,12 +697,6 @@ export const operations = {
     "artifacts:read",
     "Fetch undelivered discussion and its exact acknowledgment fingerprint. Does not mark it delivered.",
   ),
-  doc_comments_ack: spec(
-    z.object({ ...key, artifact_id: id, receipt: z.record(z.string(), z.unknown()) }),
-    "artifacts:contribute",
-    "Acknowledge the exact discussion snapshot after successful output.",
-    true,
-  ),
   doc_threads_claim: spec(
     z.object({ ...key, thread_ids: z.array(id).min(1).max(100) }),
     "artifacts:contribute",

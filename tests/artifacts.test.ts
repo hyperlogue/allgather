@@ -274,9 +274,9 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
       thread_id: thread.id,
       input: { body: "One more detail" },
     });
-    await expect(
-      call("doc_comments_ack", { artifact_id: artifact.id, receipt: snapshot.acknowledgment }),
-    ).rejects.toThrow("changed");
+    expect(() =>
+      w.artifacts!.conversations.acknowledge(artifact.id, snapshot.acknowledgment),
+    ).toThrow("changed");
     await call("doc_threads_edit", { thread_id: thread.id, input: { status: "resolved" } });
     const trashed = await call<{ event: { comment: { id: string } } }>("docs_trash", {
       artifact_id: artifact.id,

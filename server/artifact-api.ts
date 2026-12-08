@@ -433,11 +433,6 @@ export function artifactApi(
       attachments: commentAttachments(threads),
     });
   });
-  api.post("/api/docs/:id/comments/acknowledge", async (c) => {
-    const b = await body(c),
-      result = await write(c, "doc_comments_ack", { artifact_id: param(c, "id"), receipt: b }, b);
-    return json({ acknowledgedCount: Array.isArray(result) ? result.length : 0 });
-  });
   api.post("/api/docs/:id/lifecycle", async (c) => {
     const b = await body(c);
     if (!["trashed", "restored"].includes(String(b.event)))

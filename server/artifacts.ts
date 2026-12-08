@@ -2,7 +2,6 @@ import type { ArtifactDelivery } from "../shared/artifact-delivery.ts";
 import { ArtifactError } from "../shared/artifact-validation.ts";
 import {
   type ArtifactActor,
-  type ArtifactCommentAcknowledgment,
   type ArtifactDetail,
   artifactAgentIds,
   type DocumentWorkLink,
@@ -576,11 +575,6 @@ export class Artifacts {
           throw new AppError("agent_required", "Review claims belong to agent sessions");
         this.conversations.release(a.thread_ids as string[], actor.sessionId);
         return { released: a.thread_ids };
-      case "doc_comments_ack":
-        return this.conversations.acknowledge(
-          id,
-          a.receipt as unknown as ArtifactCommentAcknowledgment,
-        );
       case "docs_gc":
         return this.usage.gc(a.input);
       case "docs_mark_viewed":

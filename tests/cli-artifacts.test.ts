@@ -361,8 +361,10 @@ test(
       running.workspace.one(
         "SELECT operator_id,operator_kind,session_id FROM audit_operations WHERE operation='doc_comments_ack' ORDER BY rowid DESC LIMIT 1",
       ),
-    ).toMatchObject({ operator_id: "operator-owner", operator_kind: "user", session_id: null });
-    expect((await ok("comments", id, "--json")).itemCount).toBe(0);
+    ).toBeNull();
+    const pendingAfterRead = (await ok("comments", id, "--json")).itemCount;
+    expect(pendingAfterRead).toBeGreaterThan(0);
+    expect((await ok("comments", id, "--json")).itemCount).toBe(pendingAfterRead);
     const trashed = await invoke(["trash", id]);
     expect(trashed.code).toBe(0);
     expect(trashed.out.toString()).toBe(`Trashed ${id} · notification queued\n`);

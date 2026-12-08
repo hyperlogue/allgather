@@ -147,7 +147,6 @@ test("public MCP exposes work tools and rejects private operations before dispat
       "session_reconcile",
       "doc_threads_delete",
       "doc_comments_fetch",
-      "doc_comments_ack",
       "docs_watchers",
       "docs_usage",
       "docs_viewed",

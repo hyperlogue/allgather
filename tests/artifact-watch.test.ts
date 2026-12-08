@@ -42,11 +42,17 @@ async function fixture() {
       artifact_id: artifact.id,
       input: { body: "Review", target: { kind: "artifact" } },
     });
-  const acknowledge = () =>
-    call("doc_comments_ack", {
-      artifact_id: artifact.id,
-      receipt: w.artifacts!.conversations.snapshot(artifact.id).acknowledgment,
-    });
+  const acknowledge = async () => {
+    await call("sessions_declare", { target_session_id: "test-reader" });
+    const watcher = w.artifacts!.watches.open(
+      artifact.id,
+      owner,
+      { operator_kind: "agent", session_id: "test-reader" },
+      1000,
+    );
+    await call("docs_submit", { artifact_id: artifact.id, recipients: ["test-reader"] });
+    await watcher.result;
+  };
   return {
     w,
     db,
@@ -245,7 +251,7 @@ test("sessionless watches use owner attribution while session watches retain the
         }),
       }),
     );
-    expect(ack.status).toBe(403);
+    expect(ack.status).toBe(404);
     expect(f.w.artifacts!.conversations.hasPending(f.artifact.id)).toBe(true);
   } finally {
     f.close();

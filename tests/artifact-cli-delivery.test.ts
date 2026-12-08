@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifactCommand } from "../cli/artifacts.ts";
 import type { Client } from "../cli/client.ts";
-import { AppError } from "../shared/contracts.ts";
 
 test("uncertain first publication reports the original publication key and retries creation identically", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-cli-retry-"));
@@ -74,7 +73,7 @@ test("targeted reply failures retain the original publication and anchor guards"
   }
 });
 
-test("failed stdout never acknowledges or subscribes; failed subscription only warns", async () => {
+test("an agent acknowledges its batch only after successful output", async () => {
   const calls: string[] = [];
   let outputFails = true;
   const client = {
@@ -88,7 +87,8 @@ test("failed stdout never acknowledges or subscribes; failed subscription only w
       }),
     call: async (name: string) => {
       calls.push(name);
-      if (name === "docs_listen") throw new AppError("forbidden", "No notification scope", 403);
+      if (name === "docs_batch_fetch")
+        return { text: "Pending review", attachments: [], itemCount: 1, batch_id: "fixture-batch" };
     },
   } as unknown as Client;
   const output = spyOn(process.stdout, "write").mockImplementation(((
@@ -103,11 +103,10 @@ test("failed stdout never acknowledges or subscribes; failed subscription only w
     await expect(artifactCommand(client, ["artifact", "comments", "artifact"], {})).rejects.toThrow(
       "EPIPE",
     );
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["docs_batch_fetch"]);
     outputFails = false;
     await artifactCommand(client, ["artifact", "comments", "artifact"], {});
-    expect(calls).toEqual(["doc_comments_ack", "docs_listen"]);
-    expect(error.mock.calls[0][0]).toContain("subscription failed");
+    expect(calls).toEqual(["docs_batch_fetch", "docs_batch_fetch", "docs_batch_ack"]);
     calls.length = 0;
     await artifactCommand(client, ["artifact", "comments", "artifact"], { all: true });
     expect(calls).toEqual([]);

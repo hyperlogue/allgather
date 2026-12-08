@@ -74,11 +74,14 @@ export class ArtifactNotifications {
     return row ? this.artifacts.workers.get(row.id) : null;
   }
   authorized(principal: string, artifactId: string, sessionId: string) {
+    const task = !!this.w.one("SELECT 1 FROM tasks WHERE id=?", artifactId);
+    const scope = task ? "tasks:read" : "artifacts:read";
     const credentials = this.w.all<{ resources: string; scopes: string; granted_scopes: string }>(
-      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:read') AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:notify')))",
+      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:notify')))",
       principal,
       this.w.now(),
       this.w.now(),
+      scope,
     );
     return credentials.some((credential) => {
       const effective = effectiveScopes(
@@ -87,7 +90,7 @@ export class ArtifactNotifications {
       );
       if (
         !effective.includes("admin") &&
-        (!effective.includes("artifacts:read") || !effective.includes("artifacts:notify"))
+        (!effective.includes(scope) || !effective.includes("artifacts:notify"))
       )
         return false;
       const resources = resourceGrantsSchema.safeParse(JSON.parse(credential.resources));
@@ -95,7 +98,10 @@ export class ArtifactNotifications {
       return this.w.access.run(
         { id: principal, kind: "client", scopes: [], resources: resources.data },
         () => {
-          if (!this.w.access.artifact(artifactId) || !this.w.access.session(sessionId))
+          if (
+            !(task ? this.w.access.task(artifactId) : this.w.access.artifact(artifactId)) ||
+            !this.w.access.session(sessionId)
+          )
             return false;
           const target = this.target(sessionId);
           return !target || this.w.access.machine(target.machine_id);
@@ -164,7 +170,11 @@ export class ArtifactNotifications {
       : null;
   }
   dispatchError(command: SessionCommand): string | null {
-    if ((command.payload.source as { kind?: string } | undefined)?.kind !== "artifact_notification")
+    if (
+      !["task_notification", "artifact_notification"].includes(
+        String((command.payload.source as { kind?: string } | undefined)?.kind),
+      )
+    )
       return null;
     const n = this.w.one<{ registration_id: string; session_id: string; event: string }>(
       "SELECT registration_id,session_id,event FROM artifact_notifications WHERE command_id=?",
@@ -558,8 +568,30 @@ export class ArtifactNotifications {
           ? { id: lifecycle.comment.id, body: lifecycle.comment.body }
           : null,
       };
-    const runtime = this.w.executions.runtime(subscription.actor.sessionId!);
     const body = artifactNudgeText(nudge) + (batchId ? ` --batch ${originalBatch}` : "");
+    return this.push(
+      subscription,
+      notification,
+      event,
+      fingerprint,
+      body,
+      nudge,
+      lifecycle?.id ?? null,
+      lifecycle?.comment?.id ?? null,
+    );
+  }
+  push(
+    subscription: WorkerSubscription,
+    notification: string,
+    event: "submitted" | "trashed" | "task_update",
+    fingerprint: string,
+    body: string,
+    envelope: object,
+    lifecycleId: string | null = null,
+    commentId: string | null = null,
+  ) {
+    const id = subscription.artifactId;
+    const runtime = this.w.executions.runtime(subscription.listenerId);
     this.w.run(
       "INSERT INTO artifact_notifications(id,artifact_id,registration_id,session_id,fingerprint,event,body,state,created_at,updated_at,envelope,route) VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?)",
       notification,
@@ -571,20 +603,20 @@ export class ArtifactNotifications {
       body,
       this.w.now(),
       this.w.now(),
-      JSON.stringify(nudge),
+      JSON.stringify(envelope),
       runtime ? "managed" : "message",
     );
     let commandId: string | null = null;
     if (runtime) {
       const source: ArtifactNotificationSource = {
-        kind: "artifact_notification",
+        kind: event === "task_update" ? "task_notification" : "artifact_notification",
         notification_id: notification,
         artifact_id: id,
         registration_id: subscription.id,
         event,
         fingerprint,
-        lifecycle_event_id: lifecycle?.id ?? null,
-        comment_id: lifecycle?.comment?.id ?? null,
+        lifecycle_event_id: lifecycleId,
+        comment_id: commentId,
       };
       const command = this.w.executions.queueNotification(runtime, body, source);
       commandId = command.id;

@@ -25,6 +25,8 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   task search [QUERY] [--project ID] [--status open|blocked|closed]
   task ready [--assignee owner|session:ID|role:ID | --unassigned]
   task show ID | context ID
+  task watch ID [--comments=true|false] [--status-events=true|false] | unwatch ID | updates ID
+  task ack-update ID --update-id UPDATE_ID
   task update ID [--title TEXT] [--body TEXT] [--parent ID]
   task comment ID --body TEXT [--reply ID] | comments ID
   task resolve ID [--comment TEXT] [--label REASON]
@@ -50,7 +52,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   repo match ID [--path FILE ...]
   history search [QUERY] | show --repository ID --commit SHA
   history summary [--project ID] [--days 30] [--timezone UTC] | storage get
-  doc create --kind files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID] [--task ID]
+  doc create --kind page|files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID] [--task ID]
   doc publish ID --root DIR [--path PATH ...] [--ref REF] [--expected-seq N]
   doc publish ID --patch FILE | --commit SHA | --base REF [--head WORKING|STAGED|REF]
   doc list | search QUERY | show ID | versions ID | edit ID [--title TEXT] [--input FILE]
@@ -63,7 +65,9 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   doc comment-show COMMENT | comment-edit COMMENT --body TEXT
   doc claim THREAD ... | release THREAD ... | reanchor ID --input FILE
   doc trash ID [--body TEXT] | keep-latest ID [--expected-seq N] | restore ID | delete ID | listen ID | unlisten ID
-  doc submit ID | watchers ID | stat | gc [--apply]
+  doc page ID | page-edit ID --revision N --input FILE | snapshot ID --revision N
+  doc tags [--prefix BRANCH] | tag ID --tag TAG [--remove] | list [--tag-prefix TEXT]
+  doc submit ID --recipient SESSION [--recipient SESSION ...] | deliveries ID | watchers ID | stat | gc [--apply]
   doc watch ID [--timeout SECONDS] | guide [files|html|diff|page-utility]
   machine list | create --name NAME | show ID | update ID --name NAME --expected-revision N
   checkout list [--machine ID] [--repository ID] [--include-removed]
@@ -201,6 +205,7 @@ export async function main(argv = process.argv.slice(2)) {
       "clear-cache": "clear_cache",
     };
     const taskSpecial: Record<string, string> = {
+      "ack-update": "tasks_ack_update",
       comment: "task_comments_add",
       comments: "task_comments_list",
       clear: "tasks_clear_blocker",
@@ -242,6 +247,7 @@ export async function main(argv = process.argv.slice(2)) {
       repository: "repository_id",
       commit: "commit_id",
       key: "operation_key",
+      "status-events": "status",
       session: "session_id",
       label: p[0] === "task" ? "labels" : "label",
       defer: "defer_until",
@@ -309,6 +315,11 @@ export async function main(argv = process.argv.slice(2)) {
     if (name === "repositories_match_projects") {
       input.paths = input.path ?? [];
       delete input.path;
+    }
+    if (name === "tasks_watch") {
+      for (const flag of ["comments", "status"]) {
+        if (typeof input[flag] === "string") input[flag] = input[flag] === "true";
+      }
     }
     if (f.undefer) input.defer_until = null;
     if (f["exclude-undated"]) input.include_undated = false;

@@ -11,11 +11,11 @@ export interface ArtifactDelivery {
   updated_at: string;
 }
 export interface ArtifactNotificationSource {
-  kind: "artifact_notification";
+  kind: "artifact_notification" | "task_notification";
   notification_id: string;
   artifact_id: string;
   registration_id: string;
-  event: "submitted" | "trashed";
+  event: "submitted" | "trashed" | "task_update";
   fingerprint: string;
   lifecycle_event_id: string | null;
   comment_id: string | null;

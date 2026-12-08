@@ -501,3 +501,37 @@ test("a Trash operation without a comment proceeds when the listener cannot be r
     f.close();
   }
 });
+
+test("task watch sends one managed notification for a closing comment and status transition", async () => {
+  const f = await fixture();
+  try {
+    const task = f.call<{ id: string; revision: number }>("tasks_create", {
+      title: "Verify rollout",
+    });
+    await f.w.dispatch(
+      "tasks_watch",
+      {
+        task_id: task.id,
+        session_id: f.r.session_id,
+        operator_kind: "agent",
+        operation_key: randomUUID(),
+      },
+      f.agent,
+    );
+    f.call("tasks_resolve", {
+      task_id: task.id,
+      expected_revision: task.revision,
+      comment: "Looks good",
+    });
+    const rows = f.w.all<{ command_id: string; body: string }>(
+      "SELECT command_id,body FROM artifact_notifications WHERE artifact_id=? AND event='task_update'",
+      task.id,
+    );
+    expect(rows.length).toBe(1);
+    expect(rows[0].body).toContain("completed");
+    expect(rows[0].body).toContain("1 new comment");
+    await f.accepted(rows[0].command_id);
+  } finally {
+    f.close();
+  }
+});

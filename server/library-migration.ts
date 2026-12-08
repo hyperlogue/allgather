@@ -97,3 +97,42 @@ export function migratePages(db: Database) {
     db.exec("PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON");
   }
 }
+
+export function migrateTaskWatches(db: Database) {
+  db.exec("PRAGMA foreign_keys=OFF; PRAGMA legacy_alter_table=ON");
+  try {
+    db.transaction(() => {
+      for (const table of ["worker_registrations", "artifact_notifications"]) {
+        const sql = db
+          .query<{ sql: string }, [string]>(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name=?",
+          )
+          .get(table)!.sql;
+        if (!sql.includes("REFERENCES artifacts(id)")) continue;
+        const others = db
+          .query<{ sql: string }, [string]>(
+            "SELECT sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL",
+          )
+          .all(table);
+        db.exec(
+          sql
+            .replace(/CREATE TABLE "?\w+"?/, `CREATE TABLE new_${table}`)
+            .replace("REFERENCES artifacts(id)", "REFERENCES entities(id)")
+            .replace("('submitted','trashed')", "('submitted','trashed','task_update')"),
+        );
+        db.exec(
+          `INSERT INTO new_${table} SELECT * FROM ${table}; DROP TABLE ${table}; ALTER TABLE new_${table} RENAME TO ${table}`,
+        );
+        for (const row of others) db.exec(row.sql);
+      }
+      db.exec(`CREATE TABLE IF NOT EXISTS task_watchers(task_id TEXT NOT NULL REFERENCES tasks(id), session_id TEXT NOT NULL REFERENCES agent_sessions(id), registration_id TEXT NOT NULL REFERENCES worker_registrations(id), principal TEXT NOT NULL, comments INTEGER NOT NULL,status INTEGER NOT NULL,last_status TEXT NOT NULL,PRIMARY KEY(task_id,session_id));
+    CREATE TABLE IF NOT EXISTS task_watch_updates(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), session_id TEXT NOT NULL,principal TEXT NOT NULL,operation_id TEXT NOT NULL,payload TEXT NOT NULL,notification_id TEXT,acknowledged INTEGER NOT NULL DEFAULT 0,UNIQUE(task_id,session_id,operation_id));
+    CREATE TRIGGER IF NOT EXISTS purge_document_notifications AFTER DELETE ON artifacts BEGIN DELETE FROM artifact_notifications WHERE artifact_id=OLD.id; DELETE FROM worker_registrations WHERE artifact_id=OLD.id; END;
+    PRAGMA user_version=49;`);
+      if (db.query("PRAGMA foreign_key_check").get())
+        throw new Error("Notification foreign key check failed");
+    }).immediate();
+  } finally {
+    db.exec("PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON");
+  }
+}

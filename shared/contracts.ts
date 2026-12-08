@@ -1034,6 +1034,34 @@ export const operations = {
     "tasks:read",
     "Read the task, comments, blockers, prerequisites, children, and evidence.",
   ),
+  tasks_watch: spec(
+    z.object({
+      ...key,
+      ...target,
+      comments: z.boolean().default(true),
+      status: z.boolean().default(true),
+    }),
+    "artifacts:notify",
+    "Watch this task as the calling agent. Choose comment and status updates.",
+    true,
+  ),
+  tasks_unwatch: spec(
+    z.object({ ...key, ...target }),
+    "artifacts:notify",
+    "End this session's task subscription.",
+    true,
+  ),
+  tasks_updates: spec(
+    z.object({ ...target, ...paging }),
+    "tasks:read",
+    "Fetch pending updates for this session and task.",
+  ),
+  tasks_ack_update: spec(
+    z.object({ ...key, ...target, update_id: id }),
+    "artifacts:notify",
+    "Acknowledge this session's task update.",
+    true,
+  ),
   tasks_create: spec(
     z.object({
       ...key,

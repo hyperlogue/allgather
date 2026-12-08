@@ -25,6 +25,7 @@ import { History } from "./history.ts";
 import { projectIcon, setProjectIcon } from "./project-icons.ts";
 import { availableProjectSlug } from "./project-slugs.ts";
 import { Sessions } from "./sessions.ts";
+import { TaskWatches } from "./task-watches.ts";
 import { Tasks } from "./tasks.ts";
 import { Transcripts } from "./transcripts.ts";
 
@@ -47,6 +48,7 @@ export class Workspace {
   readonly history: History;
   readonly graph: Graph;
   readonly tasks: Tasks;
+  readonly taskWatches = new TaskWatches(this);
   readonly sessions: Sessions;
   readonly executions: Executions;
   readonly blobs?: BlobStore;
@@ -313,12 +315,16 @@ export class Workspace {
     if (!definition.write) return this.read(name, a, principal);
     return this.recordWrite(name, a, principal, prepared ?? (() => this.write(name, a, principal)));
   }
-  // Internal notification admission has its own audit receipt before a Trash operation commits.
-  // It is deliberately not an HTTP/MCP operation or an alternate session-control grant.
-  recordNotification(input: Input, principal: Principal, work: () => unknown) {
-    if (!can(principal, "artifacts:contribute") && !can(principal, "docs:purge"))
-      throw new AppError("forbidden", "Artifact write access is required", 403);
-    return this.recordWrite("artifact_notification_queue", input, principal, work);
+  withWatchAuthority<T>(principal: Principal, work: () => T) {
+    const previous = this.writingPrincipal;
+    return this.access.run(principal, (current) => {
+      this.writingPrincipal = current;
+      try {
+        return work();
+      } finally {
+        this.writingPrincipal = previous;
+      }
+    });
   }
   recordArtifactWatch(input: Input, principal: Principal, work: () => unknown) {
     if (!can(principal, "artifacts:read") || !can(principal, "artifacts:notify"))
@@ -401,6 +407,7 @@ export class Workspace {
           );
           this.ensureOperator(operator, this.access.initialProject(a));
           const value = work();
+          if (name.startsWith("task")) this.taskWatches.changed(auditId);
           let final: unknown = value;
           if (
             value &&
@@ -462,6 +469,7 @@ export class Workspace {
     };
   }
   private read(name: Operation, a: Input, principal: Principal): unknown {
+    if (name === "tasks_updates") return this.taskWatches.updates(a, principal);
     if (name.startsWith("transcript_")) return this.transcripts.read(name, a);
     if (name === "requests_get") return this.approvals.get(String(a.request_id), principal);
     if (name === "requests_list") return this.approvals.list(a, principal);
@@ -487,6 +495,8 @@ export class Workspace {
     return this.tasks.read(name, a, principal);
   }
   private write(name: Operation, a: Input, principal: Principal): unknown {
+    if (name === "tasks_watch" || name === "tasks_unwatch" || name === "tasks_ack_update")
+      return this.taskWatches.write(name, a, principal);
     if (name.startsWith("transcript_")) return this.transcripts.write(name, a);
     if (/^(machines_|checkouts_|session_)/.test(name))
       return this.executions.write(name, a, principal);

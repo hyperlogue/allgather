@@ -105,7 +105,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     );
     const inventory = await client.listTools();
     const names = inventory.tools.map((tool) => tool.name);
-    expect(names).toHaveLength(80);
+    expect(names).toHaveLength(84);
     for (const name of [
       "docs_trash",
       "docs_restore",

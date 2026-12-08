@@ -30,7 +30,7 @@ import { migrateCredentials, migratePasskeys } from "./credential-migration.ts";
 import { migrateDesign } from "./design-migration.ts";
 import { migrateFallbackProject } from "./fallback-project-migration.ts";
 import { migrateGraphTombstones } from "./graph-migration.ts";
-import { migrateLibraryTrash, migratePages } from "./library-migration.ts";
+import { migrateLibraryTrash, migratePages, migrateTaskWatches } from "./library-migration.ts";
 import { migrateNotifications } from "./notification-migration.ts";
 import { migrateSessionIdentity } from "./session-identity-migration.ts";
 import { migrateSessions } from "./session-migration.ts";
@@ -40,7 +40,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 48;
+export const SCHEMA_VERSION = 49;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -376,6 +376,7 @@ function initializeDatabase(db: Database, path: string) {
     CREATE TABLE IF NOT EXISTS doc_deliveries(batch_id TEXT NOT NULL REFERENCES doc_batches(id) ON DELETE CASCADE,session_id TEXT NOT NULL,principal TEXT NOT NULL,state TEXT NOT NULL,notification_id TEXT,PRIMARY KEY(batch_id,session_id));
     PRAGMA user_version=48;`),
     ).immediate();
+  if (version < 49) migrateTaskWatches(db);
   return db;
 }
 export function setting(db: Database, key: string) {

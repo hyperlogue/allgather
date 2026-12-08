@@ -536,9 +536,11 @@ export interface ArtifactLifecycleResponse {
 export type ArtifactWatchResult =
   | {
       result: "trashed";
+      versionSeq?: number | null;
       event: ArtifactLifecycleEvent | null;
     }
   | {
+      batchId?: string;
       result: "comments" | "timeout" | "cancelled" | "superseded" | "deleted";
     };
 export interface ArtifactCommentAcknowledgment {

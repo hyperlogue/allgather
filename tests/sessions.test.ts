@@ -333,7 +333,11 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     );
     await w.dispatch(
       "docs_submit",
-      { artifact_id: artifact.id, operation_key: randomUUID() },
+      {
+        artifact_id: artifact.id,
+        recipients: ["terminal-session"],
+        operation_key: "send-terminal-batch",
+      },
       owner,
     );
     await until(() => received.some((m) => m.method === "message.send"));
@@ -358,14 +362,18 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
           String(notification.id),
         )?.state === "sent",
     );
-    expect(w.artifacts!.conversations.hasPending(artifact.id)).toBe(true);
+    expect(w.artifacts!.conversations.hasPending(artifact.id)).toBe(false);
     expect(w.artifacts!.detail(artifact.id).delivery).toMatchObject({
       acknowledgement: "transport",
       message: expect.stringContaining("may hold or refuse"),
     });
     await w.dispatch(
       "docs_submit",
-      { artifact_id: artifact.id, operation_key: randomUUID() },
+      {
+        artifact_id: artifact.id,
+        recipients: ["terminal-session"],
+        operation_key: "send-terminal-batch",
+      },
       owner,
     );
     expect(received.filter((m) => m.method === "message.send")).toHaveLength(1);
@@ -379,7 +387,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       owner,
     );
     await until(() => received.filter((m) => m.method === "message.send").length === 2);
-    expect(w.artifacts!.store.get(artifact.id).state).toBe("active");
+    expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
     const trashNotice = received.filter((m) => m.method === "message.send")[1];
     socket.send(
       JSON.stringify({
@@ -388,8 +396,8 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
         result: { state: "delivered", message_id: "delivery-2", acknowledgement: "harness" },
       }),
     );
-    const trashed = (await trashing) as { notification: { acknowledgement: string } };
-    expect(trashed.notification.acknowledgement).toBe("harness");
+    const trashed = (await trashing) as { notification: { state: string } };
+    expect(trashed.notification.state).toBe("queued");
     expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
     socket.send(
       JSON.stringify({

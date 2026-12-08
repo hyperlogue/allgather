@@ -1,11 +1,23 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Trans } from "react-i18next";
-import { commentFetchCommand } from "../artifact-handoff.ts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { call } from "../../api.ts";
 import { copyText } from "../clipboard.ts";
-import { appI18n, useTranslation } from "../i18n.ts";
-import { Button, StrokeIcon, useCopyFlash, useEscape, usePopoverFocus } from "../ui.tsx";
+import { Button } from "../ui.tsx";
 import type { useArtifactHandoff } from "../useArtifactHandoff.ts";
 
+interface Recipient {
+  session_id: string;
+  label: string;
+  ready: boolean;
+  selected: boolean;
+  reason: string | null;
+  availability: string;
+}
+interface Delivery {
+  batch_id: string;
+  session_id: string;
+  state: string;
+}
 export function ArtifactHandoffButton({
   handoff,
   active = true,
@@ -13,146 +25,135 @@ export function ArtifactHandoffButton({
   handoff: ReturnType<typeof useArtifactHandoff>;
   active?: boolean;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const id = useId();
-  useEffect(() => {
-    if (!active || handoff.watchers.length || handoff.disabledReason) setOpen(false);
-  }, [active, handoff.watchers.length, handoff.disabledReason]);
-  const showCommand = active && open && !handoff.watchers.length && !handoff.disabledReason;
   return (
     <>
       <Button
-        ref={trigger}
         data-artifact-handoff
         variant="primary"
-        className="whitespace-nowrap"
-        disabled={!!handoff.disabledReason || handoff.isPending}
-        title={handoff.disabledReason ?? undefined}
-        aria-haspopup={handoff.watchers.length ? undefined : "dialog"}
-        aria-expanded={handoff.watchers.length ? undefined : showCommand}
-        aria-controls={showCommand ? id : undefined}
-        onClick={() => (handoff.watchers.length ? handoff.send() : setOpen(!open))}
+        disabled={!active}
+        onClick={() => setOpen(true)}
       >
-        {handoff.label}
+        Send to agents
       </Button>
-      {showCommand && (
-        <CommentCommand
-          id={id}
-          artifactId={handoff.artifactId}
-          trigger={trigger}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      {open && active && <Picker handoff={handoff} close={() => setOpen(false)} />}
     </>
   );
 }
-
-function CommentCommand({
-  id,
-  artifactId,
-  trigger,
-  onClose,
+function Picker({
+  handoff,
+  close,
 }: {
-  id: string;
-  artifactId: string;
-  trigger: React.RefObject<HTMLButtonElement | null>;
-  onClose: () => void;
+  handoff: ReturnType<typeof useArtifactHandoff>;
+  close: () => void;
 }) {
-  const { t } = useTranslation();
-  const popup = useRef<HTMLDivElement>(null);
-  const { copied, flash } = useCopyFlash();
-  const [error, setError] = useState("");
-  const command = commentFetchCommand(artifactId);
-  useLayoutEffect(() => {
-    const node = popup.current;
-    const button = trigger.current;
-    if (!node || !button) return;
-    // The browser's top layer keeps the command above clipped threads panes.
-    node.showPopover();
-    const place = () => {
-      if (!button.getClientRects().length) {
-        node.hidePopover();
-        return;
-      }
-      const anchor = button.getBoundingClientRect();
-      const bounds = node.getBoundingClientRect();
-      node.style.left = `${Math.max(8, Math.min(anchor.right - bounds.width, innerWidth - bounds.width - 8))}px`;
-      const top =
-        anchor.bottom + bounds.height + 16 <= innerHeight
-          ? anchor.bottom + 8
-          : anchor.top - bounds.height - 8;
-      node.style.top = `${Math.max(8, Math.min(top, innerHeight - bounds.height - 8))}px`;
-    };
-    place();
-    const resize = new ResizeObserver(place);
-    resize.observe(node);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      resize.disconnect();
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [trigger]);
-  usePopoverFocus(true, popup, trigger);
-  useEscape(true, onClose);
+  const doc = handoff.artifactId;
+  const [selection, setSelection] = useState<string[] | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [dialog]);
+  const qc = useQueryClient();
+  const options = useQuery({
+    queryKey: ["doc-recipients", doc, handoff.version],
+    queryFn: () =>
+      call<Recipient[]>("docs_recipients", {
+        artifact_id: doc,
+        version_seq: handoff.version ?? undefined,
+      }),
+    refetchInterval: 2000,
+  });
+  const deliveries = useQuery({
+    queryKey: ["doc-deliveries", doc],
+    queryFn: () => call<Delivery[]>("docs_deliveries", { artifact_id: doc }),
+    refetchInterval: 2000,
+  });
+  const selected = (
+    selection ??
+    options.data?.filter((r) => r.selected).map((r) => r.session_id) ??
+    []
+  ).filter((s) => options.data?.some((r) => r.session_id === s && r.ready));
+  async function send() {
+    setBusy(true);
+    try {
+      await handoff.send(selected);
+      await qc.invalidateQueries({ queryKey: ["doc-deliveries", doc] });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div
-      ref={popup}
-      id={id}
-      popover="auto"
-      role="dialog"
-      aria-label={t("handoffButton.readCommentsInYourAgent")}
-      onToggle={(event) => {
-        if (event.newState === "closed") onClose();
-      }}
-      className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] rounded-lg border border-neutral-300 bg-white p-3 text-neutral-900 r3-popover dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
+    <dialog
+      ref={setDialog}
+      onCancel={close}
+      className="m-auto max-h-[80vh] w-96 overflow-y-auto rounded-lg bg-white p-4 text-sm dark:bg-neutral-900 dark:text-white"
     >
-      <p className="text-xs font-semibold">{t("handoffButton.readCommentsInYourAgent")}</p>
-      <p className="mt-1 text-xs text-neutral-500">
-        <Trans
-          i18n={appI18n}
-          ns="app"
-          i18nKey="common.runFollowedByThisCommandInYour"
-          components={{ code: <code>!</code> }}
-        />
-      </p>
-      <div className="mt-3 flex items-start gap-2 border border-neutral-200 bg-neutral-50 p-2 dark:border-neutral-800 dark:bg-neutral-900">
-        <code className="min-w-0 flex-1 break-all text-xs leading-5">{command}</code>
-        <Button
-          variant="ghost"
-          aria-label={copied ? t("common.commandCopied") : t("handoffButton.copyCommand")}
-          title={copied ? t("common.copied") : t("handoffButton.copyCommand")}
-          onClick={async () => {
-            setError("");
-            if (await copyText(command)) flash();
-            else setError(t("handoffButton.clipboardAccessFailedSelectAndCopyThe"));
-          }}
-        >
-          <StrokeIcon className="size-3.5">
-            {copied ? (
-              <path d="m5 12 4 4L19 6" />
-            ) : (
-              <>
-                <rect x="9" y="9" width="12" height="12" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </>
-            )}
-          </StrokeIcon>
-        </Button>
-      </div>
-      <p className="mt-2 text-xs text-neutral-500">
-        {t("handoffButton.loadsPendingCommentsAndThreadStatusChanges")}
-      </p>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600">
-          {error}
-        </p>
+      <h2>Send to agents</h2>
+      {options.data?.map((r) => (
+        <div className="py-2" key={r.session_id}>
+          <label>
+            <input
+              type="checkbox"
+              checked={selected.includes(r.session_id)}
+              disabled={!r.ready || busy}
+              onChange={(e) =>
+                setSelection(
+                  e.target.checked
+                    ? [...selected, r.session_id]
+                    : selected.filter((id) => id !== r.session_id),
+                )
+              }
+            />{" "}
+            {r.label}
+          </label>
+          <small className="block">{[r.reason, r.availability].filter(Boolean).join(" · ")}</small>
+          {!r.ready && (
+            <Button onClick={() => void copyText(`allgather doc watch ${doc}`)}>
+              Copy watch command
+            </Button>
+          )}
+        </div>
+      ))}
+      {options.data?.length === 0 && <p>No sessions available. Comments stay in this document.</p>}
+      <Button
+        disabled={!selected.length || busy || !handoff.pending || !!handoff.disabledReason}
+        onClick={() => void send()}
+      >
+        Send
+      </Button>{" "}
+      <Button onClick={close}>Close</Button>
+      {deliveries.data?.map((row) => (
+        <div key={row.batch_id + row.session_id}>
+          {row.session_id} · {row.state}
+          {row.state === "failed" && (
+            <Button
+              onClick={async () => {
+                try {
+                  await call("docs_retry_delivery", {
+                    artifact_id: doc,
+                    batch_id: row.batch_id,
+                    recipient: row.session_id,
+                    operation_key: crypto.randomUUID(),
+                  });
+                  await deliveries.refetch();
+                } catch (e) {
+                  setError(String(e));
+                }
+              }}
+            >
+              Retry
+            </Button>
+          )}
+        </div>
+      ))}
+      {(error || options.error || deliveries.error) && (
+        <p role="alert">{error || options.error?.message || deliveries.error?.message}</p>
       )}
-      <span role="status" className="sr-only">
-        {copied ? t("common.commandCopied") : ""}
-      </span>
-    </div>
+    </dialog>
   );
 }

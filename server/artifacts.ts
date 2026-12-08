@@ -16,6 +16,7 @@ import { type ArtifactCommit, ArtifactStore } from "./artifact-store.ts";
 import { ArtifactUsageStore } from "./artifact-usage.ts";
 import { ArtifactWatches } from "./artifact-watches.ts";
 import type { BlobStore } from "./blobs.ts";
+import { DocumentBatches } from "./document-batches.ts";
 import type { PageEdit } from "./library-pages.ts";
 import { PreviewHost } from "./preview-host.ts";
 import { previewSupport } from "./preview-support.ts";
@@ -32,6 +33,7 @@ export class Artifacts {
   private sweeper: ReturnType<typeof setInterval> | undefined;
   readonly workers: WorkerRecords;
   readonly previews: PreviewHost;
+  readonly batches: DocumentBatches;
   readonly notifications: ArtifactNotifications;
   readonly watches: ArtifactWatches;
   constructor(
@@ -65,6 +67,7 @@ export class Artifacts {
     this.search = new ArtifactSearch(db, this.store, this.conversations);
     this.usage = new ArtifactUsageStore(db, this.store, clock, w.options.trashTtlDays, "UTC");
     this.previews = new PreviewHost(this.store, previewSupport);
+    this.batches = new DocumentBatches(w, this);
     this.notifications = new ArtifactNotifications(w, this);
     this.watches = new ArtifactWatches(w, this);
   }
@@ -154,7 +157,7 @@ export class Artifacts {
     const a = parsed.data as Input;
     this.w.access.inputs(name, a);
     try {
-      if (!definition.write) return await this.read(name, a);
+      if (!definition.write) return await this.read(name, a, p);
       const publishing =
         name === "docs_publish" ||
         name === "docs_upload" ||
@@ -233,33 +236,12 @@ export class Artifacts {
         const trashedSeq = latest();
         if (keepLatest && !prepared.replayed && a.expected_seq !== trashedSeq)
           throw new AppError("version_changed", "The latest version changed", 409);
-        let notification: unknown = { state: "none" };
-        if (prepared.notification) {
-          const lifecycle = {
-            id: prepared.notification.lifecycleEventId,
-            comment: prepared.notification.comment,
-          };
-          try {
-            notification = await this.notifications.deliverTrash(id, lifecycle, p, a);
-          } catch (error) {
-            if (
-              lifecycle.comment ||
-              !(error instanceof AppError) ||
-              !["notification_offline", "notification_failed", "notification_access"].includes(
-                error.code,
-              )
-            )
-              throw error;
-            notification = { state: "failed", error: error.message };
-          }
-          if (latest() !== trashedSeq)
-            throw new AppError(
-              "version_changed",
-              "A new version was published during delivery. Retry the trash.",
-              409,
-            );
-        }
         value = commit(() => {
+          const notice = prepared.notification;
+          const notification = notice
+            ? this.notifications.trash(id, { id: notice.lifecycleEventId, comment: notice.comment })
+            : { state: "none" };
+          this.notifications.cancelQueuedFeedback(id);
           const copy = keepLatest
             ? this.store.copyLatest(id, Number(a.expected_seq), actor, String(a.operation_key))
             : null;
@@ -269,6 +251,10 @@ export class Artifacts {
             this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${a.expected_seq}`);
           }
           const result = prepared.commit();
+          this.w.run(
+            "UPDATE doc_deliveries SET state='stopped' WHERE batch_id IN (SELECT id FROM doc_batches WHERE doc_id=?) AND state!='acknowledged'",
+            id,
+          );
           return { ...result, notification, ...(copy && { replacementId: copy.id }) };
         });
       } else if (
@@ -311,7 +297,7 @@ export class Artifacts {
       throw e;
     }
   }
-  private read(name: Operation, a: Input): unknown {
+  private read(name: Operation, a: Input, p: Principal): unknown {
     const id = String(a.artifact_id);
     const filter = {
       tag: a.tag as string | undefined,
@@ -352,6 +338,11 @@ export class Artifacts {
     if (name === "doc_comments_get") return this.conversations.comment(String(a.comment_id));
     if (name === "doc_comments_fetch")
       return this.conversations.snapshot(id, a.threads as string[] | undefined);
+    if (name === "docs_recipients")
+      return this.batches.recipients(id, a.version_seq as number | undefined);
+    if (name === "docs_deliveries") return this.batches.status(id);
+    if (name === "docs_batch_fetch")
+      return this.batches.fetch(id, a.batch_id as string | undefined, this.actor(p, a), p);
     if (name === "docs_watchers") return this.notifications.watchers(id);
     if (name === "docs_viewed") return this.store.viewed(id);
     if (name === "docs_usage") {
@@ -491,8 +482,12 @@ export class Artifacts {
         );
       case "docs_unlisten":
         return this.notifications.unlisten(id, actor);
+      case "docs_batch_ack":
+        return this.batches.ack(id, String(a.batch_id), actor, p);
+      case "docs_retry_delivery":
+        return this.batches.retry(id, String(a.batch_id), String(a.recipient));
       case "docs_submit":
-        return { notification: this.notifications.enqueue(id, "submitted") };
+        return this.batches.send(id, a.recipients as string[]);
       case "doc_threads_delete":
         this.conversations.delete(String(a.thread_id), actor);
         return { deleted: true, id: a.thread_id };

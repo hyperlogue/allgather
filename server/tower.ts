@@ -1034,9 +1034,12 @@ export class Tower {
           continue;
         }
         if (
-          record.state === "retired" ||
-          this.w.artifacts.notifications.selected(record.subscription.artifactId)?.subscription
-            .id !== notification.registration_id
+          notification.event !== "trashed" &&
+          (record.state === "retired" ||
+            this.w.artifacts.notifications.selected(
+              record.subscription.artifactId,
+              record.subscription.listenerId,
+            )?.subscription.id !== notification.registration_id)
         ) {
           this.w.run(
             "UPDATE artifact_notifications SET state='failed',error='Subscription retired' WHERE id=?",

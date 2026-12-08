@@ -322,9 +322,9 @@ function Workspace({
   // Pin the first actual publication. New versions are announced and remain an
   // explicit reader choice, including while an unanchored comment is being typed.
   useEffect(() => {
-    if (version && view.versionSeq === null)
+    if (version && detail.kind !== "page" && view.versionSeq === null)
       setView((current) => ({ ...current, versionSeq: version.seq }));
-  }, [version, view.versionSeq]);
+  }, [version, view.versionSeq, detail.kind]);
   useEffect(() => {
     if (!persistLocation) return;
     const restore = () => {

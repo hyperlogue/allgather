@@ -735,8 +735,35 @@ export const operations = {
     "End this session’s artifact notification subscription.",
     true,
   ),
+  docs_recipients: spec(
+    z.object({ artifact_id: id, version_seq: z.number().int().positive().optional() }),
+    "artifacts:read",
+    "List visible sessions and readiness for sending discussion.",
+  ),
+  docs_deliveries: spec(
+    z.object({ artifact_id: id }),
+    "artifacts:read",
+    "Inspect per-recipient delivery status.",
+  ),
+  docs_batch_fetch: spec(
+    z.object({ artifact_id: id, batch_id: id.optional() }),
+    "artifacts:read",
+    "Fetch this session's selected immutable discussion batch.",
+  ),
+  docs_batch_ack: spec(
+    z.object({ ...key, artifact_id: id, batch_id: id }),
+    "artifacts:notify",
+    "Acknowledge this session's own fetched discussion batch.",
+    true,
+  ),
+  docs_retry_delivery: spec(
+    z.object({ ...key, artifact_id: id, batch_id: id, recipient: id }),
+    "artifacts:contribute",
+    "Retry one failed recipient.",
+    true,
+  ),
   docs_submit: spec(
-    z.object({ ...key, artifact_id: id }),
+    z.object({ ...key, artifact_id: id, recipients: z.array(id).min(1).max(100) }),
     "artifacts:contribute",
     "Queue a review notification. Managed recipients also require session control and explicit machine consent.",
     true,

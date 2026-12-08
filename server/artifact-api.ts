@@ -482,9 +482,12 @@ export function artifactApi(
     return json({ results });
   });
   get("/api/docs/:id/watchers", (c) => json(service.notifications.watchers(param(c, "id"))));
-  api.post("/api/docs/:id/submit", async (c) =>
-    json(await write(c, "docs_submit", { artifact_id: param(c, "id") })),
-  );
+  api.post("/api/docs/:id/submit", async (c) => {
+    const b = await body(c);
+    return json(
+      await write(c, "docs_submit", { artifact_id: param(c, "id"), recipients: b.recipients }, b),
+    );
+  });
   get("/api/docs/:id/viewed", (c) => json(service.store.viewed(param(c, "id"))));
   api.put("/api/docs/:id/viewed", async (c) => {
     const b = await body(c);

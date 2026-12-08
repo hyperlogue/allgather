@@ -53,6 +53,7 @@ export function parse(argv: string[]) {
       [
         "path",
         "attach",
+        "recipient",
         "meta",
         "path-prefix",
         "alias",

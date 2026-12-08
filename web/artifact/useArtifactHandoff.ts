@@ -1,6 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { type ArtifactDetail, hasUnsentArtifactThread } from "../../shared/artifacts.ts";
+import { call } from "../api.ts";
 import { useArtifactDraftCount } from "./artifact-drafts.ts";
 import { useDiscussionHandoffReceipt } from "./artifact-handoff.ts";
 import { useThreadStatusPending } from "./artifact-thread-status.ts";
@@ -11,7 +12,7 @@ import { useCopyFlash } from "./ui.tsx";
 
 // The navbar and panel share delivery rules, receipts, and a mutation key so
 // either control can send a batch without duplicating an in-flight handoff.
-export function useArtifactHandoff(detail: ArtifactDetail) {
+export function useArtifactHandoff(detail: ArtifactDetail, version?: number | null) {
   const { t } = useTranslation();
   const artifactApi = useArtifactClient();
   const qc = useQueryClient();
@@ -25,7 +26,7 @@ export function useArtifactHandoff(detail: ArtifactDetail) {
     [detail.events],
   );
   const receipt = useDiscussionHandoffReceipt(detail.id, detail.threads, comments);
-  const { copied: sent, flash: showSent } = useCopyFlash(3000);
+  const { flash: showSent } = useCopyFlash(3000);
   const [notice, setNotice] = useState("");
   const { data: watchers = [], isPending: loadingWatchers } = useQuery({
     queryKey: ["artifact-watchers", detail.id],
@@ -56,13 +57,16 @@ export function useArtifactHandoff(detail: ArtifactDetail) {
                       : null;
   const mutation = useMutation({
     mutationKey,
-    mutationFn: async () => {
+    mutationFn: async (recipients: string[]) => {
       setNotice("");
-      if (watchers.length) {
+      if (recipients.length) {
         const snapshot = receipt.begin();
         if (!snapshot)
           throw new Error(t("useArtifactHandoff.pendingCommentsAreStillLoadingTryAgain"));
-        const result = await artifactApi.submit(detail.id);
+        const result = await call<{ notification: { state: string; error?: string } }>(
+          "docs_submit",
+          { artifact_id: detail.id, recipients, operation_key: crypto.randomUUID() },
+        );
         if (result.notification.state !== "sent" && result.notification.state !== "queued")
           throw new Error(
             result.notification.state === "failed"
@@ -84,33 +88,20 @@ export function useArtifactHandoff(detail: ArtifactDetail) {
   });
   return {
     artifactId: detail.id,
+    version,
     watchers,
     draftCount,
     pending,
     disabledReason,
     isPending,
-    showAction:
-      (!watchers.length && detail.state === "active") ||
-      (pending > 0 && !receipt.covered) ||
-      isPending ||
-      sent,
-    label: !watchers.length
-      ? t("useArtifactHandoff.useInAgent")
-      : sent && (receipt.covered || !pending)
-        ? "Submitted"
-        : isPending
-          ? t("useArtifactHandoff.sending")
-          : t("useArtifactHandoff.sendToAgent", {
-              pending_pending: pending ? ` · ${pending}` : "",
-            }),
+    showAction: detail.state === "active",
+    label: "Send to agents",
     notice,
     error: mutation.error,
     dismiss: () => {
       setNotice("");
       mutation.reset();
     },
-    send: () => {
-      if (watchers.length && !disabledReason && !qc.isMutating({ mutationKey })) mutation.mutate();
-    },
+    send: (recipients: string[]) => mutation.mutateAsync(recipients),
   };
 }

@@ -5,6 +5,8 @@ import type { Artifacts } from "./artifacts.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface ArtifactWatch {
+  document: string;
+  principal: Principal;
   info: ArtifactWatcher;
   result: Promise<ArtifactWatchResult>;
   finish: (result: ArtifactWatchResult) => void;
@@ -18,14 +20,18 @@ export class ArtifactWatches {
   close() {
     for (const watch of this.active.values()) watch.finish({ result: "cancelled" });
   }
-  current(id: string) {
-    return this.active.get(id);
+  all(id: string) {
+    return [...this.active.values()].filter((watch) => watch.document === id);
+  }
+  current(id: string, session?: string) {
+    return this.all(id).find((w) => !session || w.info.actor.sessionId === session);
   }
   terminal(id: string): ArtifactWatchResult | null {
     if (!this.w.one("SELECT 1 FROM artifacts WHERE id=?", id)) return { result: "deleted" };
     if (this.artifacts.store.get(id).state === "trashed")
       return {
         result: "trashed",
+        versionSeq: this.artifacts.store.get(id).latestVersion?.seq ?? null,
         event: this.artifacts.lifecycle.events(id).findLast((e) => e.event === "trashed") ?? null,
       };
     return null;
@@ -42,14 +48,21 @@ export class ArtifactWatches {
     this.artifacts.store.get(id);
     if (!metadata.session_id) metadata = { ...metadata, operator_kind: "user" };
     const operator = this.w.identify(principal, metadata);
-    if (operator.session_id) this.w.access.require(this.w.access.session(operator.session_id));
+    if (
+      operator.session_id &&
+      this.w.one("SELECT 1 FROM agent_sessions WHERE id=?", operator.session_id)
+    )
+      this.w.access.require(this.w.access.session(operator.session_id));
     const actor: ArtifactActor = operator.session_id
       ? { role: "agent", sessionId: operator.session_id }
       : { role: "human", sessionId: null };
     let resolve!: (value: ArtifactWatchResult) => void;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const key = JSON.stringify([id, actor.sessionId]);
     const watch: ArtifactWatch = {
+      document: id,
+      principal,
       info: {
         id: randomUUID(),
         kind: "watch",
@@ -65,7 +78,7 @@ export class ArtifactWatches {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (this.active.get(id) === watch) this.active.delete(id);
+        if (this.active.get(key) === watch) this.active.delete(key);
         resolve(result);
         this.w.onChange();
       },
@@ -75,53 +88,47 @@ export class ArtifactWatches {
       watch.finish(terminal);
       return watch;
     }
-    const old = this.active.get(id);
-    this.active.set(id, watch);
+    const old = this.active.get(key);
+    this.active.set(key, watch);
     try {
       this.w.recordArtifactWatch(
         { ...metadata, artifact_id: id, operation_key: watch.info.id },
         principal,
         () => {
-          this.artifacts.workers.retire(id, "explicit");
-          this.artifacts.notifications.cancelQueued(
-            id,
-            "An explicit watch replaced the notification recipient",
-          );
-          this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='An explicit watch replaced the notification recipient' WHERE artifact_id=? AND state='queued' AND command_id IS NULL",
-            id,
-          );
           return watch.info;
         },
       );
     } catch (error) {
-      if (old) this.active.set(id, old);
-      else this.active.delete(id);
+      if (old) this.active.set(key, old);
+      else this.active.delete(key);
       throw error;
     }
     old?.finish({ result: "superseded" });
     if (timeoutMs)
       timer = setTimeout(() => watch.finish(this.terminal(id) ?? { result: "timeout" }), timeoutMs);
-    if (this.artifacts.conversations.hasPending(id)) watch.finish({ result: "comments" });
+    if (actor.sessionId) {
+      const pending = this.artifacts.batches.next(id, actor.sessionId, principal.id);
+      if (pending) watch.finish({ result: "comments", batchId: pending.batch_id });
+    } else if (this.artifacts.conversations.hasPending(id)) watch.finish({ result: "comments" });
     return watch;
   }
   changed(name: string, input: Record<string, unknown>, actor: ArtifactActor) {
-    const id = String(input.artifact_id),
-      watch = this.current(id);
-    if (!watch) return;
-    const terminal = this.terminal(id);
-    if (terminal) {
-      watch.finish(terminal);
-      return;
+    const id = String(input.artifact_id);
+    for (const watch of this.all(id)) {
+      const terminal = this.terminal(id);
+      if (terminal) {
+        watch.finish(terminal);
+        continue;
+      }
+      if (name === "docs_unlisten" && actor.sessionId === watch.info.actor.sessionId)
+        watch.finish({ result: "cancelled" });
+      if (name === "docs_submit" || name === "docs_retry_delivery") {
+        const session = watch.info.actor.sessionId;
+        const batch = session ? this.artifacts.batches.next(id, session, watch.principal.id) : null;
+        if (batch) watch.finish({ result: "comments", batchId: batch.batch_id });
+        else if (!session && this.artifacts.conversations.hasPending(id))
+          watch.finish({ result: "comments" });
+      }
     }
-    if (name === "docs_listen" && input.mode === "explicit") watch.finish({ result: "superseded" });
-    else if (
-      name === "docs_unlisten" &&
-      actor.role === watch.info.actor.role &&
-      actor.sessionId === watch.info.actor.sessionId
-    )
-      watch.finish({ result: "cancelled" });
-    else if (name === "docs_submit" && this.artifacts.conversations.hasPending(id))
-      watch.finish({ result: "comments" });
   }
 }

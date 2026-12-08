@@ -236,17 +236,26 @@ test(
     writeFileSync(imageFile, image.out);
     const pending = await ok("comments", id, "--json", "--no-ack");
     expect(pending.itemCount).toBeGreaterThan(0);
-    const delivered = await invoke([
-      "comments",
+    const watching = invoke([
+      "watch",
       id,
-      "--json",
+      "--timeout",
+      "5",
       "--session",
       "reviewer",
       "--operator-kind",
       "agent",
     ]);
-    expect(delivered.code).toBe(0);
-    expect(delivered.err).toBe("");
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const watchers = await ok("watchers", id);
+      if (watchers.some((r: { actor: { sessionId: string } }) => r.actor.sessionId === "reviewer"))
+        break;
+      await Bun.sleep(15);
+    }
+    await ok("submit", id, "--recipient", "reviewer");
+    const delivered = await watching;
+    expect(delivered.code).toBe(10);
+    expect(delivered.out.toString()).toContain("Review this");
     expect((await ok("watchers", id)).length).toBeGreaterThan(0);
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);
     expect((await invoke(["watch", id, "--timeout", "0.01"])).code).toBe(2);
@@ -356,7 +365,7 @@ test(
     expect((await ok("comments", id, "--json")).itemCount).toBe(0);
     const trashed = await invoke(["trash", id]);
     expect(trashed.code).toBe(0);
-    expect(trashed.out.toString()).toBe(`Trashed ${id} · notification failed\n`);
+    expect(trashed.out.toString()).toBe(`Trashed ${id} · notification queued\n`);
     expect((await invoke(["watch", id, "--timeout", "0.001"])).code).toBe(0);
     expect((await ok("restore", id, "--json")).event.event).toBe("restored");
     expect((await invoke(["thread-delete", thread.id])).out.toString()).toBe(

@@ -38,7 +38,7 @@ export class ArtifactNotifications {
       actor,
       mode,
     };
-    this.artifacts.workers.retire(id, mode, null, subscription.id);
+    this.artifacts.workers.retire(id, mode, actor, subscription.id);
     this.artifacts.workers.save(`session:${actor.sessionId}`, p.id, subscription);
     this.cancelRetired(id);
     return subscription;
@@ -63,11 +63,13 @@ export class ArtifactNotifications {
       id,
     );
   }
-  selected(id: string) {
-    if (this.artifacts.watches?.current(id)) return null;
+  selected(id: string, session?: string) {
+    if (!session && this.artifacts.watches?.current(id)) return null;
     const row = this.w.one<{ id: string }>(
-      "SELECT id FROM worker_registrations WHERE artifact_id=? AND state!='retired' ORDER BY json_extract(body,'$.mode')='explicit' DESC,rowid DESC LIMIT 1",
+      "SELECT id FROM worker_registrations WHERE artifact_id=? AND state!='retired' AND (? IS NULL OR json_extract(body,'$.listenerId')=?) ORDER BY json_extract(body,'$.mode')='explicit' DESC,rowid DESC LIMIT 1",
       id,
+      session ?? null,
+      session ?? null,
     );
     return row ? this.artifacts.workers.get(row.id) : null;
   }
@@ -164,8 +166,8 @@ export class ArtifactNotifications {
   dispatchError(command: SessionCommand): string | null {
     if ((command.payload.source as { kind?: string } | undefined)?.kind !== "artifact_notification")
       return null;
-    const n = this.w.one<{ registration_id: string; session_id: string }>(
-      "SELECT registration_id,session_id FROM artifact_notifications WHERE command_id=?",
+    const n = this.w.one<{ registration_id: string; session_id: string; event: string }>(
+      "SELECT registration_id,session_id,event FROM artifact_notifications WHERE command_id=?",
       command.id,
     );
     if (!n) return "Notification no longer exists";
@@ -180,8 +182,10 @@ export class ArtifactNotifications {
     )
       return "Notification subscription access expired or was revoked";
     if (
-      record.state === "retired" ||
-      this.selected(record.subscription.artifactId)?.subscription.id !== n.registration_id
+      n.event !== "trashed" &&
+      (record.state === "retired" ||
+        this.selected(record.subscription.artifactId, record.subscription.listenerId)?.subscription
+          .id !== n.registration_id)
     )
       return "Notification subscription was retired or replaced";
     const runtime = this.w.executions.runtime(n.session_id);
@@ -201,6 +205,17 @@ export class ArtifactNotifications {
       JSON.stringify({ code: "notification_cancelled", message: reason }),
       this.w.now(),
       commandId,
+    );
+  }
+  cancelQueuedFeedback(id: string) {
+    for (const row of this.w.all<{ command_id: string }>(
+      "SELECT command_id FROM artifact_notifications WHERE artifact_id=? AND event='submitted' AND command_id IS NOT NULL",
+      id,
+    ))
+      this.failQueued(row.command_id, "Document moved to Trash");
+    this.w.run(
+      "UPDATE artifact_notifications SET state='failed',error='Document moved to Trash' WHERE artifact_id=? AND event='submitted' AND state='queued'",
+      id,
     );
   }
   cancelQueued(artifactId: string, reason: string) {
@@ -286,13 +301,28 @@ export class ArtifactNotifications {
   }
   watchers(id: string): ArtifactWatcher[] {
     this.artifacts.store.get(id);
-    const watch = this.artifacts.watches.current(id);
-    if (watch) return [watch.info];
-    const selected = this.selected(id);
-    if (!selected) return [];
+    const live = this.artifacts.watches
+      .all(id)
+      .filter((w) => !w.info.actor.sessionId || this.w.access.session(w.info.actor.sessionId))
+      .map((w) => w.info);
+    const registered = this.artifacts.workers
+      .retained()
+      .filter(
+        (r) => r.subscription.artifactId === id && this.w.access.session(r.subscription.listenerId),
+      );
+    for (const record of registered) {
+      if (live.some((w) => w.actor.sessionId === record.subscription.listenerId)) continue;
+      const selected = this.selected(id, record.subscription.listenerId);
+      if (selected) live.push(this.registrationWatcher(selected));
+    }
+    return live;
+  }
+  private registrationWatcher(
+    selected: NonNullable<ReturnType<ArtifactNotifications["selected"]>>,
+  ): ArtifactWatcher {
     const s = selected.subscription,
       sessionId = s.actor.sessionId;
-    if (!sessionId) return [];
+    if (!sessionId) throw new AppError("invalid_recipient", "Subscription has no session");
     const allowed = this.authorized(
         selected.principal,
         selected.subscription.artifactId,
@@ -304,25 +334,23 @@ export class ArtifactNotifications {
         s.id,
       ),
       failed = last && ["failed", "unknown"].includes(last.state);
-    return [
-      {
-        id: s.id,
-        kind: "listen",
-        actor: s.actor,
-        mode: s.mode,
-        listenerId: s.listenerId,
-        connectedAt: this.w.now(),
-        label: this.w.sessions.get(sessionId).label,
-        connectionState: !allowed || failed ? "failed" : target ? "connected" : "disconnected",
-        error: failed
-          ? last.error
-          : !allowed
-            ? "Connection access expired or was revoked"
-            : target
-              ? null
-              : "No unique active Tower session matches this declared session",
-      },
-    ];
+    return {
+      id: s.id,
+      kind: "listen",
+      actor: s.actor,
+      mode: s.mode,
+      listenerId: s.listenerId,
+      connectedAt: this.w.now(),
+      label: this.w.sessions.get(sessionId).label,
+      connectionState: !allowed || failed ? "failed" : target ? "connected" : "disconnected",
+      error: failed
+        ? last.error
+        : !allowed
+          ? "Connection access expired or was revoked"
+          : target
+            ? null
+            : "No unique active Tower session matches this declared session",
+    };
   }
   latest(id: string, notificationId?: string): ArtifactDelivery | null {
     const row = this.w.one<{
@@ -424,100 +452,51 @@ export class ArtifactNotifications {
       updated_at: row.updated_at,
     };
   }
-  async deliverTrash(
-    id: string,
-    lifecycle: { id: string; comment: { id: string; body: string } | null },
-    principal: Principal,
-    context: Record<string, unknown>,
-  ) {
-    const selected = this.selected(id);
-    if (!selected) return { state: "none" };
-    if (
-      selected.subscription.actor.role !== "agent" ||
-      !this.target(selected.subscription.actor.sessionId)
-    )
-      throw new AppError(
-        "notification_offline",
-        "The selected agent is offline. The artifact remains active.",
-        409,
-      );
-    this.w.recordNotification(
-      {
-        ...context,
-        artifact_id: id,
-        registration_id: selected.subscription.id,
-        event: "trashed",
-        lifecycle,
-        operation_key: `trash-notification:${lifecycle.id}:${selected.subscription.id}`,
-      },
-      principal,
-      () => this.enqueue(id, "trashed", lifecycle),
-    );
-    this.w.onChange();
-    const deadline = Date.now() + 35000;
-    while (Date.now() < deadline) {
-      this.refresh();
-      const row = this.w.one<{ id: string; state: string; error: string | null }>(
-        "SELECT id,state,error FROM artifact_notifications WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND event='trashed'",
-        id,
-        selected.subscription.id,
-        lifecycle.id,
-      );
-      if (row?.state === "sent") {
-        if (this.selected(id)?.subscription.id !== selected.subscription.id)
-          throw new AppError(
-            "subscription_changed",
-            "The recipient changed during delivery; the artifact remains active",
-            409,
-          );
-        const delivery = this.latest(id, row.id);
-        return { state: "sent", acknowledgement: delivery?.acknowledgement ?? null, delivery };
+  trash(id: string, lifecycle: { id: string; comment: { id: string; body: string } | null }) {
+    const deliveries = [];
+    for (const session of new Set(
+      this.artifacts.workers
+        .retained()
+        .filter((r) => r.subscription.artifactId === id)
+        .map((r) => r.subscription.listenerId),
+    )) {
+      try {
+        const result = this.w.db
+          .transaction(() => this.enqueue(id, "trashed", lifecycle, session))
+          .immediate();
+        deliveries.push({ session, state: result.state });
+      } catch (e) {
+        deliveries.push({
+          session,
+          state: "failed",
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
-      if (!row || ["unknown", "failed"].includes(row.state))
-        throw new AppError(
-          "notification_failed",
-          row?.error ?? "Trash notification failed; the artifact remains active",
-          409,
-        );
-      await Bun.sleep(50);
     }
-    const pending = this.w.one<{ command_id: string | null }>(
-      "SELECT command_id FROM artifact_notifications WHERE artifact_id=? AND registration_id=? AND fingerprint=?",
-      id,
-      selected.subscription.id,
-      lifecycle.id,
-    );
-    if (pending?.command_id) {
-      this.failQueued(pending.command_id, "Trash notification timed out before dispatch");
-      this.w.run(
-        "UPDATE session_commands SET state='unknown',updated_at=? WHERE id=? AND state='sent'",
-        this.w.now(),
-        pending.command_id,
-      );
-      this.refresh();
-    }
-    this.w.run(
-      "UPDATE artifact_notifications SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,error='Trash notification timed out' WHERE artifact_id=? AND registration_id=? AND fingerprint=? AND state IN ('queued','sending')",
-      id,
-      selected.subscription.id,
-      lifecycle.id,
-    );
-    throw new AppError(
-      "notification_failed",
-      "Trash notification timed out; the artifact remains active",
-      409,
-    );
+    return {
+      state: deliveries.some((d) => d.state === "queued")
+        ? "queued"
+        : deliveries.some((d) => d.state === "failed")
+          ? "failed"
+          : deliveries.length
+            ? "sent"
+            : "none",
+      deliveries,
+    };
   }
   enqueue(
     id: string,
     event: "submitted" | "trashed",
     lifecycle?: { id: string; comment: { id: string; body: string } | null },
+    session?: string,
+    batchId?: string,
+    originalBatch = batchId,
   ) {
     const artifact = this.artifacts.store.get(id);
-    if (event === "submitted" && !this.artifacts.conversations.hasPending(id))
+    if (event === "submitted" && !batchId && !this.artifacts.conversations.hasPending(id))
       return { state: "none" as const };
-    if (this.artifacts.watches.current(id)) return { state: "sent" as const };
-    const selected = this.selected(id);
+    if (this.artifacts.watches.current(id, session)) return { state: "sent" as const };
+    const selected = this.selected(id, session);
     if (!selected || selected.subscription.actor.role !== "agent")
       return { state: "none" as const };
     if (
@@ -535,7 +514,8 @@ export class ArtifactNotifications {
     const fingerprint =
         event === "trashed"
           ? String(lifecycle?.id)
-          : this.artifacts.conversations.snapshot(id).acknowledgment.expectedFingerprint,
+          : (batchId ??
+            this.artifacts.conversations.snapshot(id).acknowledgment.expectedFingerprint),
       subscription = selected.subscription;
     const old = this.w.one<{
       state: string;
@@ -579,7 +559,7 @@ export class ArtifactNotifications {
           : null,
       };
     const runtime = this.w.executions.runtime(subscription.actor.sessionId!);
-    const body = artifactNudgeText(nudge);
+    const body = artifactNudgeText(nudge) + (batchId ? ` --batch ${originalBatch}` : "");
     this.w.run(
       "INSERT INTO artifact_notifications(id,artifact_id,registration_id,session_id,fingerprint,event,body,state,created_at,updated_at,envelope,route) VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?)",
       notification,
@@ -618,6 +598,7 @@ export class ArtifactNotifications {
     }
     return {
       state: "queued" as const,
+      notification_id: notification,
       command_id: commandId,
       route: runtime ? "managed" : "message",
     };

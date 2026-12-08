@@ -35,8 +35,16 @@ import { MessageProse } from "./Message.tsx";
 import { Notification, type NotificationProps } from "./Notifications.tsx";
 import { WorkspaceHeader } from "./WorkspaceHeader.tsx";
 
-function ArtifactSendComments({ detail, visible }: { detail: ArtifactDetail; visible: boolean }) {
-  const handoff = useArtifactHandoff(detail);
+function ArtifactSendComments({
+  detail,
+  visible,
+  version,
+}: {
+  detail: ArtifactDetail;
+  visible: boolean;
+  version: number | null;
+}) {
+  const handoff = useArtifactHandoff(detail, version);
   const root = useRef<HTMLDivElement>(null);
   useKeyBindings({
     handOff:
@@ -384,7 +392,11 @@ export function ArtifactHeader({
       <div className="min-w-0 flex-1" />
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
-          <ArtifactSendComments detail={detail} visible={!discussionVisible} />
+          <ArtifactSendComments
+            detail={detail}
+            version={selectedVersion}
+            visible={!discussionVisible}
+          />
           {workingThreads.length > 0 && (
             <span
               role="img"

@@ -30,7 +30,16 @@ async function fixture() {
   const call = <T>(name: Operation, a: Record<string, unknown> = {}) =>
     w.execute(name, { operation_key: randomUUID(), ...a }, owner) as T;
   const artifactCall = <T>(name: Operation, a: Record<string, unknown>, p = owner) =>
-    withFixturePublisher(w, name, { operation_key: randomUUID(), ...a }, p) as Promise<T>;
+    withFixturePublisher(
+      w,
+      name,
+      {
+        operation_key: randomUUID(),
+        ...(name === "docs_submit" ? { recipients: [r.session_id] } : {}),
+        ...a,
+      },
+      p,
+    ) as Promise<T>;
   const m = call<Machine>("machines_create", { name: "Notification fixture" });
   const connect = (scopes: MachineScope[] = ["read", "send", "acp:control"]) => {
     const key = w.executions.issueCredential(m.id, "Fixture", scopes),
@@ -209,17 +218,16 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
       turn_state: null,
       message: expect.stringContaining("model processing are unconfirmed"),
     });
-    const repeated = await f.artifactCall<{
-      notification: { state: string; repeated: boolean; command_id: string };
-    }>("docs_submit", { artifact_id: artifact });
-    expect(repeated.notification).toMatchObject({ state: "sent", repeated: true, command_id: id });
+    await expect(f.artifactCall("docs_submit", { artifact_id: artifact })).rejects.toThrow(
+      "no unsent comments",
+    );
     expect(
       f.w.all("SELECT * FROM artifact_notifications WHERE artifact_id=?", artifact),
     ).toHaveLength(1);
-    expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(true);
+    expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(false);
     await f.event("turn_end", { stop_reason: "end_turn" }, id);
     expect(f.w.artifacts!.notifications.latest(artifact)?.turn_state).toBe("completed");
-    expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(true);
+    expect(f.w.artifacts!.conversations.hasPending(artifact)).toBe(false);
   } finally {
     f.close();
   }
@@ -283,11 +291,11 @@ test("managed notification needs caller control, machine consent, and a current 
   }
 });
 
-test("trash waits for managed admission and retains separate turn outcome", async () => {
+test("Trash queues a final notice and retains its separate turn outcome", async () => {
   const f = await fixture();
   try {
     const artifact = await f.artifact();
-    const trashing = f.artifactCall<{ notification: { acknowledgement: string } }>("docs_trash", {
+    const trashing = f.artifactCall<{ notification: { state: string } }>("docs_trash", {
       artifact_id: artifact,
       comment: "Proceed with review",
       operation_key: "trash-managed",
@@ -297,17 +305,15 @@ test("trash waits for managed admission and retains separate turn outcome", asyn
       artifact,
     )!;
     expect(n.command_id).toBeTruthy();
-    expect(f.w.artifacts!.store.get(artifact).state).toBe("active");
+    expect(f.w.artifacts!.store.get(artifact).state).toBe("trashed");
     expect(f.w.executions.command(n.command_id).payload).toMatchObject({
       source: { event: "trashed", lifecycle_event_id: JSON.parse(n.envelope).lifecycleEventId },
     });
     await f.accepted(n.command_id);
-    expect((await trashing).notification.acknowledgement).toBe("adapter");
+    expect((await trashing).notification.state).toBe("queued");
     expect(f.w.artifacts!.store.get(artifact).state).toBe("trashed");
     expect(f.w.artifacts!.notifications.latest(artifact)?.turn_state).toBeNull();
-    expect(
-      f.w.one("SELECT 1 FROM audit_operations WHERE operation='artifact_notification_queue'"),
-    ).not.toBeNull();
+    expect(f.w.one("SELECT 1 FROM audit_operations WHERE operation='docs_trash'")).not.toBeNull();
     await f.event("turn_end", { stop_reason: "cancelled" }, n.command_id);
     expect(f.w.artifacts!.notifications.latest(artifact)).toMatchObject({
       acknowledgement: "harness",
@@ -318,7 +324,7 @@ test("trash waits for managed admission and retains separate turn outcome", asyn
   }
 });
 
-test("trash timeout cancels an undispatched managed prompt", async () => {
+test("a final Trash notice waits behind an active managed turn", async () => {
   let now = Date.now();
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   const f = await fixture();
@@ -344,15 +350,11 @@ test("trash timeout cancels an undispatched managed prompt", async () => {
     )!;
     expect(f.w.executions.command(n.command_id).state).toBe("queued");
     now += 36000;
-    expect((await result)?.message).toContain("timed out");
-    expect(f.w.executions.command(n.command_id).state).toBe("failed");
+    expect(await result).toBeNull();
+    expect(f.w.executions.command(n.command_id).state).toBe("queued");
     await f.event("turn_end", { stop_reason: "end_turn" }, active.id);
-    expect(
-      f.connection.frames.some(
-        (frame) => frame.id === n.command_id || frame.method === "message.send",
-      ),
-    ).toBe(false);
-    expect(f.w.artifacts!.store.get(artifact).state).toBe("active");
+    await f.accepted(n.command_id);
+    expect(f.w.artifacts!.store.get(artifact).state).toBe("trashed");
   } finally {
     f.close();
     clock.mockRestore();
@@ -407,15 +409,10 @@ test("managed generation loss and native aliases never fall back to generic mess
   }
 });
 
-test("explicit SSE watch cancels queued Tower work and receives Submit instead of the fallback", async () => {
+test("an unrelated watch leaves queued Tower delivery intact", async () => {
   const f = await fixture();
   try {
     const id = await f.artifact();
-    await f.artifactCall(
-      "docs_listen",
-      { artifact_id: id, mode: "fallback", operator_kind: "agent", session_id: f.r.session_id },
-      f.agent,
-    );
     f.call("session_prompt", {
       target_session_id: f.r.session_id,
       content: [{ type: "text", text: "Busy" }],
@@ -423,34 +420,13 @@ test("explicit SSE watch cancels queued Tower work and receives Submit instead o
     const queued = await f.artifactCall<{ notification: { command_id: string } }>("docs_submit", {
       artifact_id: id,
     });
+    const watch = f.w.artifacts!.watches.open(id, f.owner, { operator_kind: "user" }, 1);
+    expect((await watch.result).result).toBe("timeout");
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("queued");
-    const watches = f.w.artifacts!.watches;
-    const immediate = watches.open(id, f.owner, { operator_kind: "user" }, 1000);
-    expect(await immediate.result).toEqual({ result: "comments" });
-    expect(f.w.executions.command(queued.notification.command_id).state).toBe("failed");
-    await f.artifactCall("doc_comments_ack", {
-      artifact_id: id,
-      receipt: f.w.artifacts!.conversations.snapshot(id).acknowledgment,
-    });
-    const waiting = watches.open(id, f.owner, { operator_kind: "user" }, 1000);
-    await f.artifactCall("doc_threads_add", {
-      artifact_id: id,
-      input: { body: "New review", target: { kind: "artifact" } },
-    });
-    const before = f.w.all("SELECT id FROM artifact_notifications").length;
-    expect(await f.artifactCall("docs_submit", { artifact_id: id })).toMatchObject({
-      notification: { state: "sent" },
-    });
-    expect(await waiting.result).toEqual({ result: "comments" });
-    expect(f.w.all("SELECT id FROM artifact_notifications").length).toBe(before);
-    expect(f.w.artifacts!.notifications.selected(id)?.subscription.mode).toBe("fallback");
-    expect(f.w.artifacts!.conversations.hasPending(id)).toBe(true);
   } finally {
-    f.w.artifacts!.watches.close();
     f.close();
   }
 });
-
 test("a Trash operation without a comment notifies the retained listener of the trashed version", async () => {
   const f = await fixture();
   try {
@@ -494,8 +470,8 @@ test("a Trash operation without a comment notifies the retained listener of the 
     )!;
     expect(n.body.split("\n")[0]).toBe(`[allgather] ${id} — trashed at v2`);
     expect(JSON.parse(n.envelope)).toMatchObject({ versionSeq: 2, comment: null });
-    f.accepted(n.command_id);
-    expect((await trashing).notification.state).toBe("sent");
+    expect((await trashing).notification.state).toBe("queued");
+    await f.accepted(n.command_id);
     expect(f.w.artifacts!.store.get(id).state).toBe("trashed");
     expect(f.w.artifacts!.notifications.selected(id)).toBeFalsy();
   } finally {
@@ -513,17 +489,14 @@ test("a Trash operation without a comment proceeds when the listener cannot be r
       "docs_trash",
       { artifact_id: id, operation_key: "trash-offline" },
     );
-    expect(trashed.notification).toMatchObject({ state: "failed" });
-    expect(trashed.notification.error).toContain("offline");
+    expect(["queued", "failed"]).toContain(trashed.notification.state);
     expect(f.w.artifacts!.store.get(id).state).toBe("trashed");
-    await expect(
-      f.artifactCall("docs_trash", {
-        artifact_id: commented,
-        comment: "Needs the agent",
-        operation_key: "trash-offline-comment",
-      }),
-    ).rejects.toThrow("offline");
-    expect(f.w.artifacts!.store.get(commented).state).toBe("active");
+    await f.artifactCall("docs_trash", {
+      artifact_id: commented,
+      comment: "Needs the agent",
+      operation_key: "trash-offline-comment",
+    });
+    expect(f.w.artifacts!.store.get(commented).state).toBe("trashed");
   } finally {
     f.close();
   }

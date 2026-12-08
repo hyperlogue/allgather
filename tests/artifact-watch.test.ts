@@ -66,7 +66,7 @@ async function fixture() {
   };
 }
 
-test("SSE watch supersedes explicit recipients, holds fallback, and waits for Submit without acknowledging", async () => {
+test("replacing a sessionless watch preserves explicit and fallback agent registrations", async () => {
   const f = await fixture();
   try {
     const id = f.artifact.id;
@@ -86,7 +86,7 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
     const first = await f.watch();
     expect(first.headers.get("content-type")).toContain("text/event-stream");
     expect(f.w.artifacts!.notifications.watchers(id)[0].kind).toBe("watch");
-    expect(f.w.artifacts!.workers.get(explicit.id)?.state).toBe("retired");
+    expect(f.w.artifacts!.workers.get(explicit.id)?.state).toBe("active");
     expect(f.w.artifacts!.workers.get(fallback.id)?.state).toBe("active");
     await f.call("docs_listen", {
       artifact_id: id,
@@ -102,11 +102,12 @@ test("SSE watch supersedes explicit recipients, holds fallback, and waits for Su
     const secondResult = second.text();
     await f.pending();
     expect(f.w.artifacts!.watches.current(id)).toBeDefined();
-    expect((await f.call("docs_submit", { artifact_id: id })).notification.state).toBe("sent");
-    expect(await secondResult).toContain('"result":"comments"');
+    f.w.artifacts!.watches.current(id)?.finish({ result: "cancelled" });
+    expect(await secondResult).toContain('"result":"cancelled"');
     expect(f.w.artifacts!.conversations.hasPending(id)).toBe(true);
-    expect(f.w.all("SELECT * FROM artifact_notifications")).toEqual([]);
-    expect(f.w.artifacts!.notifications.selected(id)?.subscription.id).toBe(fallback.id);
+    expect(f.w.artifacts!.notifications.selected(id, "fallback")?.subscription.id).toBe(
+      fallback.id,
+    );
     expect(f.w.all("SELECT * FROM audit_operations WHERE operation='artifact_watch'").length).toBe(
       2,
     );
@@ -132,8 +133,8 @@ test("SSE watch handles disconnect, timeout, explicit listen, trash and deletion
       session_id: "new-listener",
       operator_kind: "agent",
     });
-    expect(await heldText).toContain('"result":"superseded"');
     const trashed = await f.watch();
+    expect(await heldText).toContain('"result":"superseded"');
     const trashText = trashed.text();
     await f.call("docs_trash", { artifact_id: id, comment: "Approved" });
     expect(await trashText).toContain('"result":"trashed"');

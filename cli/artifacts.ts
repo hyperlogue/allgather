@@ -407,13 +407,36 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     }
     return true;
   };
+  async function receiveBatch(batch?: string) {
+    const result = await client.call<
+      Awaited<ReturnType<typeof fetchComments>> & { batch_id: string }
+    >("docs_batch_fetch", { artifact_id: id, batch_id: batch });
+    await deliverComments(result, false);
+    if (!f["no-ack"]) await call("docs_batch_ack", { artifact_id: id, batch_id: result.batch_id });
+  }
+  if (
+    verb === "comments" &&
+    (f.batch || (client.operator.operator_kind === "agent" && !f.all && !f.threads))
+  ) {
+    await receiveBatch(text("batch"));
+    return;
+  }
   if (verb === "comments") {
     await deliverComments(await fetchComments(), true);
     return;
   }
   if (verb === "watch") {
     const result = await watchArtifact(client, id, f.timeout === undefined ? 0 : Number(f.timeout));
+    if (result.result === "comments" && result.batchId) {
+      await receiveBatch(result.batchId);
+      process.exitCode = 10;
+      return;
+    }
     if (result.result === "trashed") {
+      if ("versionSeq" in result)
+        await writeOutput(
+          `In Trash · ${result.versionSeq ? `v${result.versionSeq}` : "no snapshot yet"}\n`,
+        );
       if (result.event?.comment?.body) await writeOutput(`${result.event.comment.body}\n`);
       process.exitCode = 0;
     } else if (result.result === "timeout") process.exitCode = 2;
@@ -650,10 +673,30 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     report(result, () => `Created ${result.replacementId} and moved ${id} to Trash`);
     return;
   }
+  if (verb === "recipients" || verb === "deliveries") {
+    print(
+      await call(verb === "recipients" ? "docs_recipients" : "docs_deliveries", {
+        artifact_id: id,
+        version_seq: f.version ? Number(f.version) : undefined,
+      }),
+    );
+    return;
+  }
+  if (verb === "retry") {
+    print(
+      await call("docs_retry_delivery", {
+        artifact_id: id,
+        batch_id: text("batch"),
+        recipient: (f.recipient as string[] | undefined)?.[0],
+      }),
+    );
+    return;
+  }
   if (["trash", "restore", "delete", "listen", "unlisten", "submit", "watchers"].includes(verb)) {
     const result = await call(`docs_${verb}` as Operation, {
       artifact_id: id,
       comment: body(),
+      recipients: f.recipient,
       mode: text("mode") ?? "explicit",
     });
     if (verb === "trash" || verb === "restore")

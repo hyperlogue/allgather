@@ -831,7 +831,7 @@ export function ArtifactThreads({
         : "active",
     );
   }, [activeThread, detail.threads, setTab]);
-  const handoff = useArtifactHandoff({ ...detail, threads: notes });
+  const handoff = useArtifactHandoff({ ...detail, threads: notes }, context.versionSeq);
   const { draftCount, watchers, pending } = handoff;
   const noteOpen = useArtifactNoteOpen(detail.id);
   const wasNoteOpen = useRef(noteOpen);

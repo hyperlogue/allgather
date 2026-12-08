@@ -15,6 +15,8 @@ interface Recipient {
 }
 interface Delivery {
   batch_id: string;
+  event?: string;
+  error?: string;
   session_id: string;
   state: string;
 }
@@ -64,11 +66,6 @@ function Picker({
         artifact_id: doc,
         version_seq: handoff.version ?? undefined,
       }),
-    refetchInterval: 2000,
-  });
-  const deliveries = useQuery({
-    queryKey: ["doc-deliveries", doc],
-    queryFn: () => call<Delivery[]>("docs_deliveries", { artifact_id: doc }),
     refetchInterval: 2000,
   });
   const selected = (
@@ -127,9 +124,26 @@ function Picker({
         Send
       </Button>{" "}
       <Button onClick={close}>Close</Button>
+      <DeliveryStatus doc={doc} />
+      {(error || options.error) && <p role="alert">{error || options.error?.message}</p>}
+    </dialog>
+  );
+}
+
+export function DeliveryStatus({ doc }: { doc: string }) {
+  const [error, setError] = useState("");
+  const deliveries = useQuery({
+    queryKey: ["doc-deliveries", doc],
+    queryFn: () => call<Delivery[]>("docs_deliveries", { artifact_id: doc }),
+    refetchInterval: 2000,
+  });
+  return (
+    <>
+      {deliveries.data?.length === 0 && <p>No deliveries.</p>}
       {deliveries.data?.map((row) => (
         <div key={row.batch_id + row.session_id}>
-          {row.session_id} · {row.state}
+          {row.event === "trashed" ? "Trash notice" : "Discussion"} · {row.session_id} · {row.state}
+          {row.error && ` · ${row.error}`}
           {row.state === "failed" && (
             <Button
               onClick={async () => {
@@ -151,9 +165,7 @@ function Picker({
           )}
         </div>
       ))}
-      {(error || options.error || deliveries.error) && (
-        <p role="alert">{error || options.error?.message || deliveries.error?.message}</p>
-      )}
-    </dialog>
+      {(error || deliveries.error) && <p role="alert">{error || deliveries.error?.message}</p>}
+    </>
   );
 }

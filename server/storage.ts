@@ -40,7 +40,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 51;
+export const SCHEMA_VERSION = 52;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -388,6 +388,12 @@ function initializeDatabase(db: Database, path: string) {
   CREATE TABLE IF NOT EXISTS page_search_text(doc_id TEXT PRIMARY KEY REFERENCES document_pages(document_id) ON DELETE CASCADE,revision INTEGER NOT NULL,body TEXT NOT NULL);
   DELETE FROM artifact_search_versions WHERE artifact_id IN (SELECT document_id FROM document_pages);
   PRAGMA user_version=51;`),
+    ).immediate();
+  if (version < 52)
+    db.transaction(() =>
+      db.exec(
+        `CREATE TABLE IF NOT EXISTS doc_trash_notices(doc_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,event_id TEXT NOT NULL,session_id TEXT NOT NULL,registration_id TEXT NOT NULL,envelope TEXT NOT NULL,state TEXT NOT NULL,error TEXT,notification_id TEXT,PRIMARY KEY(event_id,session_id)); PRAGMA user_version=52;`,
+      ),
     ).immediate();
   return db;
 }

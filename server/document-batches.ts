@@ -43,6 +43,7 @@ export class DocumentBatches {
           this.docs.workers.get(registration.id)!.principal,
           id,
           session.id,
+          this.docs.workers.get(registration.id)?.subscription.grantId,
         )
       )
         continue;
@@ -110,7 +111,12 @@ export class DocumentBatches {
     const registered = this.docs.notifications.selected(id, session);
     if (
       registered &&
-      this.docs.notifications.authorized(registered.principal, id, session) &&
+      this.docs.notifications.authorized(
+        registered.principal,
+        id,
+        session,
+        registered.subscription.grantId,
+      ) &&
       this.docs.notifications.target(session)
     )
       return { principal: registered.principal, watch: false };
@@ -143,9 +149,7 @@ export class DocumentBatches {
     const deliveries = [];
     for (const session of new Set(sessions)) {
       const route = this.route(id, session);
-      const delivery = route.watch
-        ? null
-        : this.docs.notifications.enqueue(id, "submitted", undefined, session, batch);
+      const delivery = route.watch ? null : this.docs.notifications.enqueue(id, session, batch);
       deliveries.push({ session, ...delivery });
       this.w.run(
         "INSERT INTO doc_deliveries VALUES(?,?,?,'queued',?)",
@@ -210,24 +214,30 @@ export class DocumentBatches {
       .filter((r) => this.w.access.session(r.session_id));
   }
   status(id: string) {
-    return this.rows(id).map((r) => ({
-      batch_id: r.batch_id,
-      session_id: r.session_id,
-      state:
-        r.state === "acknowledged"
-          ? "acknowledged"
-          : r.state === "stopped"
-            ? "stopped"
-            : r.state === "fetched" || r.transport === "sent"
-              ? "dispatched"
-              : r.transport === "unknown"
-                ? "unconfirmed"
-                : r.transport === "failed"
-                  ? "failed"
-                  : "queued",
-    }));
+    return [
+      ...this.docs.notifications.trashNotices(id),
+      ...this.rows(id).map((r) => ({
+        batch_id: r.batch_id,
+        session_id: r.session_id,
+        state:
+          r.state === "acknowledged"
+            ? "acknowledged"
+            : r.state === "stopped"
+              ? "stopped"
+              : r.state === "fetched" || r.transport === "sent"
+                ? "dispatched"
+                : r.transport === "unknown"
+                  ? "unconfirmed"
+                  : r.transport === "failed"
+                    ? "failed"
+                    : "queued",
+      })),
+    ];
   }
   retry(id: string, batch: string, session: string) {
+    this.w.access.require(this.w.access.session(session));
+    if (batch.startsWith("event_"))
+      return this.docs.notifications.sendTrashNotice(id, batch, session, true);
     this.docs.store.requireActive(id);
     const row = this.rows(id).find((r) => r.batch_id === batch && r.session_id === session);
     if (!row || row.transport !== "failed" || row.state !== "queued")
@@ -243,8 +253,6 @@ export class DocumentBatches {
       ? null
       : this.docs.notifications.enqueue(
           id,
-          "submitted",
-          undefined,
           session,
           `${batch}:retry:${crypto.randomUUID()}`,
           batch,

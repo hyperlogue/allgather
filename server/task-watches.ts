@@ -68,6 +68,7 @@ export class TaskWatches {
       id: registration,
       artifactId: task,
       listenerId: session,
+      ...(p.grant_id && { grantId: p.grant_id }),
       mode: "explicit",
       actor: { role: "agent", sessionId: session },
     });
@@ -156,7 +157,12 @@ export class TaskWatches {
           if (
             !artifacts ||
             !reg ||
-            !artifacts.notifications.authorized(p.id, watch.task_id, watch.session_id) ||
+            !artifacts.notifications.authorized(
+              p.id,
+              watch.task_id,
+              watch.session_id,
+              p.grant_id,
+            ) ||
             !artifacts.notifications.target(watch.session_id)
           )
             return;

@@ -1025,6 +1025,7 @@ export class Tower {
             record.principal,
             record.subscription.artifactId,
             record.subscription.listenerId,
+            record.subscription.grantId,
           )
         ) {
           this.w.run(

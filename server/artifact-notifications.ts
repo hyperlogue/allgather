@@ -35,6 +35,7 @@ export class ArtifactNotifications {
       id: `subscription-${digest(`${p.id}\0${id}\0${key}`).slice(0, 32)}`,
       artifactId: id,
       listenerId: actor.sessionId,
+      ...(p.grant_id && { grantId: p.grant_id }),
       actor,
       mode,
     };
@@ -73,12 +74,14 @@ export class ArtifactNotifications {
     );
     return row ? this.artifacts.workers.get(row.id) : null;
   }
-  authorized(principal: string, artifactId: string, sessionId: string) {
+  authorized(principal: string, artifactId: string, sessionId: string, grantId?: string) {
     const task = !!this.w.one("SELECT 1 FROM tasks WHERE id=?", artifactId);
     const scope = task ? "tasks:read" : "artifacts:read";
     const credentials = this.w.all<{ resources: string; scopes: string; granted_scopes: string }>(
-      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:notify')))",
+      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND (? IS NULL OR g.id=?) AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:notify')))",
       principal,
+      grantId ?? null,
+      grantId ?? null,
       this.w.now(),
       this.w.now(),
       scope,
@@ -188,6 +191,7 @@ export class ArtifactNotifications {
         record.principal,
         record.subscription.artifactId,
         record.subscription.listenerId,
+        record.subscription.grantId,
       )
     )
       return "Notification subscription access expired or was revoked";
@@ -337,6 +341,7 @@ export class ArtifactNotifications {
         selected.principal,
         selected.subscription.artifactId,
         selected.subscription.listenerId,
+        selected.subscription.grantId,
       ),
       target = allowed ? this.target(sessionId) : null,
       last = this.w.one<{ state: string; error: string | null }>(
@@ -470,18 +475,33 @@ export class ArtifactNotifications {
         .filter((r) => r.subscription.artifactId === id)
         .map((r) => r.subscription.listenerId),
     )) {
-      try {
-        const result = this.w.db
-          .transaction(() => this.enqueue(id, "trashed", lifecycle, session))
-          .immediate();
-        deliveries.push({ session, state: result.state });
-      } catch (e) {
-        deliveries.push({
-          session,
-          state: "failed",
-          error: e instanceof Error ? e.message : String(e),
-        });
+      if (this.artifacts.watches.current(id, session)) {
+        deliveries.push({ session, state: "sent" });
+        continue;
       }
+      const record = this.selected(id, session);
+      if (!record || !this.authorized(record.principal, id, session, record.subscription.grantId))
+        continue;
+      const doc = this.artifacts.store.get(id);
+      const nudge: ArtifactNudge = {
+        id: uid("notification"),
+        artifactId: id,
+        title: doc.title,
+        event: "trashed",
+        lifecycleEventId: lifecycle.id,
+        comment: lifecycle.comment,
+        ...(doc.latestVersion && { versionSeq: doc.latestVersion.seq }),
+      };
+      this.w.run(
+        "INSERT INTO doc_trash_notices(doc_id,event_id,session_id,registration_id,envelope,state) VALUES(?,?,?,?,?,'queued')",
+        id,
+        lifecycle.id,
+        session,
+        record.subscription.id,
+        JSON.stringify(nudge),
+      );
+      const result = this.sendTrashNotice(id, lifecycle.id, session);
+      deliveries.push({ session, ...result });
     }
     return {
       state: deliveries.some((d) => d.state === "queued")
@@ -494,39 +514,89 @@ export class ArtifactNotifications {
       deliveries,
     };
   }
-  enqueue(
-    id: string,
-    event: "submitted" | "trashed",
-    lifecycle?: { id: string; comment: { id: string; body: string } | null },
-    session?: string,
-    batchId?: string,
-    originalBatch = batchId,
-  ) {
-    const artifact = this.artifacts.store.get(id);
-    if (event === "submitted" && !batchId && !this.artifacts.conversations.hasPending(id))
-      return { state: "none" as const };
-    if (this.artifacts.watches.current(id, session)) return { state: "sent" as const };
-    const selected = this.selected(id, session);
-    if (!selected || selected.subscription.actor.role !== "agent")
-      return { state: "none" as const };
-    if (
-      !this.authorized(
-        selected.principal,
-        selected.subscription.artifactId,
-        selected.subscription.listenerId,
+  trashNotices(id: string) {
+    return this.w
+      .all<{ batch_id: string; session_id: string; state: string; error: string | null }>(
+        "SELECT t.event_id batch_id,t.session_id,COALESCE(n.state,t.state) state,COALESCE(n.error,t.error) error FROM doc_trash_notices t LEFT JOIN artifact_notifications n ON n.id=t.notification_id WHERE t.doc_id=? ORDER BY t.rowid DESC",
+        id,
       )
+      .filter((row) => this.w.access.session(row.session_id))
+      .map((row) => ({
+        ...row,
+        event: "trashed",
+        state:
+          row.state === "unknown" ? "unconfirmed" : row.state === "sent" ? "dispatched" : row.state,
+      }));
+  }
+  sendTrashNotice(id: string, event: string, session: string, retry = false) {
+    const row = this.w.one<{ registration_id: string; envelope: string; state: string }>(
+      "SELECT t.registration_id,t.envelope,COALESCE(n.state,t.state) state FROM doc_trash_notices t LEFT JOIN artifact_notifications n ON n.id=t.notification_id WHERE t.doc_id=? AND t.event_id=? AND t.session_id=?",
+      id,
+      event,
+      session,
+    );
+    if (!row || (retry && row.state !== "failed"))
+      throw new AppError(
+        "retry_unavailable",
+        "Only definitively failed Trash notices can be retried",
+        409,
+      );
+    const rec = this.artifacts.workers.get(row.registration_id);
+    if (!rec || !this.authorized(rec.principal, id, session, rec.subscription.grantId))
+      throw new AppError(
+        "notification_access",
+        "The original subscription no longer has access",
+        403,
+      );
+    const nudge: ArtifactNudge = JSON.parse(row.envelope);
+    nudge.id = retry ? uid("notification") : nudge.id;
+    try {
+      const sent = this.w.db
+        .transaction(() =>
+          this.push(
+            rec.subscription,
+            nudge.id,
+            "trashed",
+            retry ? `${event}:${nudge.id}` : event,
+            artifactNudgeText(nudge),
+            nudge,
+            event,
+            nudge.comment?.id ?? null,
+          ),
+        )
+        .immediate();
+      this.w.run(
+        "UPDATE doc_trash_notices SET state='queued',error=NULL,notification_id=? WHERE event_id=? AND session_id=?",
+        sent.notification_id,
+        event,
+        session,
+      );
+      return sent;
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      this.w.run(
+        "UPDATE doc_trash_notices SET state='failed',error=?,notification_id=NULL WHERE event_id=? AND session_id=?",
+        e.message,
+        event,
+        session,
+      );
+      return { state: "failed", error: e.message };
+    }
+  }
+  enqueue(id: string, session: string, fingerprint: string, batch = fingerprint) {
+    const artifact = this.artifacts.store.requireActive(id);
+    const selected = this.selected(id, session);
+    if (
+      !selected ||
+      !this.authorized(selected.principal, id, session, selected.subscription.grantId)
     )
       throw new AppError(
         "notification_access",
-        "The selected notification connection has expired or was revoked",
+        "The selected connection has expired or was revoked",
         409,
       );
-    const fingerprint =
-        event === "trashed"
-          ? String(lifecycle?.id)
-          : (batchId ??
-            this.artifacts.conversations.snapshot(id).acknowledgment.expectedFingerprint),
-      subscription = selected.subscription;
+    const subscription = selected.subscription;
+    const event = "submitted";
     const old = this.w.one<{
       state: string;
       error: string | null;
@@ -560,24 +630,16 @@ export class ArtifactNotifications {
         artifactId: id,
         title: artifact.title,
         event,
-        ...(event === "trashed" && artifact.latestVersion
-          ? { versionSeq: artifact.latestVersion.seq }
-          : {}),
-        lifecycleEventId: lifecycle?.id ?? null,
-        comment: lifecycle?.comment
-          ? { id: lifecycle.comment.id, body: lifecycle.comment.body }
-          : null,
+        lifecycleEventId: null,
+        comment: null,
       };
-    const body = artifactNudgeText(nudge) + (batchId ? ` --batch ${originalBatch}` : "");
     return this.push(
       subscription,
       notification,
       event,
       fingerprint,
-      body,
+      artifactNudgeText(nudge) + ` --batch ${batch}`,
       nudge,
-      lifecycle?.id ?? null,
-      lifecycle?.comment?.id ?? null,
     );
   }
   push(

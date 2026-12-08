@@ -9,6 +9,7 @@ import { openDatabase } from "../server/storage.ts";
 import { Tower, type TowerSocketData } from "../server/tower.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Machine, Operation, SessionCommand, SessionRuntime } from "../shared/contracts.ts";
+import { AppError } from "../shared/contracts.ts";
 import type { MachineScope } from "../shared/tower-acp.ts";
 import { AcpPeer } from "./fixtures/acp-peer.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
@@ -502,6 +503,41 @@ test("a Trash operation without a comment proceeds when the listener cannot be r
   }
 });
 
+test("a failed final notice retries after Trash retires subscriptions and keeps the original evidence", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.artifact();
+    const pending = spyOn(f.w.executions, "queueNotification").mockImplementationOnce(() => {
+      throw new AppError("session_not_ready", "Still starting", 409);
+    });
+    const trashed = await f.artifactCall<{
+      event: { id: string };
+      notification: { state: string };
+    }>("docs_trash", { artifact_id: id, comment: "Final note" });
+    pending.mockRestore();
+    expect(trashed.notification.state).toBe("failed");
+    expect(f.w.artifacts!.notifications.selected(id, f.r.session_id)).toBeNull();
+    const result = await f.artifactCall<{ state: string }>("docs_retry_delivery", {
+      artifact_id: id,
+      batch_id: trashed.event.id,
+      recipient: f.r.session_id,
+    });
+    expect(result.state).toBe("queued");
+    const list = f.w.artifacts!.notifications.trashNotices(id);
+    expect(list).toContainEqual(
+      expect.objectContaining({ event: "trashed", batch_id: trashed.event.id }),
+    );
+    await expect(
+      f.artifactCall("docs_retry_delivery", {
+        artifact_id: id,
+        batch_id: trashed.event.id,
+        recipient: f.r.session_id,
+      }),
+    ).rejects.toThrow("definitively failed");
+  } finally {
+    f.close();
+  }
+});
 test("task watch sends one managed notification for a closing comment and status transition", async () => {
   const f = await fixture();
   try {

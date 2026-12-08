@@ -25,7 +25,7 @@ import { useArtifactHandoff } from "../useArtifactHandoff.ts";
 import { AgentName } from "./AgentName.tsx";
 import { ArtifactActionDialog } from "./ArtifactActionDialog.tsx";
 import { ArtifactDiscussionToggle } from "./ArtifactDiscussionToggle.tsx";
-import { ArtifactHandoffButton } from "./ArtifactHandoffButton.tsx";
+import { ArtifactHandoffButton, DeliveryStatus } from "./ArtifactHandoffButton.tsx";
 import { ArtifactHandoffNotice } from "./ArtifactHandoffNotice.tsx";
 import { ArtifactKindIcon } from "./ArtifactKindIcon.tsx";
 import { ArtifactPreviewSecurity } from "./ArtifactPreviewSecurity.tsx";
@@ -455,6 +455,12 @@ export function ArtifactHeader({
           </div>
         )}
       </div>
+      {detail.state === "trashed" && (
+        <details className="px-3 text-xs">
+          <summary>Agent deliveries</summary>
+          <DeliveryStatus doc={detail.id} />
+        </details>
+      )}
       {detail.state === "trashed" && (
         <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
           {t("common.trashed")}

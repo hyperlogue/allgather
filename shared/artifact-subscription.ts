@@ -5,6 +5,7 @@ export interface WorkerSubscription {
   id: string;
   artifactId: string;
   listenerId: string;
+  grantId?: string;
   actor: ArtifactActor;
   mode: ListenerRole;
 }

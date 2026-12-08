@@ -43,12 +43,16 @@ export function LibraryPage({
   active,
   select,
   onReview,
+  onDiscuss,
+  blockJump,
 }: {
   id: string;
   seq: number | null;
   active: boolean;
   select: (seq: number | null) => void;
   onReview?: (version: number) => void;
+  onDiscuss: (id: string) => void;
+  blockJump: { id: string; nonce: number } | null;
 }) {
   const [doc] = useState(() => new Y.Doc()),
     [ready, setReady] = useState(false),
@@ -153,6 +157,18 @@ export function LibraryPage({
       void persistence?.destroy();
     };
   }, [doc, id, cacheKey, draftKey, seq, editable, editor, reload]);
+  const contentRef = useRef<HTMLElement>(null);
+  const [anchorNotice, setAnchorNotice] = useState("");
+  useEffect(() => {
+    if (!ready || !blockJump) return;
+    const node = contentRef.current?.querySelector<HTMLElement>(
+      `[data-id="${CSS.escape(blockJump.id)}"]`,
+    );
+    if (node) {
+      node.scrollIntoView({ block: "center" });
+      setAnchorNotice("");
+    } else setAnchorNotice("This block was removed from this Page.");
+  }, [ready, blockJump]);
   const action = async (mode: "restore" | "snapshot" | "review") => {
     setBusy(true);
     try {
@@ -183,9 +199,30 @@ export function LibraryPage({
     }
   };
   return (
-    <section className="p-4">
+    <section ref={contentRef} className="p-4">
       <div className="flex flex-wrap items-center gap-3 p-2">
         <span role="status">{status}</span>
+        {anchorNotice && <span role="status">{anchorNotice}</span>}
+        {active && ready && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              const block = editor.getTextCursorPosition().block;
+              try {
+                if (editable) {
+                  await synchronize.current();
+                  await synchronize.current();
+                }
+                onDiscuss(block.id);
+              } catch (e) {
+                setStatus(String(e));
+              }
+            }}
+          >
+            Discuss this block
+          </button>
+        )}
         {!ready && (
           <button type="button" onClick={() => setReload((v) => v + 1)}>
             Retry

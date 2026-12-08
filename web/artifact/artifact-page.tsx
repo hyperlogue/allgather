@@ -352,7 +352,7 @@ function Workspace({
       ...view,
       path,
       representation: detail.kind === "files" && path ? fileMode(path) : view.representation,
-      versionSeq: version?.seq ?? view.versionSeq,
+      versionSeq: detail.kind === "page" ? view.versionSeq : (version?.seq ?? view.versionSeq),
     };
     if (persistLocation) artifactWorkspaceSelections.save(detail.id, current);
     onLocationChange?.(current);
@@ -574,6 +574,7 @@ function Workspace({
       () => false,
     );
   }, [coarse, selectText, view]);
+  const [blockJump, setBlockJump] = useState<{ id: string; nonce: number } | null>(null);
   const [mediaJump, setMediaJump] = useState<{
     target: ArtifactMediaTarget;
     nonce: number;
@@ -585,7 +586,9 @@ function Workspace({
       changeView({ ...next, ...(threadId ? { threadId } : {}) });
       setSheet("closed");
       const nonce = ++jumpNonce.current;
-      if (isArtifactDocumentTarget(target)) {
+      if (target.kind === "artifact" && target.pageBlock)
+        setBlockJump({ id: target.pageBlock.blockId, nonce });
+      else if (isArtifactDocumentTarget(target)) {
         if (target.kind === "media") {
           setMediaJump({ target, nonce });
           setJump({ path: target.path, side: "new", nonce });
@@ -1106,6 +1109,13 @@ function Workspace({
                     seq={view.versionSeq}
                     active={detail.state === "active"}
                     select={selectVersion}
+                    onDiscuss={(blockId) =>
+                      anchor({
+                        kind: "artifact",
+                        pageBlock: { blockId, snapshot: view.versionSeq },
+                      })
+                    }
+                    blockJump={blockJump}
                     onReview={setReviewSeq}
                   />
                 ) : !version ? (

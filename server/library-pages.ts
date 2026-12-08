@@ -112,6 +112,40 @@ export class LibraryPages {
       vector: Buffer.from(Y.encodeStateVector(doc)).toString("base64"),
     };
   }
+  text(id: string, seq?: number) {
+    if (seq === undefined) {
+      const cached = this.db
+        .query<{ body: string }, [string]>(
+          "SELECT body FROM page_search_text s JOIN document_pages p ON p.document_id=s.doc_id AND p.revision=s.revision WHERE doc_id=?",
+        )
+        .get(id);
+      if (cached) return cached.body;
+    }
+    const row = this.row(id, seq);
+    const words: string[] = [];
+    function visit(value: unknown) {
+      if (Array.isArray(value)) {
+        for (const child of value) visit(child);
+        return;
+      }
+      if (!value || typeof value !== "object") return;
+      const v = value as Record<string, unknown>;
+      if (typeof v.text === "string") words.push(v.text);
+      for (const field of ["content", "rows", "cells", "children"]) visit(v[field]);
+    }
+    visit(editor().yDocToBlocks(load(row.state)));
+    const body = words.join(" ");
+    if (seq === undefined)
+      this.db
+        .query("INSERT OR REPLACE INTO page_search_text VALUES(?,?,?)")
+        .run(id, row.revision, body);
+    return body;
+  }
+  blockAnchor(id: string, blockId: string, snapshot?: number) {
+    const row = this.row(id, snapshot);
+    find(editor().yDocToBlocks(load(row.state)), blockId);
+    return { blockId, revision: row.revision, snapshot: snapshot ?? null };
+  }
   revisions(id: string) {
     return this.db
       .query<{ current: number; saved: number | null }, [string]>(

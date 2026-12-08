@@ -167,7 +167,18 @@ export class ArtifactTargets {
   async target(id: string, value: unknown, allowMissingDocument = false): Promise<ArtifactTarget> {
     const target = requireObject(value, "Target");
     const artifact = this.artifacts.get(id);
-    if (target.kind === "artifact") return { kind: "artifact" };
+    if (target.kind === "artifact") {
+      if (target.pageBlock === undefined) return { kind: "artifact" };
+      const block = requireObject(target.pageBlock, "Page block");
+      return {
+        kind: "artifact",
+        pageBlock: this.artifacts.pages.blockAnchor(
+          id,
+          requireString(block.blockId, "blockId", 256),
+          block.snapshot == null ? undefined : requireSequence(block.snapshot),
+        ),
+      };
+    }
     if (target.kind === "artifact_summary")
       throw new ArtifactError("Artifact overview targets are read-only historical evidence");
     if (target.kind === "version_summary")

@@ -97,7 +97,10 @@ export function parseArtifactSearch(params: URLSearchParams): ArtifactSearchOpti
     q,
     project,
     state: choice("state", ["active", "trashed"]),
-    kind: choice("kind", ["files", "html", "diff"]),
+    kind: choice("kind", ["files", "html", "diff", "page"]),
+    tag: params.get("tag") ?? undefined,
+    tag_prefix: params.get("tag_prefix") ?? undefined,
+    untagged: choice("untagged", ["true", "false"]) === "true",
     history: choice("history", ["latest", "all"], "latest"),
     type: choice("type", ["all", "content", "conversation"], "all"),
     attention: choice("attention", ["true", "false"], "false") === "true",
@@ -184,7 +187,9 @@ export class ArtifactSearch {
     };
     if (version.summary || version.label)
       add("summary", version.label ?? "", version.summary ?? version.label!, null, "summary");
-    if (version.kind === "diff") {
+    if (version.kind === "page")
+      add("blocks", "Page snapshot", this.store.pages.text(id, seq), null);
+    else if (version.kind === "diff") {
       let group = 0;
       for (const file of parseUnifiedDiff(this.store.patch(id, seq))) {
         if (file.binary) {
@@ -291,7 +296,10 @@ export class ArtifactSearch {
               ...Object.values(artifact.meta),
               artifact.createdBy.sessionId,
             ].join(" "),
-            body: artifact.title ?? artifact.id,
+            body:
+              artifact.kind === "page"
+                ? [artifact.title, this.store.pages.text(artifact.id)].filter(Boolean).join("\n")
+                : (artifact.title ?? artifact.id),
             location: location(null),
           });
           for (const threads of this.conversations.list(artifact.id)) {
@@ -380,8 +388,9 @@ export class ArtifactSearch {
     ];
     const args = [terms.map((term) => `"${term}"*`).join(" AND "), ids];
     if (options.history !== "all")
-      clauses.push(`(d.category IN ('artifact','thread','comment') OR d.version_seq = (
-      SELECT MAX(seq) FROM artifact_versions v WHERE v.artifact_id = d.artifact_id AND v.published_at IS NOT NULL))`);
+      clauses.push(`(d.category IN ('artifact','thread','comment') OR (d.version_seq = (
+      SELECT MAX(seq) FROM artifact_versions v WHERE v.artifact_id = d.artifact_id AND v.published_at IS NOT NULL) AND
+      (d.category != 'content' OR d.artifact_id NOT IN (SELECT document_id FROM document_pages))))`);
     const from = `FROM artifact_search_fts JOIN artifact_search_documents d ON d.id = artifact_search_fts.rowid`;
     const counts = { all: 0, content: 0, conversation: 0 };
     for (const row of this.db

@@ -6,6 +6,7 @@ import type { Block } from "@blocknote/core";
 import * as Y from "yjs";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
+import type { ArtifactThread } from "../shared/artifacts.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
 
 test("independent Page edits merge; stale or invalid batches roll back; snapshots survive edits, restore and copy", async () => {
@@ -76,11 +77,38 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
           })
         ).seq,
       ).toBe(1);
+    const thread = await call<ArtifactThread>("doc_threads_add", {
+      ...args,
+      input: {
+        body: "Clarify this paragraph",
+        target: { kind: "artifact", pageBlock: { blockId: "notes", snapshot: 1 } },
+      },
+    });
+    const lookup = (history: "latest" | "all") =>
+      w.dispatch(
+        "docs_search",
+        { query: "notes", type: "content", kind: "page", history },
+        owner,
+      ) as Promise<{ matches: { versionSeq: number | null }[] }>;
+    expect((await lookup("latest")).matches.map((m) => m.versionSeq)).toEqual([null]);
+    expect(thread.target).toEqual({
+      kind: "artifact",
+      pageBlock: { blockId: "notes", revision: current.revision, snapshot: 1 },
+    });
     await call("docs_page_edit", {
       ...args,
       expected_revision: current.revision,
       edits: [{ op: "delete", id: "notes" }],
     });
+    expect((await lookup("latest")).matches).toHaveLength(0);
+    expect((await lookup("all")).matches.map((m) => m.versionSeq)).toEqual([1]);
+    await expect(
+      call("doc_threads_add", {
+        ...args,
+        input: { body: "Gone", target: { kind: "artifact", pageBlock: { blockId: "notes" } } },
+      }),
+    ).rejects.toThrow("Unknown block");
+    expect(w.artifacts?.conversations.get(thread.id).comments[0].context.versionSeq).toBe(1);
     expect((await read(1)).blocks).toEqual(current.blocks);
     await call("docs_restore_snapshot", {
       ...args,

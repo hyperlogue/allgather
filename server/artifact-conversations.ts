@@ -162,13 +162,24 @@ export class ArtifactConversations {
     const row = this.row(id);
     return this.targets.sourceRange(row.artifact_id, targetFromColumns(row));
   }
+  private originalTarget(row: ThreadRow): ArtifactTarget {
+    const target = targetFromColumns(row);
+    if (row.artifact_kind !== "page" || target.kind !== "artifact") return target;
+    const block = this.db
+      .query<{ blockId: string; revision: number; snapshot: number | null }, [string]>(
+        "SELECT block_id AS blockId, revision,snapshot FROM page_thread_blocks WHERE thread_id=?",
+      )
+      .get(row.id);
+    return block ? { ...target, pageBlock: block } : target;
+  }
   get(id: string): ArtifactThread {
     const row = this.row(id);
+    const target = this.withFrame(this.originalTarget(row), { threadId: id });
     return {
       id: row.id,
       artifactId: row.artifact_id,
       status: row.status,
-      target: this.withFrame(targetFromColumns(row), { threadId: id }),
+      target,
       anchor: this.anchors.get(id),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -184,9 +195,7 @@ export class ArtifactConversations {
           threadId: row.id,
           artifactId: row.artifact_id,
           createdAt: row.created_at,
-          context: artifactReferenceContext(
-            this.withFrame(targetFromColumns(row), { threadId: id }),
-          ),
+          context: artifactReferenceContext(target),
           target: null,
           author: authorFromRow(row),
           body: row.body,
@@ -287,6 +296,16 @@ export class ArtifactConversations {
                   author.role === "agent" ? time : null,
                   author.role === "agent" ? 1 : 0,
                 );
+              if (native.kind === "artifact" && native.pageBlock) {
+                const block = this.artifacts.pages.blockAnchor(
+                  id,
+                  native.pageBlock.blockId,
+                  native.pageBlock.snapshot ?? undefined,
+                );
+                this.db
+                  .query("INSERT INTO page_thread_blocks VALUES(?,?,?,?)")
+                  .run(threadId, block.blockId, block.revision, block.snapshot);
+              }
               this.artifacts.attachments.replace(id, { threadId }, images);
               if (frames.length)
                 this.artifacts.attachments.replace(id, { threadId }, frames, "target");
@@ -380,7 +399,7 @@ export class ArtifactConversations {
       throw new ArtifactError("A fix target must name a published version");
     if (input.reanchor !== undefined && (!target || !("path" in target)))
       throw new ArtifactError("Re-anchoring a comment requires a native fix target");
-    const context = artifactReferenceContext(target, targetFromColumns(original));
+    const context = artifactReferenceContext(target, this.originalTarget(original));
     const columns = target === null ? null : targetColumns(target);
     return this.preparingFrame(original.artifact_id, target, input.mediaSnapshot, (frames) =>
       this.artifacts.attachments.preparing(original.artifact_id, input.attachments, (images) =>

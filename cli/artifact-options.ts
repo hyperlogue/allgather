@@ -22,7 +22,7 @@ const commands: Record<string, string> = {
   prompt: "",
   "thread-source": "",
   "comment-show": "",
-  "thread-add": `${message} ${target} frame`,
+  "thread-add": `${message} ${target} frame block`,
   comment: `${message} ${target} frame expected-seq expected-anchor`,
   "thread-edit": `${message} status clear-attachments`,
   "comment-edit": `${message} clear-attachments`,
@@ -105,7 +105,17 @@ export function artifactTarget(
   f: ArtifactFlags,
   destination = false,
 ): Record<string, unknown> | undefined {
-  const coordinates = ["file", "version", "view", "line", "quote", "selector", "route", "side"];
+  const coordinates = [
+    "block",
+    "file",
+    "version",
+    "view",
+    "line",
+    "quote",
+    "selector",
+    "route",
+    "side",
+  ];
   if (f.target !== undefined) {
     if (coordinates.some((k) => f[k] !== undefined))
       throw new Error("Use --target JSON or coordinate flags, not both");
@@ -113,6 +123,14 @@ export function artifactTarget(
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error("--target must be an object");
     return value;
+  }
+  if (f.block) {
+    if (coordinates.some((k) => k !== "block" && k !== "version" && f[k] !== undefined))
+      throw new Error("A Page block accepts only --block and optional --version");
+    return {
+      kind: "artifact",
+      pageBlock: { blockId: String(f.block), snapshot: f.version ? Number(f.version) : null },
+    };
   }
   if (!coordinates.some((k) => f[k] !== undefined)) return undefined;
   if (!f.file || !f.version || !["source", "rendered", "diff"].includes(String(f.view)))

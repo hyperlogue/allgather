@@ -50,7 +50,10 @@ export function commentAttachments(
   });
 }
 export function artifactTargetLabel(target: ArtifactTarget): string {
-  if (target.kind === "artifact") return "General artifact";
+  if (target.kind === "artifact")
+    return target.pageBlock
+      ? `Page block ${target.pageBlock.blockId} · ${target.pageBlock.snapshot ? `v${target.pageBlock.snapshot}` : `working revision ${target.pageBlock.revision}`}`
+      : "Document";
   if (target.kind === "artifact_summary") return "Retired artifact overview";
   if (target.kind === "version_summary") return `Version ${target.versionSeq} summary`;
   if (target.kind === "media")

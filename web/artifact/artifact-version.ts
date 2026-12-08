@@ -38,6 +38,8 @@ export function artifactViewForTarget(
   target: ArtifactTarget,
   current: ArtifactViewSelection,
 ): ArtifactViewSelection {
+  if (target.kind === "artifact" && target.pageBlock)
+    return { ...current, versionSeq: target.pageBlock.snapshot };
   if (target.kind === "artifact" || target.kind === "artifact_summary") return current;
   if (target.kind === "version_summary")
     return {

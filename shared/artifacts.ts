@@ -225,6 +225,7 @@ export type ArtifactVersionTarget =
 export type ArtifactTarget =
   | {
       kind: "artifact";
+      pageBlock?: { blockId: string; revision?: number; snapshot: number | null };
     }
   // Read-only historical target from before artifact overviews were retired.
   | {
@@ -248,6 +249,8 @@ export function artifactReferenceContext(
   original?: ArtifactTarget,
 ): ArtifactReferenceContext {
   const location = target ?? original;
+  if (location?.kind === "artifact" && location.pageBlock?.snapshot)
+    return { versionSeq: location.pageBlock.snapshot, representation: null };
   if (!location || !("versionSeq" in location)) return { versionSeq: null, representation: null };
   return {
     versionSeq: location.versionSeq,

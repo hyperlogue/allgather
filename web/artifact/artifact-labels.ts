@@ -1,3 +1,4 @@
+import { artifactTargetLabel } from "../../shared/artifact-prompt.ts";
 import type { ArtifactTarget, ArtifactThread } from "../../shared/artifacts.ts";
 import { mediaTime, wholeMediaBox } from "../../shared/media-target.ts";
 import { type AppMessageKey, t } from "./i18n.ts";
@@ -17,7 +18,8 @@ export function targetLabel(
   latestVersionSeq?: number | null,
   hideVersion = false,
 ): string {
-  if (target.kind === "artifact") return t("artifactLabels.generalArtifact");
+  if (target.kind === "artifact")
+    return target.pageBlock ? artifactTargetLabel(target) : t("artifactLabels.generalArtifact");
   if (target.kind === "artifact_summary") return t("artifactLabels.retiredArtifactOverview");
   if (target.kind === "version_summary")
     return t("artifactLabels.versionSummary", { version: target.versionSeq });

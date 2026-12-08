@@ -24,7 +24,15 @@ const fields = {
   trashTtlDays: z.number().int().min(1).max(36500),
   gateways: gatewayListSchema,
 };
-const schema = z.object(fields).partial().strict();
+const schema = z
+  .object({ ...fields, archiveTtlDays: fields.trashTtlDays })
+  .partial()
+  .strict()
+  .transform(({ archiveTtlDays, ...saved }) =>
+    archiveTtlDays === undefined || saved.trashTtlDays !== undefined
+      ? saved
+      : { ...saved, trashTtlDays: archiveTtlDays },
+  );
 export type SavedServerConfig = z.infer<typeof schema>;
 export function serverConfigPath() {
   return join(configDir(), "server.json");

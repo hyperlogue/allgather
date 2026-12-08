@@ -201,3 +201,29 @@ test("trash retention is configurable, bounded, and persists across config reads
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("legacy archive retention settings still configure trash retention", () => {
+  const root = mkdtempSync(join(tmpdir(), "allgather-legacy-retention-")),
+    path = join(root, "server.json");
+  try {
+    writeFileSync(path, JSON.stringify({ gitSyncSeconds: 60, archiveTtlDays: 9 }));
+    const saved = readServerConfig(path) ?? {};
+    expect(saved).toEqual({ gitSyncSeconds: 60, trashTtlDays: 9 });
+    expect(config({}, saved, {}).trashTtlDays).toBe(9);
+    expect(config({}, {}, { ALLGATHER_ARCHIVE_TTL_DAYS: "11" }).trashTtlDays).toBe(11);
+    expect(
+      config({}, {}, { ALLGATHER_ARCHIVE_TTL_DAYS: "11", ALLGATHER_TRASH_TTL_DAYS: "12" })
+        .trashTtlDays,
+    ).toBe(12);
+    writeFileSync(path, JSON.stringify({ archiveTtlDays: 9, trashTtlDays: 4 }));
+    expect(readServerConfig(path)).toEqual({ trashTtlDays: 4 });
+    expect(() => serverConfigCommand(["set", "archiveTtlDays", "5"], path)).toThrow(
+      "Unknown server setting",
+    );
+    writeFileSync(path, JSON.stringify({ archiveTtlDays: 9 }));
+    serverConfigCommand(["set", "port", "4400"], path);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ trashTtlDays: 9, port: 4400 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

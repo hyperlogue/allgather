@@ -193,7 +193,13 @@ export function config(
     throw new Error("ALLGATHER_GIT_SYNC_SECONDS must be zero or between 30 and 86400");
   return {
     trashTtlDays: trashTtlDays(
-      overrides.trashTtlDays ?? Number(env.ALLGATHER_TRASH_TTL_DAYS ?? saved.trashTtlDays ?? 30),
+      overrides.trashTtlDays ??
+        Number(
+          env.ALLGATHER_TRASH_TTL_DAYS ??
+            env.ALLGATHER_ARCHIVE_TTL_DAYS ??
+            saved.trashTtlDays ??
+            30,
+        ),
     ),
     gateways: gatewayListSchema.parse(
       overrides.gateways ??

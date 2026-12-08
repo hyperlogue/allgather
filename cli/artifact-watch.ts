@@ -7,17 +7,24 @@ export function watchOperator(client: Client) {
     : { ...client.operator, operator_kind: "user" as const };
 }
 
+export function watcherIdentity(client: Client) {
+  return client.operator.session_id
+    ? {}
+    : { operator_kind: "user" as const, watcher_pid: process.pid };
+}
+
 export async function watchArtifact(
   client: Client,
   id: string,
   seconds: number,
+  watcher: Record<string, unknown> = {},
 ): Promise<ArtifactWatchResult> {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds * 1000 > 2147483647)
     throw new Error("--timeout must be nonnegative seconds within 24 days");
   const timeout = seconds ? Math.max(1, Math.ceil(seconds * 1000)) : 0;
   const response = await client.request(
     `/api/docs/${encodeURIComponent(id)}/watch`,
-    { ...watchOperator(client), timeout_ms: timeout },
+    { ...watchOperator(client), ...watcher, timeout_ms: timeout },
     {
       stream: true,
       ...(timeout ? { signal: AbortSignal.timeout(timeout + 5000) } : {}),

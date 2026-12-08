@@ -14,6 +14,7 @@ import {
   type Operation,
   operatorMetadata,
   type Principal,
+  watcherIdentity,
 } from "../shared/contracts.ts";
 import { artifactJson, artifactJsonResponse } from "./artifact-http.ts";
 import { artifactResourceResponse } from "./artifact-resources.ts";
@@ -117,6 +118,7 @@ export function artifactApi(
     const parsed = z
       .object({
         ...operatorMetadata,
+        ...watcherIdentity,
         timeout_ms: z.number().int().min(0).max(2147483647).default(0),
       })
       .strict()

@@ -295,6 +295,11 @@ export const operatorMetadata = {
   operator_source: z.enum(["explicit", "cli_environment", "cli_process_tree"]).optional(),
   session_id: id.optional(),
 };
+export const watcherName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+export const watcherIdentity = {
+  watcher_pid: z.number().int().positive().max(2147483647).optional(),
+  watcher_name: watcherName.optional(),
+};
 export const spec = <S extends z.ZodObject>(
   schema: S,
   scope: Scope,
@@ -742,12 +747,12 @@ export const operations = {
     "Inspect per-recipient delivery status.",
   ),
   docs_batch_fetch: spec(
-    z.object({ artifact_id: id, batch_id: id.optional() }),
+    z.object({ artifact_id: id, batch_id: id.optional(), ...watcherIdentity }),
     "artifacts:read",
     "Fetch this session's selected immutable discussion batch.",
   ),
   docs_batch_ack: spec(
-    z.object({ ...key, artifact_id: id, batch_id: id }),
+    z.object({ ...key, artifact_id: id, batch_id: id, ...watcherIdentity }),
     "artifacts:notify",
     "Acknowledge this session's own fetched discussion batch.",
     true,

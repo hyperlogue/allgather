@@ -28,6 +28,7 @@ import { Sessions } from "./sessions.ts";
 import { TaskWatches } from "./task-watches.ts";
 import { Tasks } from "./tasks.ts";
 import { Transcripts } from "./transcripts.ts";
+import { rejectWatcherSession } from "./watcher-recipients.ts";
 
 type Input = Record<string, unknown>;
 export const uid = (prefix: string) => `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -164,6 +165,7 @@ export class Workspace {
   identify(principal: Principal, a: Input): OperatorContext {
     const browser = principal.inlet === "browser",
       agent = !browser && (principal.inlet === "mcp" || a.operator_kind === "agent");
+    rejectWatcherSession(a.session_id);
     const session = agent && a.session_id ? this.sessions.resolve(String(a.session_id)) : null;
     if (session && this.one("SELECT 1 FROM agent_sessions WHERE id=?", session))
       this.access.require(this.access.session(session));

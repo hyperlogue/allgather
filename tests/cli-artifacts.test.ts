@@ -349,14 +349,14 @@ test(
           "watch",
           id,
           "--timeout",
-          "1",
+          "0.05",
           "--operator-kind",
           "agent",
           "--agent-type",
           "fixture",
         ])
       ).code,
-    ).toBe(10);
+    ).toBe(2);
     expect(
       running.workspace.one(
         "SELECT operator_id,operator_kind,session_id FROM audit_operations WHERE operation='doc_comments_ack' ORDER BY rowid DESC LIMIT 1",
@@ -365,6 +365,18 @@ test(
     const pendingAfterRead = (await ok("comments", id, "--json")).itemCount;
     expect(pendingAfterRead).toBeGreaterThan(0);
     expect((await ok("comments", id, "--json")).itemCount).toBe(pendingAfterRead);
+    const background = invoke(["watch", id, "--timeout", "5"]);
+    let watcherId = "";
+    for (let attempt = 0; attempt < 80 && !watcherId; attempt++) {
+      const recipients: { session_id: string; label: string }[] = await ok("recipients", id);
+      watcherId = recipients.find((r) => r.label.includes(" · pid "))?.session_id ?? "";
+      if (!watcherId) await Bun.sleep(15);
+    }
+    await ok("submit", id, "--recipient", watcherId);
+    expect((await background).code).toBe(10);
+    expect(await ok("deliveries", id)).toContainEqual(
+      expect.objectContaining({ session_id: watcherId, state: "acknowledged" }),
+    );
     const trashed = await invoke(["trash", id]);
     expect(trashed.code).toBe(0);
     expect(trashed.out.toString()).toBe(`Trashed ${id} · notification queued\n`);

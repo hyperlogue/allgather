@@ -116,25 +116,22 @@ test("an agent acknowledges its batch only after successful output", async () =>
   }
 });
 
-test("watch gives trash priority during output and leaves the snapshot unacknowledged", async () => {
-  let trashed = false;
-  const writes: string[] = [];
+test("a sessionless watch fetches and acknowledges its batch as the same watcher", async () => {
+  const sent: Record<string, unknown>[] = [];
+  let result = '{"result":"comments","batchId":"batch_watch"}';
   const client = {
-    operator: { operator_kind: "user" },
-    request: async (path: string) =>
-      path.endsWith("/watch")
-        ? new Response('event: result\ndata: {"result":"comments"}\n\n', {
-            headers: { "content-type": "text/event-stream" },
-          })
-        : Response.json({
-            text: "Pending",
-            itemCount: 1,
-            attachments: [],
-            acknowledgment: { expectedFingerprint: "snapshot" },
-          }),
-    call: async (name: string) => {
-      if (name === "docs_get") return { state: trashed ? "trashed" : "active" };
-      writes.push(name);
+    operator: { operator_kind: "agent", agent_type: "fixture" },
+    request: async (path: string, body: Record<string, unknown>) => {
+      sent.push({ path, ...body });
+      return new Response(`event: result\ndata: ${result}\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      });
+    },
+    call: async (name: string, input: Record<string, unknown>) => {
+      sent.push({ name, ...input });
+      return name === "docs_batch_fetch"
+        ? { batch_id: "batch_watch", text: "Batch", itemCount: 1, attachments: [] }
+        : {};
     },
   } as unknown as Client;
   const prior = process.exitCode;
@@ -142,14 +139,22 @@ test("watch gives trash priority during output and leaves the snapshot unacknowl
     _bytes: unknown,
     callback: (error?: Error) => void,
   ) => {
-    trashed = true;
     callback();
     return true;
   }) as typeof process.stdout.write);
   try {
     await artifactCommand(client, ["artifact", "watch", "artifact"], { timeout: "1" });
-    expect(process.exitCode).toBe(0);
-    expect(writes).toEqual([]);
+    expect(process.exitCode).toBe(10);
+    const watcher = { operator_kind: "user", watcher_pid: process.pid };
+    expect(sent).toEqual([
+      expect.objectContaining({ path: "/api/docs/artifact/watch", ...watcher }),
+      expect.objectContaining({ name: "docs_batch_fetch", batch_id: "batch_watch", ...watcher }),
+      expect.objectContaining({ name: "docs_batch_ack", batch_id: "batch_watch", ...watcher }),
+    ]);
+    result = '{"result":"comments"}';
+    await expect(
+      artifactCommand(client, ["artifact", "watch", "artifact"], { timeout: "1" }),
+    ).rejects.toThrow("discussion batch");
   } finally {
     output.mockRestore();
     process.exitCode = prior;

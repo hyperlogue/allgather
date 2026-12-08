@@ -32,7 +32,7 @@ async function fixture() {
       new Request(`${base}/api/docs/${artifact.id}/watch`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ timeout_ms, operator_kind: "user" }),
+        body: JSON.stringify({ timeout_ms, operator_kind: "user", watcher_pid: 4242 }),
       }),
     );
     return response;
@@ -206,7 +206,7 @@ test("sessionless watches use owner attribution while session watches retain the
             timeout_ms: 1,
             operator_kind: "agent",
             agent_type: "fixture",
-            ...(session ? { session_id: session } : {}),
+            ...(session ? { session_id: session } : { watcher_pid: 4242 }),
           }),
         }),
       );
@@ -278,11 +278,22 @@ test("listening warns only push-capable agents that no Tower session can reach",
   }
 });
 
-test("sessionless watches wake when discussion is submitted to agent sessions", async () => {
+test("sessionless watches wait for batches addressed to them, not unsubmitted or other comments", async () => {
   const f = await fixture();
   try {
     const id = f.artifact.id,
       watches = f.w.artifacts!.watches;
+    const anonymous = await f.app.fetch(
+      new Request(`${base}/api/docs/${id}/watch`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${f.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ timeout_ms: 1, operator_kind: "user" }),
+      }),
+    );
+    expect(anonymous.status).toBe(400);
+    await f.pending();
+    const unsubmitted = watches.open(id, owner, { operator_kind: "user", watcher_pid: 7 }, 100);
+    expect(await unsubmitted.result).toEqual({ result: "timeout" });
     await f.call("sessions_declare", { target_session_id: "test-reader" });
     const reader = watches.open(
       id,
@@ -290,11 +301,10 @@ test("sessionless watches wake when discussion is submitted to agent sessions", 
       { operator_kind: "agent", session_id: "test-reader" },
       1000,
     );
-    const sessionless = watches.open(id, owner, { operator_kind: "user" }, 1000);
-    await f.pending();
-    await f.call("docs_submit", { artifact_id: id, recipients: ["test-reader"] });
-    expect(await sessionless.result).toEqual({ result: "comments" });
-    expect(await reader.result).toMatchObject({ result: "comments" });
+    const sessionless = watches.open(id, owner, { operator_kind: "user", watcher_pid: 8 }, 300);
+    const sent = await f.call("docs_submit", { artifact_id: id, recipients: ["test-reader"] });
+    expect(await reader.result).toEqual({ result: "comments", batchId: sent.batch_id });
+    expect(await sessionless.result).toEqual({ result: "timeout" });
   } finally {
     f.close();
   }

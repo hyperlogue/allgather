@@ -421,7 +421,12 @@ test("an unrelated watch leaves queued Tower delivery intact", async () => {
     const queued = await f.artifactCall<{ notification: { command_id: string } }>("docs_submit", {
       artifact_id: id,
     });
-    const watch = f.w.artifacts!.watches.open(id, f.owner, { operator_kind: "user" }, 1);
+    const watch = f.w.artifacts!.watches.open(
+      id,
+      f.owner,
+      { operator_kind: "user", watcher_pid: 1 },
+      1,
+    );
     expect((await watch.result).result).toBe("timeout");
     expect(f.w.executions.command(queued.notification.command_id).state).toBe("queued");
   } finally {

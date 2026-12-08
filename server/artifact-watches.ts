@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { ArtifactActor, ArtifactWatcher, ArtifactWatchResult } from "../shared/artifacts.ts";
 import { AppError, can, type Principal } from "../shared/contracts.ts";
 import type { Artifacts } from "./artifacts.ts";
+import { hasWatcherIdentity, watcherLabel, watcherRecipient } from "./watcher-recipients.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface ArtifactWatch {
   document: string;
+  recipient: string;
   principal: Principal;
   info: ArtifactWatcher;
   result: Promise<ArtifactWatchResult>;
@@ -24,7 +26,7 @@ export class ArtifactWatches {
     return [...this.active.values()].filter((watch) => watch.document === id);
   }
   current(id: string, session?: string) {
-    return this.all(id).find((w) => !session || w.info.actor.sessionId === session);
+    return this.all(id).find((w) => !session || w.recipient === session);
   }
   terminal(id: string): ArtifactWatchResult | null {
     if (!this.w.one("SELECT 1 FROM artifacts WHERE id=?", id)) return { result: "deleted" };
@@ -46,8 +48,21 @@ export class ArtifactWatches {
       throw new AppError("forbidden", "Watch requires artifact read and notification access", 403);
     this.w.access.require(this.w.access.artifact(id));
     this.artifacts.store.get(id);
-    if (!metadata.session_id) metadata = { ...metadata, operator_kind: "user" };
+    const { watcher_pid, watcher_name, ...operatorInput } = metadata;
+    const identity = { watcher_pid, watcher_name };
+    metadata = operatorInput.session_id
+      ? operatorInput
+      : { ...operatorInput, operator_kind: "user" };
     const operator = this.w.identify(principal, metadata);
+    if (operator.session_id && hasWatcherIdentity(identity))
+      throw new AppError("invalid_input", "Session watches cannot also name a watcher", 400);
+    const recipient = operator.session_id ?? watcherRecipient(principal, identity);
+    if (!recipient)
+      throw new AppError(
+        "invalid_input",
+        "A watch without a session needs a watcher_pid or watcher_name",
+        400,
+      );
     if (
       operator.session_id &&
       this.w.one("SELECT 1 FROM agent_sessions WHERE id=?", operator.session_id)
@@ -59,9 +74,10 @@ export class ArtifactWatches {
     let resolve!: (value: ArtifactWatchResult) => void;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const key = JSON.stringify([id, actor.sessionId]);
+    const key = JSON.stringify([id, recipient]);
     const watch: ArtifactWatch = {
       document: id,
+      recipient,
       principal,
       info: {
         id: randomUUID(),
@@ -70,6 +86,7 @@ export class ArtifactWatches {
         actor,
         connectedAt: this.w.now(),
         connectionState: "connected",
+        ...(operator.session_id ? {} : { label: watcherLabel(principal, identity) }),
       },
       result: new Promise((done) => {
         resolve = done;
@@ -106,10 +123,8 @@ export class ArtifactWatches {
     old?.finish({ result: "superseded" });
     if (timeoutMs)
       timer = setTimeout(() => watch.finish(this.terminal(id) ?? { result: "timeout" }), timeoutMs);
-    if (actor.sessionId) {
-      const pending = this.artifacts.batches.next(id, actor.sessionId, principal.id);
-      if (pending) watch.finish({ result: "comments", batchId: pending.batch_id });
-    } else if (this.artifacts.conversations.hasPending(id)) watch.finish({ result: "comments" });
+    const pending = this.artifacts.batches.next(id, recipient, principal.id);
+    if (pending) watch.finish({ result: "comments", batchId: pending.batch_id });
     return watch;
   }
   changed(name: string, input: Record<string, unknown>, actor: ArtifactActor) {
@@ -123,10 +138,8 @@ export class ArtifactWatches {
       if (name === "docs_unlisten" && actor.sessionId === watch.info.actor.sessionId)
         watch.finish({ result: "cancelled" });
       if (name === "docs_submit" || name === "docs_retry_delivery") {
-        const session = watch.info.actor.sessionId;
-        const batch = session ? this.artifacts.batches.next(id, session, watch.principal.id) : null;
+        const batch = this.artifacts.batches.next(id, watch.recipient, watch.principal.id);
         if (batch) watch.finish({ result: "comments", batchId: batch.batch_id });
-        else if (!session) watch.finish({ result: "comments" });
       }
     }
   }

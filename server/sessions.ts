@@ -7,6 +7,7 @@ import {
   type Role,
 } from "../shared/contracts.ts";
 import { inferredSessionIdentity, SessionIdentity, sessionProvider } from "./session-identity.ts";
+import { rejectWatcherSession } from "./watcher-recipients.ts";
 import { digest, uid, type Workspace } from "./workspace.ts";
 
 type Input = Record<string, unknown>;
@@ -35,6 +36,7 @@ export class Sessions {
     return r;
   }
   ensure(id: string, harness = "unknown", label?: string, projectId: string | null = null) {
+    rejectWatcherSession(id);
     const original = id;
     id = this.resolve(id);
     const existing = this.w.one<AgentSession>("SELECT * FROM agent_sessions WHERE id=?", id);

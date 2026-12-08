@@ -1,7 +1,7 @@
 import { buildArtifactPrompt, commentAttachments } from "../shared/artifact-prompt.ts";
-import type { ArtifactActor } from "../shared/artifacts.ts";
 import { AppError, type Principal } from "../shared/contracts.ts";
 import type { Artifacts } from "./artifacts.ts";
+import { isWatcherRecipient } from "./watcher-recipients.ts";
 import { uid, type Workspace } from "./workspace.ts";
 
 type Delivery = {
@@ -84,6 +84,19 @@ export class DocumentBatches {
           [version?.publishedAt ?? "", contribution ?? "", assigned ?? ""].sort().at(-1) ?? "",
       });
     }
+    for (const watch of this.docs.watches.all(id)) {
+      if (!isWatcherRecipient(watch.recipient) || !this.watching(id, watch.recipient)) continue;
+      candidates.push({
+        session_id: watch.recipient,
+        label: watch.info.label ?? watch.recipient,
+        ready: true,
+        selected: false,
+        reason: null,
+        availability: "Background watch running",
+        rank: 2,
+        activity: "",
+      });
+    }
     return candidates.sort(
       (a, b) =>
         Number(b.ready) - Number(a.ready) ||
@@ -93,22 +106,26 @@ export class DocumentBatches {
         a.session_id.localeCompare(b.session_id),
     );
   }
-  private route(id: string, session: string) {
-    this.w.access.require(this.w.access.session(session));
-    const watch = this.docs.watches.current(id, session);
-    if (
-      watch &&
+  private watching(id: string, recipient: string) {
+    const watch = this.docs.watches.current(id, recipient);
+    return watch &&
       this.w.access.run(
         watch.principal,
         (current) =>
           current.scopes.some((s) => s === "admin" || s === "artifacts:notify") &&
           current.scopes.some((s) => s === "admin" || s === "artifacts:read") &&
           this.w.access.artifact(id) &&
-          this.w.access.session(session),
+          (isWatcherRecipient(recipient) || this.w.access.session(recipient)),
       )
-    )
-      return { principal: watch.principal.id, watch: true };
-    const registered = this.docs.notifications.selected(id, session);
+      ? watch
+      : null;
+  }
+  private route(id: string, session: string) {
+    const watcher = isWatcherRecipient(session);
+    if (!watcher) this.w.access.require(this.w.access.session(session));
+    const watch = this.watching(id, session);
+    if (watch) return { principal: watch.principal.id, watch: true };
+    const registered = watcher ? null : this.docs.notifications.selected(id, session);
     if (
       registered &&
       this.docs.notifications.authorized(
@@ -166,41 +183,41 @@ export class DocumentBatches {
       notification: { ...(deliveries.length === 1 ? deliveries[0] : {}), state: "queued" },
     };
   }
-  private own(id: string, batch: string | undefined, actor: ArtifactActor, p: Principal) {
+  private own(id: string, batch: string | undefined, recipient: string | null, p: Principal) {
     this.docs.store.requireActive(id);
-    if (!actor.sessionId)
+    if (!recipient)
       throw new AppError(
         "agent_required",
-        "A batch belongs to an authenticated recipient session",
+        "A batch belongs to an authenticated recipient session or watcher",
         403,
       );
     const row = this.w.one<{ id: string; snapshot: string; state: string }>(
       "SELECT b.id,b.snapshot,r.state FROM doc_batches b JOIN doc_deliveries r ON b.id=r.batch_id WHERE b.doc_id=? AND b.id=? AND r.principal=? AND r.session_id=?",
       id,
-      batch ?? this.next(id, actor.sessionId, p.id)?.batch_id ?? "",
+      batch ?? this.next(id, recipient, p.id)?.batch_id ?? "",
       p.id,
-      actor.sessionId,
+      recipient,
     );
     if (!row) throw new AppError("not_found", "No discussion batch for this session", 404);
     return row;
   }
-  fetch(id: string, batch: string | undefined, actor: ArtifactActor, p: Principal) {
-    const row = this.own(id, batch, actor, p);
+  fetch(id: string, batch: string | undefined, recipient: string | null, p: Principal) {
+    const row = this.own(id, batch, recipient, p);
     this.w.run(
       "UPDATE doc_deliveries SET state='fetched' WHERE batch_id=? AND session_id=? AND state='queued'",
       row.id,
-      actor.sessionId,
+      recipient,
     );
     return { batch_id: row.id, ...JSON.parse(row.snapshot) };
   }
-  ack(id: string, batch: string, actor: ArtifactActor, p: Principal) {
-    const row = this.own(id, batch, actor, p);
+  ack(id: string, batch: string, recipient: string | null, p: Principal) {
+    const row = this.own(id, batch, recipient, p);
     if (!["fetched", "acknowledged"].includes(row.state))
       throw new AppError("fetch_required", "Fetch this batch before acknowledging it", 409);
     this.w.run(
       "UPDATE doc_deliveries SET state='acknowledged' WHERE batch_id=? AND session_id=?",
       batch,
-      actor.sessionId,
+      recipient,
     );
     return { batch_id: batch, acknowledged: true };
   }
@@ -211,7 +228,7 @@ export class DocumentBatches {
         "SELECT r.*,n.state transport FROM doc_deliveries r JOIN doc_batches b ON b.id=r.batch_id LEFT JOIN artifact_notifications n ON n.id=r.notification_id WHERE b.doc_id=? ORDER BY b.created_at DESC,r.session_id",
         id,
       )
-      .filter((r) => this.w.access.session(r.session_id));
+      .filter((r) => isWatcherRecipient(r.session_id) || this.w.access.session(r.session_id));
   }
   status(id: string) {
     return [
@@ -235,7 +252,7 @@ export class DocumentBatches {
     ];
   }
   retry(id: string, batch: string, session: string) {
-    this.w.access.require(this.w.access.session(session));
+    if (!isWatcherRecipient(session)) this.w.access.require(this.w.access.session(session));
     if (batch.startsWith("event_"))
       return this.docs.notifications.sendTrashNotice(id, batch, session, true);
     this.docs.store.requireActive(id);

@@ -20,6 +20,7 @@ import { DocumentBatches } from "./document-batches.ts";
 import type { PageEdit } from "./library-pages.ts";
 import { PreviewHost } from "./preview-host.ts";
 import { previewSupport } from "./preview-support.ts";
+import { hasWatcherIdentity, watcherRecipient } from "./watcher-recipients.ts";
 import { WorkerRecords } from "./worker-records.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -136,6 +137,11 @@ export class Artifacts {
     if (!op.session_id)
       throw new AppError("session_required", "Artifact mutations by an agent require session_id");
     return { role: "agent", sessionId: op.session_id };
+  }
+  private recipient(p: Principal, a: Input, actor: ArtifactActor) {
+    if (actor.sessionId && hasWatcherIdentity(a))
+      throw new AppError("invalid_input", "Session batches cannot also name a watcher", 400);
+    return actor.sessionId ?? watcherRecipient(p, a);
   }
   private register(value: unknown) {
     if (Array.isArray(value)) {
@@ -417,7 +423,12 @@ export class Artifacts {
       return this.batches.recipients(id, a.version_seq as number | undefined);
     if (name === "docs_deliveries") return this.batches.status(id);
     if (name === "docs_batch_fetch")
-      return this.batches.fetch(id, a.batch_id as string | undefined, this.actor(p, a), p);
+      return this.batches.fetch(
+        id,
+        a.batch_id as string | undefined,
+        this.recipient(p, a, this.actor(p, a)),
+        p,
+      );
     if (name === "docs_watchers") return this.notifications.watchers(id);
     if (name === "docs_viewed") return this.store.viewed(id);
     if (name === "docs_usage") {
@@ -558,7 +569,7 @@ export class Artifacts {
       case "docs_unlisten":
         return this.notifications.unlisten(id, actor);
       case "docs_batch_ack":
-        return this.batches.ack(id, String(a.batch_id), actor, p);
+        return this.batches.ack(id, String(a.batch_id), this.recipient(p, a, actor), p);
       case "docs_retry_delivery":
         return this.batches.retry(id, String(a.batch_id), String(a.recipient));
       case "docs_submit":

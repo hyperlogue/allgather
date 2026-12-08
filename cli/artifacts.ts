@@ -27,7 +27,7 @@ import {
   validateArtifactOptions,
 } from "./artifact-options.ts";
 import { stageLargeFiles } from "./artifact-upload.ts";
-import { watchArtifact } from "./artifact-watch.ts";
+import { watchArtifact, watcherIdentity } from "./artifact-watch.ts";
 import { captureFiles } from "./capture.ts";
 import { captureGitCommit, captureGitDiff, captureGitFiles } from "./capture-git.ts";
 import type { Client } from "./client.ts";
@@ -381,15 +381,14 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       : result.text +
         (Object.keys(files).length ? `\nSaved attachments: ${JSON.stringify(files)}\n` : "");
     await writeOutput(`${output}\n`);
-    if (verb === "watch" && (await detail()).state === "trashed") return false;
-    return true;
   };
-  async function receiveBatch(batch?: string) {
+  async function receiveBatch(batch?: string, watcher: Record<string, unknown> = {}) {
     const result = await client.call<
       Awaited<ReturnType<typeof fetchComments>> & { batch_id: string }
-    >("docs_batch_fetch", { artifact_id: id, batch_id: batch });
+    >("docs_batch_fetch", { artifact_id: id, batch_id: batch, ...watcher });
     await deliverComments(result);
-    if (!f["no-ack"]) await call("docs_batch_ack", { artifact_id: id, batch_id: result.batch_id });
+    if (!f["no-ack"])
+      await call("docs_batch_ack", { artifact_id: id, batch_id: result.batch_id, ...watcher });
   }
   if (
     verb === "comments" &&
@@ -403,9 +402,16 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "watch") {
-    const result = await watchArtifact(client, id, f.timeout === undefined ? 0 : Number(f.timeout));
-    if (result.result === "comments" && result.batchId) {
-      await receiveBatch(result.batchId);
+    const watcher = watcherIdentity(client);
+    const result = await watchArtifact(
+      client,
+      id,
+      f.timeout === undefined ? 0 : Number(f.timeout),
+      watcher,
+    );
+    if (result.result === "comments") {
+      if (!result.batchId) throw new Error("Watch returned comments without a discussion batch");
+      await receiveBatch(result.batchId, watcher);
       process.exitCode = 10;
       return;
     }
@@ -419,14 +425,6 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     } else if (result.result === "timeout") process.exitCode = 2;
     else if (result.result === "superseded" || result.result === "cancelled") process.exitCode = 4;
     else if (result.result === "deleted") throw new Error("Artifact was deleted while watching");
-    else {
-      try {
-        process.exitCode = (await deliverComments(await fetchComments())) ? 10 : 0;
-      } catch (error) {
-        if ((error as { status?: number }).status !== 409) throw error;
-        process.exitCode = (await detail()).state === "trashed" ? 0 : 4;
-      }
-    }
     return;
   }
   if (verb === "prompt") {

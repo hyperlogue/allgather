@@ -3,6 +3,7 @@ import { MAX_RENDERED_HEIGHT } from "../../shared/artifacts.ts";
 import type { PreviewPageContext, PreviewViewport } from "../../shared/preview-protocol.ts";
 import { normalizeRenderedText } from "../../shared/rendered-text.ts";
 import type { artifactApi } from "./artifact-api.ts";
+import type { requestHandoff } from "./handoff-request.ts";
 import type { previewThemePreference } from "./preview-theme.ts";
 import type { AnchorRect } from "./selection.ts";
 export function previewLocator(value: unknown): RenderedLocator | null {
@@ -124,7 +125,7 @@ export async function previewBridgeCall(
   value: unknown,
   context: PreviewPageContext,
   detail: ArtifactDetail,
-  api: Pick<typeof artifactApi, "addThread" | "comment" | "submit">,
+  api: Pick<typeof artifactApi, "addThread" | "comment"> & { handoff: typeof requestHandoff },
   userActivated: boolean,
   theme: ReturnType<typeof previewThemePreference>,
 ): Promise<unknown> {
@@ -152,7 +153,7 @@ export async function previewBridgeCall(
     if (value !== "light" && value !== "dark") throw new Error("Theme must be light or dark");
     return theme.set(value);
   }
-  if (method === "submit") return api.submit(context.artifactId);
+  if (method === "submit") return api.handoff(context.artifactId);
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid AllGather message");
   let input = value as Record<string, unknown>;

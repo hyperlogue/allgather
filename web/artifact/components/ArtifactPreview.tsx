@@ -18,6 +18,7 @@ import { useDarkTheme } from "../../theme.ts";
 import { artifactApi } from "../artifact-api.ts";
 import type { ArtifactRenderedPaneProps } from "../artifact-page.tsx";
 import { useArtifactUI } from "../artifact-ui-context.tsx";
+import { requestHandoff } from "../handoff-request.ts";
 import { t, useLocale } from "../i18n.ts";
 import { keysSuspended } from "../keys.ts";
 import { previewBridgeCall, previewLocator, previewSelectionPosition } from "../preview-bridge.ts";
@@ -711,7 +712,7 @@ function PreviewSession(
               state: props.detail.state,
             },
             props.detail,
-            artifactApi,
+            { ...artifactApi, handoff: requestHandoff },
             props.active !== false && navigator.userActivation?.isActive === true,
             previewThemePreference(() => localStorage, id),
           );

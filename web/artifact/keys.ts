@@ -182,8 +182,10 @@ export function useBoundKeys(): ReadonlySet<KeyId> {
 
 // Explicit palette activation uses the same live handler as its keyboard chord.
 // The caller closes the palette first so focus cleanup precedes the action.
-export function runKeyAction(id: KeyId): void {
-  handlers.get(id)?.();
+export function runKeyAction(id: KeyId): boolean {
+  const fn = handlers.get(id);
+  fn?.();
+  return !!fn;
 }
 
 let attached = false;

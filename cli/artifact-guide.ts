@@ -62,7 +62,7 @@ button.onclick = async () => {
   try {
     await allgather.createThread({ body: "Rollout plan: " + new FormData(form).get("plan"), locator: { selector: "#rollout-question" } });
     const { notification } = await allgather.submit();
-    document.querySelector("#send-status").textContent = notification.state === "none" ? "Saved. No agent is listening yet." : "Sent to the agent.";
+    document.querySelector("#send-status").textContent = notification.state === "none" ? "Saved. Not sent to an agent yet." : "Sent to the agent.";
   } catch (error) {
     document.querySelector("#send-status").textContent = error.message;
     button.disabled = false;
@@ -74,7 +74,7 @@ Rules:
 1. Start from a click or key press on a type="button" control; the preview has no native form submission. createThread, comment and submit act as the signed-in owner and are accepted only during a recent user action, so call them first and one after another.
 2. Write a body that stands alone: name the question and the chosen option by its stable value and include free text. Bodies render as Markdown.
 3. Anchor the thread with locator.selector on a unique, stable id; omit locator for the whole page.
-4. Call submit() last. It sends every pending comment on the artifact, exactly as the workspace Submit button does.
+4. Call submit() last. It opens the workspace Send to agents picker, where the human chooses which agent sessions receive every pending comment on the artifact.
 5. Disable the control while calls run; every createThread call creates a new thread.
 6. Show each rejection's message in the page and re-enable the control for retry.
 Use one thread per independent question, or one thread for a single decision. Add to an existing thread with comment({ threadId, body }).
@@ -84,7 +84,7 @@ readAsset(path) -> a Blob of the published file in this version. bindImage(img, 
 getContext() -> {artifactId, versionSeq, path, resourceRoot, representation, state}; enable input only while state is active.
 getThreads() -> every thread on the artifact: {id, status open|resolved, target, createdAt, updatedAt, comments[{id, author {role human|agent, sessionId}, body, createdAt, sentAt}]}.
 createThread({body, locator?}) -> the new thread. comment({threadId, body}) -> the new comment. Exactly these keys; body is 1 to 1,048,576 characters. locator takes selector with optional shadowHosts, ancestors, quote, prefix, suffix, route (starting with ? or #) and viewport.
-submit() -> {notification: {state}}; sent or queued when you were notified, none when no agent is listening. It rejects when delivery fails and leaves comments pending.
+submit() -> {notification: {state}}; sent or queued once the human sends from the picker, none when they close it without sending, which leaves comments pending. It rejects when the workspace cannot open the picker.
 subscribe(listener) calls listener() after workspace updates; read getThreads() again inside it to restore answered questions and show agent replies.
 isCommentMode() returns a boolean immediately; onCommentModeChange(listener) calls listener(on) when the mode changes. Both return immediately; subscriptions return an unsubscribe function.
 Keep unsent draft state in localStorage.

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { call } from "../../api.ts";
 import { copyText } from "../clipboard.ts";
+import { settleHandoff } from "../handoff-request.ts";
 import { Button } from "../ui.tsx";
 import type { useArtifactHandoff } from "../useArtifactHandoff.ts";
 
@@ -58,6 +59,7 @@ function Picker({
     dialog?.showModal();
     return () => dialog?.close();
   }, [dialog]);
+  useEffect(() => () => settleHandoff(doc), [doc]);
   const qc = useQueryClient();
   const options = useQuery({
     queryKey: ["doc-recipients", doc, handoff.version],
@@ -76,7 +78,8 @@ function Picker({
   async function send() {
     setBusy(true);
     try {
-      await handoff.send(selected);
+      const outcome = await handoff.send(selected);
+      if (outcome) settleHandoff(doc, outcome);
       await qc.invalidateQueries({ queryKey: ["doc-deliveries", doc] });
     } catch (e) {
       setError(String(e));

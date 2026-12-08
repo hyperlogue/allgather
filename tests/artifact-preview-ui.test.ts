@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { artifactGuide } from "../cli/artifact-guide.ts";
 import type { ArtifactDetail, ArtifactThread } from "../shared/artifacts.ts";
 import { artifactMarkerTargets } from "../web/artifact/artifact-navigation.ts";
+import { requestHandoff, settleHandoff } from "../web/artifact/handoff-request.ts";
 import { createPreviewAssets } from "../web/artifact/preview-assets.ts";
+import { previewBridgeCall } from "../web/artifact/preview-bridge.ts";
 import { previewLinkAction } from "../web/artifact/preview-links.ts";
 
 const thread = (id: string, status: ArtifactThread["status"]) =>
@@ -99,6 +101,7 @@ test("artifact guides document native page loading, blocked frames, and the page
     "/r3/utility.js or style .r3-comment-mode keep working",
     "createThread",
     "submit()",
+    "Send to agents picker",
     "isCommentMode()",
     "onCommentModeChange",
     "allgather-comment-mode",
@@ -167,4 +170,50 @@ test("page assets are ordinary same-origin addresses under the version", async (
   } finally {
     globalThis.fetch = direct;
   }
+});
+
+test("page utility submit lets the human choose recipients in the Send to agents picker", async () => {
+  const context = {
+    artifactId: "doc_handoff",
+    versionSeq: 1,
+    path: "index.html",
+    resourceRoot: "/",
+    representation: "rendered" as const,
+    state: "active" as const,
+  };
+  const submitted: unknown[] = [],
+    opened: string[] = [];
+  const api = {
+    addThread: async () => {
+      throw new Error("unused");
+    },
+    comment: async () => {
+      throw new Error("unused");
+    },
+    submit: async (...args: unknown[]) => {
+      submitted.push(args);
+      throw new Error("Invalid artifact request");
+    },
+    handoff: (id: string) => {
+      opened.push(id);
+      return requestHandoff(id, () => true);
+    },
+  };
+  const theme = { get: () => null, set: () => {} };
+  const call = () => previewBridgeCall("submit", undefined, context, detail([]), api, true, theme);
+  const sent = call();
+  settleHandoff("doc_handoff", { notification: { state: "sent" } });
+  expect(await sent).toEqual({ notification: { state: "sent" } });
+  expect(opened).toEqual(["doc_handoff"]);
+  expect(submitted).toEqual([]);
+  const closed = call();
+  settleHandoff("doc_other", { notification: { state: "sent" } });
+  settleHandoff("doc_handoff", { notification: { state: "none" } });
+  expect(await closed).toEqual({ notification: { state: "none" } });
+  const first = requestHandoff("doc_handoff", () => true),
+    second = requestHandoff("doc_handoff", () => true);
+  expect(await first).toEqual({ notification: { state: "none" } });
+  settleHandoff("doc_handoff", { notification: { state: "queued" } });
+  expect(await second).toEqual({ notification: { state: "queued" } });
+  await expect(requestHandoff("doc_handoff", () => false)).rejects.toThrow("Send to agents");
 });

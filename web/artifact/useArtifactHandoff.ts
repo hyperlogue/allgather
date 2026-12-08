@@ -1,6 +1,10 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { type ArtifactDetail, hasUnsentArtifactThread } from "../../shared/artifacts.ts";
+import {
+  type ArtifactDetail,
+  type ArtifactNotification,
+  hasUnsentArtifactThread,
+} from "../../shared/artifacts.ts";
 import { call } from "../api.ts";
 import { useArtifactDraftCount } from "./artifact-drafts.ts";
 import { useDiscussionHandoffReceipt } from "./artifact-handoff.ts";
@@ -63,10 +67,11 @@ export function useArtifactHandoff(detail: ArtifactDetail, version?: number | nu
         const snapshot = receipt.begin();
         if (!snapshot)
           throw new Error(t("useArtifactHandoff.pendingCommentsAreStillLoadingTryAgain"));
-        const result = await call<{ notification: { state: string; error?: string } }>(
-          "docs_submit",
-          { artifact_id: detail.id, recipients, operation_key: crypto.randomUUID() },
-        );
+        const result = await call<{ notification: ArtifactNotification }>("docs_submit", {
+          artifact_id: detail.id,
+          recipients,
+          operation_key: crypto.randomUUID(),
+        });
         if (result.notification.state !== "sent" && result.notification.state !== "queued")
           throw new Error(
             result.notification.state === "failed"
@@ -78,6 +83,7 @@ export function useArtifactHandoff(detail: ArtifactDetail, version?: number | nu
           "Notification submitted. Check the delivery details above the artifact; model processing is unconfirmed.",
         );
         showSent();
+        return result;
       }
     },
     onSettled: () =>

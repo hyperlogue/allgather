@@ -1,8 +1,7 @@
+import { documentIdPattern } from "../../shared/library.ts";
 export type PreviewLinkAction =
   | { kind: "artifact"; id: string; href: string }
   | { kind: "open"; href: string; confirm: boolean };
-
-const artifactId = /^doc_[A-Za-z0-9]{22}$/;
 
 function artifactLink(url: URL): { id: string; href: string } | null {
   const workspace = /^\/doc\/([^/]+)\/?$/.exec(url.pathname);
@@ -13,12 +12,12 @@ function artifactLink(url: URL): { id: string; href: string } | null {
     } catch {
       return null;
     }
-    if (!artifactId.test(id)) return null;
+    if (!documentIdPattern.test(id)) return null;
     return { id, href: `/doc/${id}${url.search}${url.hash}` };
   }
   if (url.pathname !== "/" || url.searchParams.get("view") !== "library") return null;
   const id = url.searchParams.get("doc");
-  if (!id || !artifactId.test(id)) return null;
+  if (!id || !documentIdPattern.test(id)) return null;
   const version = url.searchParams.get("version");
   const search = version ? `?${new URLSearchParams({ version })}` : "";
   return { id, href: `/doc/${id}${search}${url.hash}` };

@@ -1,4 +1,5 @@
 import { AppError, can, type Principal, type Relation } from "../shared/contracts.ts";
+import { documentIdPattern } from "../shared/library.ts";
 import { uid, type Workspace } from "./workspace.ts";
 export interface Entity {
   id: string;
@@ -20,6 +21,11 @@ export class Graph {
     id = this.w.sessions.resolve(id);
     const e = this.w.one<Entity>("SELECT * FROM entities WHERE id=?", id);
     if (e) {
+      if (
+        (e.kind === "artifact" || e.kind === "artifact_version") &&
+        !documentIdPattern.test(id.split("@")[0])
+      )
+        throw new AppError("not_found", "Document not found", 404);
       if (e.kind === "session_event") {
         const body = this.w.one<{ deleted_at: string | null }>(
           "SELECT deleted_at FROM session_event_content WHERE id=?",

@@ -24,6 +24,7 @@ import type {
   ArtifactVersion,
 } from "../shared/artifacts.ts";
 import type { LibraryFilter } from "../shared/library.ts";
+import { documentIdPattern } from "../shared/library.ts";
 import { ArtifactAttachments } from "./artifact-attachments.ts";
 import { nowIso } from "./artifact-clock.ts";
 import { ArtifactProjects } from "./artifact-projects.ts";
@@ -262,6 +263,7 @@ export class ArtifactStore {
   }
 
   get(id: string): Artifact {
+    if (!documentIdPattern.test(id)) throw new ArtifactError("Document not found", 404);
     if (this.access && !this.access.artifact(id))
       throw new ArtifactError("Artifact access is not granted", 403);
     const row = this.db
@@ -382,7 +384,7 @@ export class ArtifactStore {
         `SELECT id FROM artifacts ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY updated_at DESC, id`,
       )
       .all(...args)
-      .filter(({ id }) => !this.access || this.access.artifact(id))
+      .filter(({ id }) => documentIdPattern.test(id) && (!this.access || this.access.artifact(id)))
       .map(({ id }) => this.get(id));
   }
 
@@ -460,6 +462,7 @@ export class ArtifactStore {
   }
 
   private versionRow(id: string, seq: number): VersionRow {
+    if (!documentIdPattern.test(id)) throw new ArtifactError("Document not found", 404);
     requireSequence(seq);
     const row = this.db
       .query<VersionRow, [string, number]>(

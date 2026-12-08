@@ -388,7 +388,7 @@ export class Artifacts {
         this.store.list({
           ...filter,
           state: a.state as "active" | "trashed" | undefined,
-          kind: a.kind as "files" | "html" | "diff" | undefined,
+          kind: a.kind as "files" | "html" | "diff" | "page" | undefined,
           projectIds: this.w.projectScope(a) ?? undefined,
           meta: a.meta as Record<string, string> | undefined,
         }),
@@ -429,7 +429,7 @@ export class Artifacts {
         ...filter,
         q: String(a.query),
         projects: this.w.projectScope(a) ?? undefined,
-        kind: a.kind as "files" | "html" | "diff" | undefined,
+        kind: a.kind as "files" | "html" | "diff" | "page" | undefined,
         state: a.state as "active" | "trashed" | undefined,
         history: a.history as "latest" | "all",
         type: a.type as "all" | "content" | "conversation",
@@ -598,8 +598,8 @@ export class Artifacts {
     this.sweeper = undefined;
   }
   async sweep() {
-    const expired = this.w.all<{ id: string; purge_after: string }>(
-      "SELECT id,purge_after FROM artifacts WHERE state='trashed' AND purge_after <= ? ORDER BY purge_after,id LIMIT 100",
+    const expired = this.w.all<{ id: string; trashed_at: string; purge_after: string }>(
+      "SELECT id,trashed_at,purge_after FROM artifacts WHERE state='trashed' AND purge_after <= ? ORDER BY purge_after,id LIMIT 100",
       this.w.now(),
     );
     for (const row of expired) {
@@ -612,6 +612,16 @@ export class Artifacts {
         },
         { id: "library-retention", kind: "owner", scopes: ["docs:purge"] },
         () => {
+          if (
+            !this.w.one(
+              "SELECT 1 FROM artifacts WHERE id=? AND state='trashed' AND trashed_at=? AND purge_after=? AND purge_after<=?",
+              row.id,
+              row.trashed_at,
+              row.purge_after,
+              this.w.now(),
+            )
+          )
+            return { deleted: false, id: row.id };
           this.store.delete(row.id);
           return { deleted: true, id: row.id };
         },

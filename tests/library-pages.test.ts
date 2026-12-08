@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Block } from "@blocknote/core";
 import * as Y from "yjs";
-import { openDatabase } from "../server/storage.ts";
+import { openDatabase, writeDatabaseSnapshot } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { ArtifactThread } from "../shared/artifacts.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
@@ -149,6 +149,49 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
     );
     await call("docs_delete", args);
     expect(w.artifacts!.store.version(copy.replacementId, 1).kind).toBe("page");
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test("restart and backup preserve the working Page independently of an older snapshot", async () => {
+  const root = mkdtempSync(join(tmpdir(), "page-backup-")),
+    file = join(root, "live.sqlite"),
+    snapshot = join(root, "backup.sqlite");
+  let db = openDatabase(file);
+  const owner: Principal = { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] };
+  const open = () => new Workspace(db, undefined, undefined, { dataDir: root });
+  let w = open();
+  const write = (name: Operation, args: Record<string, unknown>) =>
+    w.dispatch(name, { operation_key: crypto.randomUUID(), ...args }, owner);
+  try {
+    const { id } = (await write("docs_create", { kind: "page" })) as { id: string };
+    const args = { artifact_id: id };
+    await write("docs_snapshot", { ...args, expected_revision: 0 });
+    const v1 = w.artifacts!.store.pages.read(id, 1);
+    const restored = (await write("docs_restore_snapshot", {
+      ...args,
+      expected_revision: 0,
+      version_seq: 1,
+    })) as { revision: number };
+    expect(restored.revision).toBe(1);
+    await write("docs_page_edit", {
+      ...args,
+      expected_revision: 1,
+      edits: [{ op: "update", id: v1.blocks[0].id, block: { content: "After snapshot" } }],
+    });
+    const current = w.artifacts!.store.pages.read(id);
+    writeDatabaseSnapshot(db, snapshot);
+    for (const path of [file, snapshot]) {
+      db.close();
+      db = openDatabase(path);
+      w = open();
+      expect(w.artifacts!.store.pages.read(id)).toEqual(current);
+      expect(w.artifacts!.store.pages.read(id, 1)).toEqual(v1);
+      await expect(
+        w.dispatch("docs_get", { artifact_id: id.replace("doc_", "artifact_") }, owner),
+      ).rejects.toThrow("Document not found");
+    }
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

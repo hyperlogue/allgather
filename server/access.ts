@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AppError, type Operation, type Principal } from "../shared/contracts.ts";
+import { documentIdPattern } from "../shared/library.ts";
 import { effectiveScopes } from "../shared/permissions.ts";
 import {
   noResources,
@@ -76,6 +77,7 @@ export class Access {
       .get(resolved, ...scope.args);
   }
   artifact(id: string) {
+    if (!documentIdPattern.test(id)) return false;
     const row = this.row<{ project_id: string | null }>(
       "SELECT project_id FROM artifacts WHERE id=?1 UNION ALL SELECT project_id FROM entities WHERE id=?1 AND kind='artifact' AND deleted_at IS NOT NULL LIMIT 1",
       id,

@@ -6,8 +6,10 @@ import "@blocknote/react/style.css";
 import { useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import * as Y from "yjs";
-import type { ArtifactVersion } from "../shared/artifacts.ts";
+import type { ArtifactDetail, ArtifactVersion } from "../shared/artifacts.ts";
+import { documentIdPattern } from "../shared/library.ts";
 import { call } from "./api.ts";
+import { LinkTarget } from "./context.tsx";
 import { registerPageSync } from "./page-sync.ts";
 
 function encode(bytes: Uint8Array) {
@@ -59,6 +61,8 @@ export function LibraryPage({
     [status, setStatus] = useState("Opening Page…"),
     [busy, setBusy] = useState(false),
     [label, setLabel] = useState(""),
+    [refTarget, setRefTarget] = useState(""),
+    [linkOpen, setLinkOpen] = useState(false),
     [drafts, setDrafts] = useState<Block[]>([]),
     [reload, setReload] = useState(0);
   const editable = active && seq === null,
@@ -273,6 +277,52 @@ export function LibraryPage({
           </>
         )}
       </div>
+      {editable && ready && (
+        <button type="button" className="px-2" onClick={() => setLinkOpen((v) => !v)}>
+          Link document
+        </button>
+      )}
+      {editable && linkOpen && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const [target, version] = refTarget.split("@");
+            if (!documentIdPattern.test(target)) {
+              setStatus("Enter a document ID");
+              return;
+            }
+            try {
+              const ref = await call<ArtifactDetail>("docs_get", { artifact_id: target });
+              if (version && !ref.versions.some((v) => String(v.seq) === version))
+                throw new Error("Choose a saved version");
+              const title = (ref.title || "Untitled document") + (version ? ` · v${version}` : "");
+              editor.insertBlocks(
+                [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "link",
+                        href: `/doc/${target}${version ? `?version=${version}` : ""}`,
+                        content: title,
+                      },
+                    ],
+                  },
+                ],
+                editor.getTextCursorPosition().block,
+                "after",
+              );
+              setRefTarget("");
+              setLinkOpen(false);
+            } catch (e) {
+              setStatus(String(e));
+            }
+          }}
+        >
+          <LinkTarget target={refTarget} setTarget={setRefTarget} />
+          <button type="submit">Insert document link</button>
+        </form>
+      )}
       {editable && ready && (
         <label>
           Add block{" "}

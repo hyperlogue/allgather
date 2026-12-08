@@ -162,12 +162,12 @@ export class LibraryPages {
       });
     return row;
   }
-  private save(id: string, row: Row, doc: Y.Doc) {
+  private save(id: string, row: Row, doc: Y.Doc, advance = false) {
     const bytes = Buffer.from(Y.encodeStateAsUpdate(doc));
     if (bytes.length > maxBytes)
       throw new AppError("page_limit", "The shared Page exceeds 4 MiB", 413);
     validate(editor().yDocToBlocks(doc));
-    const changed = !bytes.equals(row.state);
+    const changed = advance || !bytes.equals(row.state);
     if (changed) {
       this.db
         .query("UPDATE document_pages SET revision=revision+1,state=? WHERE document_id=?")
@@ -254,7 +254,7 @@ export class LibraryPages {
       snapshot = this.row(id, seq),
       doc = load(working.state);
     this.replace(doc, editor().yDocToBlocks(load(snapshot.state)));
-    return this.save(id, working, doc);
+    return this.save(id, working, doc, true);
   }
   copy(source: string, seq: number, destination: string) {
     const row = this.row(source, seq);

@@ -126,8 +126,7 @@ export class ArtifactWatches {
         const session = watch.info.actor.sessionId;
         const batch = session ? this.artifacts.batches.next(id, session, watch.principal.id) : null;
         if (batch) watch.finish({ result: "comments", batchId: batch.batch_id });
-        else if (!session && this.artifacts.conversations.hasPending(id))
-          watch.finish({ result: "comments" });
+        else if (!session) watch.finish({ result: "comments" });
       }
     }
   }

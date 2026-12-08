@@ -277,3 +277,25 @@ test("listening warns only push-capable agents that no Tower session can reach",
     f.close();
   }
 });
+
+test("sessionless watches wake when discussion is submitted to agent sessions", async () => {
+  const f = await fixture();
+  try {
+    const id = f.artifact.id,
+      watches = f.w.artifacts!.watches;
+    await f.call("sessions_declare", { target_session_id: "test-reader" });
+    const reader = watches.open(
+      id,
+      owner,
+      { operator_kind: "agent", session_id: "test-reader" },
+      1000,
+    );
+    const sessionless = watches.open(id, owner, { operator_kind: "user" }, 1000);
+    await f.pending();
+    await f.call("docs_submit", { artifact_id: id, recipients: ["test-reader"] });
+    expect(await sessionless.result).toEqual({ result: "comments" });
+    expect(await reader.result).toMatchObject({ result: "comments" });
+  } finally {
+    f.close();
+  }
+});

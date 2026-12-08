@@ -64,7 +64,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   doc thread-edit THREAD --input FILE | thread-source THREAD | thread-delete THREAD
   doc comment-show COMMENT | comment-edit COMMENT --body TEXT
   doc claim THREAD ... | release THREAD ... | reanchor ID --input FILE
-  doc trash ID [--body TEXT] | keep-latest ID [--expected-seq N] | restore ID | delete ID | listen ID | unlisten ID
+  doc trash ID [--body TEXT] | keep-latest ID [--expected-seq N] [--revision N] [--snapshot-current] | restore ID | delete ID | listen ID | unlisten ID
   doc page ID | page-edit ID --revision N --input FILE | snapshot ID --revision N
   doc tags [--prefix BRANCH] | tag ID --tag TAG [--remove] | list [--tag-prefix TEXT]
   doc submit ID --recipient SESSION [--recipient SESSION ...] | deliveries ID | watchers ID | stat | gc [--apply]

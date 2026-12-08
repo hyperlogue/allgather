@@ -8,6 +8,7 @@ import { IndexeddbPersistence } from "y-indexeddb";
 import * as Y from "yjs";
 import type { ArtifactVersion } from "../shared/artifacts.ts";
 import { call } from "./api.ts";
+import { registerPageSync } from "./page-sync.ts";
 
 function encode(bytes: Uint8Array) {
   let s = "";
@@ -129,6 +130,7 @@ export function LibraryPage({
         flight = undefined;
       }));
     synchronize.current = sync;
+    const unregister = editable ? registerPageSync(id, sync) : undefined;
     const run = () => {
       void sync().catch((e) => {
         if (live)
@@ -145,6 +147,7 @@ export function LibraryPage({
     window.addEventListener("online", run);
     return () => {
       live = false;
+      unregister?.();
       clearInterval(timer);
       window.removeEventListener("online", run);
       void persistence?.destroy();

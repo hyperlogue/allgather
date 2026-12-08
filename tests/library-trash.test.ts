@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { Artifact } from "../shared/artifacts.ts";
+import type { Artifact, ArtifactDetail } from "../shared/artifacts.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
@@ -48,6 +48,15 @@ test("keeping the latest publication makes an independent copy and honors the or
     expect(w.graph.relations(review.id)).toContainEqual(
       expect.objectContaining({ type: "references", target_id: `${a.id}@1` }),
     );
+    const thread = await call<{ id: string }>("doc_threads_add", {
+      artifact_id: a.id,
+      input: { body: "Check wording", target: { kind: "artifact" } },
+    });
+    const get = (id: string) =>
+      w.dispatch("docs_get", { artifact_id: id }, actor) as Promise<ArtifactDetail>;
+    expect((await get(a.id)).openWork?.map((item) => item.id).sort()).toEqual(
+      [review.id, thread.id].sort(),
+    );
     const request = { artifact_id: a.id, expected_seq: 2, operation_key: "copy-v2" };
     const result = await call<{ replacementId: string }>("docs_keep_latest", request);
     expect(await call<typeof result>("docs_keep_latest", request)).toEqual(result);
@@ -75,6 +84,9 @@ test("keeping the latest publication makes an independent copy and honors the or
     expect(w.artifacts!.usage.gc({ dryRun: true }).candidates.map((v) => v.id)).toEqual([a.id]);
     await w.artifacts!.sweep();
     expect(w.graph.entity(a.id).deleted_at).toBeTruthy();
+    const links = (await get(result.replacementId)).originalWork;
+    expect(links).toContainEqual(expect.objectContaining({ id: thread.id, deleted: true }));
+    expect(links).toContainEqual(expect.objectContaining({ id: review.id, deleted: false }));
     const file = store.files(result.replacementId, 1)[0];
     expect((await w.blobs!.read(file.hash)).toString()).toBe("second");
   } finally {

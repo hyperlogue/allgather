@@ -306,7 +306,16 @@ export interface ArtifactLifecycleEvent {
   comment: ArtifactComment | null;
   createdAt: string;
 }
+export interface DocumentWorkLink {
+  id: string;
+  label: string;
+  kind: "task" | "artifact_thread";
+  deleted: boolean;
+}
 export interface ArtifactDetail extends Artifact {
+  pageRevisions?: { current: number; saved: number | null };
+  openWork?: DocumentWorkLink[];
+  originalWork?: DocumentWorkLink[];
   trashRetentionDays: number;
   // Optional cursor for bounded incremental reads; invalid after server restart.
   syncCursor?: string;

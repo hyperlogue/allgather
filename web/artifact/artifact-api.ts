@@ -104,11 +104,18 @@ export const artifactApi = {
     }),
   attachment: (artifactId: string, id: string) =>
     client().request("GET", attachmentPath(artifactId, id)),
-  keepLatest: (id: string, expectedSeq: number, operationKey: string, comment: string) =>
+  keepLatest: (
+    id: string,
+    expectedSeq: number,
+    operationKey: string,
+    comment: string,
+    expectedRevision?: number,
+    snapshotCurrent = false,
+  ) =>
     client().json<ArtifactLifecycleResponse & { replacementId: string }>(
       "POST",
       `${artifactApiPath(id)}/keep-latest`,
-      { expectedSeq, operationKey, comment },
+      { expectedSeq, operationKey, comment, expectedRevision, snapshotCurrent },
     ),
   bulkTrash: (body: Omit<ArtifactBulkTrashBody, "actor">) =>
     client().json<ArtifactBulkTrashResponse>("POST", "/api/docs/trash", {

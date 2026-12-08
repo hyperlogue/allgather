@@ -189,7 +189,10 @@ export function artifactApi(
     json(
       service.store.list({
         state: c.req.query("state") as "active" | "trashed" | undefined,
-        kind: c.req.query("kind") as "files" | "html" | "diff" | undefined,
+        kind: c.req.query("kind") as "files" | "html" | "diff" | "page" | undefined,
+        tag: c.req.query("tag"),
+        tag_prefix: c.req.query("tag_prefix"),
+        untagged: c.req.query("untagged") === "true",
         projectId: c.req.query("project"),
       }),
     ),
@@ -199,7 +202,7 @@ export function artifactApi(
       c.req.raw,
       c.req.query("view") === "summary"
         ? service.store.get(param(c, "id"))
-        : service.detail(param(c, "id")),
+        : service.detail(param(c, "id"), principal(c)),
     ),
   );
   get("/api/projects", () => json(service.store.projects()));
@@ -244,7 +247,13 @@ export function artifactApi(
       await write(
         c,
         "docs_keep_latest",
-        { artifact_id: param(c, "id"), expected_seq: b.expectedSeq, comment: b.comment },
+        {
+          artifact_id: param(c, "id"),
+          expected_seq: b.expectedSeq,
+          expected_revision: b.expectedRevision,
+          snapshot_current: b.snapshotCurrent,
+          comment: b.comment,
+        },
         b,
       ),
     );

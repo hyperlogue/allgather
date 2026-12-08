@@ -67,7 +67,15 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
       }),
     ).rejects.toThrow("Unknown block");
     expect((await read()).revision).toBe(current.revision);
-    await call("docs_snapshot", { ...args, expected_revision: current.revision });
+    for (let i = 0; i < 2; i++)
+      expect(
+        (
+          await call<{ seq: number }>("docs_snapshot", {
+            ...args,
+            expected_revision: current.revision,
+          })
+        ).seq,
+      ).toBe(1);
     await call("docs_page_edit", {
       ...args,
       expected_revision: current.revision,
@@ -80,14 +88,37 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
       version_seq: 1,
     });
     expect((await read()).blocks).toEqual(current.blocks);
+    await expect(
+      call("docs_keep_latest", {
+        ...args,
+        expected_seq: 1,
+        expected_revision: current.revision,
+        snapshot_current: true,
+      }),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(w.artifacts?.store.get(id).state).toBe("active");
     const copy = await call<{ replacementId: string }>("docs_keep_latest", {
       ...args,
       expected_seq: 1,
+      expected_revision: (await read()).revision,
     });
     expect(
       (await call<{ blocks: Block[] }>("docs_page_get", { artifact_id: copy.replacementId }))
         .blocks,
     ).toEqual(current.blocks);
+    const fresh = await call<{ id: string }>("docs_create", { kind: "page" });
+    const req = {
+      artifact_id: fresh.id,
+      expected_seq: 0,
+      expected_revision: 0,
+      snapshot_current: true,
+      operation_key: "keep-first",
+    };
+    const captured = await call<{ replacementId: string }>("docs_keep_latest", req);
+    expect(await call<typeof captured>("docs_keep_latest", req)).toEqual(captured);
+    expect(w.artifacts?.store.version(fresh.id, 1).contentHash).toEqual(
+      w.artifacts?.store.version(captured.replacementId, 1).contentHash,
+    );
     await call("docs_delete", args);
     expect(w.artifacts!.store.version(copy.replacementId, 1).kind).toBe("page");
   } finally {

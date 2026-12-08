@@ -611,17 +611,19 @@ export const operations = {
     z.object({
       ...key,
       artifact_id: id,
-      expected_seq: z.number().int().positive(),
+      expected_seq: z.number().int().nonnegative(),
+      expected_revision: z.number().int().nonnegative().optional(),
+      snapshot_current: z.boolean().default(false),
       comment: note.optional(),
     }),
     "docs:purge",
-    "Keep the latest publication as version one of a new document and move the original to Trash.",
+    "Preserve the latest version in a fresh document and trash the original. A Page requires its current expected_revision. Set snapshot_current to capture its working state first. Use expected_seq 0 for an unsnapshotted Page.",
     true,
   ),
   docs_restore: spec(
     z.object({ ...key, artifact_id: id }),
     "docs:manage",
-    "Restore a Trash operationed artifact.",
+    "Recover a document from Trash.",
     true,
   ),
   docs_files: spec(

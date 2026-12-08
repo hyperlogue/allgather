@@ -36,7 +36,7 @@ const commands: Record<string, string> = {
   "page-edit": "input revision",
   snapshot: "revision label",
   "restore-snapshot": "version revision",
-  "keep-latest": "expected-seq",
+  "keep-latest": "expected-seq revision snapshot-current",
   restore: "",
   delete: "",
   listen: "mode",

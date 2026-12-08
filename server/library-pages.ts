@@ -112,6 +112,13 @@ export class LibraryPages {
       vector: Buffer.from(Y.encodeStateVector(doc)).toString("base64"),
     };
   }
+  revisions(id: string) {
+    return this.db
+      .query<{ current: number; saved: number | null }, [string]>(
+        "SELECT revision AS current,(SELECT revision FROM page_snapshots WHERE document_id=p.document_id ORDER BY seq DESC LIMIT 1) AS saved FROM document_pages p WHERE document_id=?",
+      )
+      .get(id);
+  }
   private working(id: string, expected?: number) {
     this.store.requireActive(id);
     const row = this.row(id);
@@ -184,6 +191,12 @@ export class LibraryPages {
   snapshot(id: string, expected: number, actor: ArtifactActor, key: string, label?: string) {
     const row = this.working(id, expected),
       now = this.clock();
+    const previous = this.db
+      .query<{ seq: number }, [string, number]>(
+        "SELECT seq FROM page_snapshots WHERE document_id=? AND revision=? ORDER BY seq DESC LIMIT 1",
+      )
+      .get(id, expected);
+    if (previous) return this.store.version(id, previous.seq);
     const { seq } = this.db
       .query<{ seq: number }, [string, string]>(
         "UPDATE artifacts SET next_seq=next_seq+1,updated_at=? WHERE id=? RETURNING next_seq-1 AS seq",

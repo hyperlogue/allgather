@@ -6,6 +6,7 @@ import type {
   ArtifactVersion,
 } from "../../../shared/artifacts.ts";
 import { formatBytes } from "../../../shared/format-bytes.ts";
+import { syncOpenPage } from "../../page-sync.ts";
 import { useOptimisticArtifact } from "../artifact-thread-status.ts";
 import { useArtifactClient, useArtifactUI } from "../artifact-ui-context.tsx";
 import { getLanguageTag, useTranslation } from "../i18n.ts";
@@ -155,7 +156,11 @@ export function ArtifactTrashDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState("");
   const [copy, setCopy] = useState(false);
-  const [seq] = useState(detail.latestVersion?.seq);
+  const [source, setSource] = useState(detail);
+  const [snapshotCurrent, setSnapshotCurrent] = useState(!detail.latestVersion);
+  const [loading, setLoading] = useState(detail.kind === "page");
+  const [loadError, setLoadError] = useState("");
+  const seq = source.latestVersion?.seq ?? 0;
   const artifactId = detail.id;
   const [operationKey] = useState(() => crypto.randomUUID());
   const request = useRef<{
@@ -169,6 +174,23 @@ export function ArtifactTrashDialog({
     node?.showModal();
     return () => node?.close();
   }, []);
+  useEffect(() => {
+    if (detail.kind !== "page") return;
+    let live = true;
+    void syncOpenPage(artifactId)
+      .then(() => artifactApi.detail(artifactId))
+      .then((fresh) => {
+        if (live) {
+          setSource(fresh);
+          setSnapshotCurrent(!fresh.latestVersion);
+        }
+      })
+      .catch((e) => live && setLoadError(String(e)))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [artifactId, artifactApi, detail.kind]);
   const trash = useMutation({
     mutationFn: () => {
       // A lost response retries exactly the original transition and message.
@@ -178,8 +200,15 @@ export function ArtifactTrashDialog({
         },
         operationKey,
       };
-      if (copy && seq)
-        return artifactApi.keepLatest(artifactId, seq, operationKey, request.current.comment.body);
+      if (copy)
+        return artifactApi.keepLatest(
+          artifactId,
+          seq,
+          operationKey,
+          request.current.comment.body,
+          source.pageRevisions?.current,
+          detail.kind === "page" && snapshotCurrent,
+        );
       return artifactApi.lifecycle(artifactId, { event: "trashed", ...request.current });
     },
     onSuccess: (result) => {
@@ -219,7 +248,7 @@ export function ArtifactTrashDialog({
           {t("header.optionallyLeaveAMessageForTheCurrent")}
         </p>
         <p>{t("header.trashRetention", { days: detail.trashRetentionDays })}</p>
-        {seq && (
+        {(seq > 0 || detail.kind === "page") && (
           <label className="flex gap-2">
             <input
               type="checkbox"
@@ -227,9 +256,47 @@ export function ArtifactTrashDialog({
               checked={copy}
               onChange={(e) => setCopy(e.target.checked)}
             />
-            {t("header.keepLatest", { seq })}
+            {detail.kind === "page" ? "Keep a copy as a new Page" : t("header.keepLatest", { seq })}
           </label>
         )}
+        {copy && detail.kind === "page" && (
+          <fieldset disabled={loading || trash.isPending || !!request.current}>
+            <legend>Page content to keep</legend>
+            {seq > 0 && (
+              <label className="block">
+                <input
+                  type="radio"
+                  name="copy-source"
+                  checked={!snapshotCurrent}
+                  onChange={() => setSnapshotCurrent(false)}
+                />{" "}
+                Keep snapshot v{seq} · revision {source.pageRevisions?.saved}
+              </label>
+            )}
+            <label className="block">
+              <input
+                type="radio"
+                name="copy-source"
+                checked={snapshotCurrent}
+                onChange={() => setSnapshotCurrent(true)}
+              />{" "}
+              Snapshot current edits and keep · revision {source.pageRevisions?.current}
+            </label>
+          </fieldset>
+        )}
+        {copy && !!source.openWork?.length && (
+          <div>
+            <h3>Work that stays on the original</h3>
+            <ul>
+              {source.openWork.map((item) => (
+                <li key={item.id}>
+                  {item.kind === "task" ? "Review task" : "Open thread"} · {item.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {loadError && <p role="alert">{loadError}</p>}
         <textarea
           aria-label={t("header.trashCommentOptional")}
           placeholder={t("header.commentForTheAgentOptional")}
@@ -254,7 +321,11 @@ export function ArtifactTrashDialog({
           <Button type="button" disabled={trash.isPending} onClick={onCancel}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={trash.isPending}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={trash.isPending || (copy && (loading || !!loadError))}
+          >
             {trash.isPending
               ? t("header.trashing")
               : trash.error

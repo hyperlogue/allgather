@@ -5,6 +5,7 @@ import {
   type ArtifactCommentAcknowledgment,
   type ArtifactDetail,
   artifactAgentIds,
+  type DocumentWorkLink,
 } from "../shared/artifacts.ts";
 import { AppError, can, type Operation, operations, type Principal } from "../shared/contracts.ts";
 import { ArtifactConversations } from "./artifact-conversations.ts";
@@ -71,7 +72,42 @@ export class Artifacts {
     this.notifications = new ArtifactNotifications(w, this);
     this.watches = new ArtifactWatches(w, this);
   }
-  detail(id: string): ArtifactDetail & { delivery: ArtifactDelivery | null } {
+  private openWork(id: string) {
+    return this.w.all<{ id: string }>(
+      `SELECT id FROM threads WHERE artifact_id=? AND status='open'
+      UNION SELECT t.id FROM tasks t JOIN relations r ON r.source_id=t.id AND r.type='references'
+      JOIN artifact_entities a ON a.entity_id=r.target_id JOIN entities v ON v.id=a.entity_id AND v.kind='artifact_version'
+      WHERE a.artifact_id=? AND t.closed_at IS NULL AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review') ORDER BY id`,
+      id,
+      id,
+    );
+  }
+  private workLinks(rows: { id: string }[], principal: Principal): DocumentWorkLink[] {
+    return rows.flatMap(({ id }) => {
+      const entity = this.w.graph.entity(id);
+      if (!this.w.graph.canRead(entity, principal)) return [];
+      const task = entity.kind === "task";
+      const label = entity.deleted_at
+        ? entity.label
+        : task
+          ? this.w.one<{ title: string }>("SELECT title FROM tasks WHERE id=?", id)?.title
+          : this.w
+              .one<{ body: string }>("SELECT body FROM threads WHERE id=?", id)
+              ?.body.slice(0, 120);
+      return [
+        {
+          id,
+          kind: task ? "task" : "artifact_thread",
+          label: label || id,
+          deleted: !!entity.deleted_at,
+        },
+      ];
+    });
+  }
+  detail(
+    id: string,
+    principal?: Principal,
+  ): ArtifactDetail & { delivery: ArtifactDelivery | null } {
     const detail: ArtifactDetail & { delivery: ArtifactDelivery | null } = {
       ...this.store.get(id),
       trashRetentionDays: this.usage.ttlDays,
@@ -81,6 +117,17 @@ export class Artifacts {
       events: this.lifecycle.events(id),
       delivery: this.notifications.latest(id),
     };
+    if (detail.kind === "page") detail.pageRevisions = this.store.pages.revisions(id) ?? undefined;
+    if (principal) {
+      detail.openWork = this.workLinks(this.openWork(id), principal);
+      detail.originalWork = this.workLinks(
+        this.w.all<{ id: string }>(
+          "SELECT entity_id AS id FROM document_original_work WHERE copy_id=? ORDER BY entity_id",
+          id,
+        ),
+        principal,
+      );
+    }
     detail.agentLabels = this.store.sessionLabels(artifactAgentIds(detail));
     return detail;
   }
@@ -232,24 +279,53 @@ export class Artifacts {
             operationKey: a.operation_key,
             ...(a.comment ? { comment: { body: a.comment } } : {}),
           });
-        const latest = () => this.store.get(id).latestVersion?.seq;
-        const trashedSeq = latest();
-        if (keepLatest && !prepared.replayed && a.expected_seq !== trashedSeq)
-          throw new AppError("version_changed", "The latest version changed", 409);
         value = commit(() => {
+          let copy = null;
+          if (keepLatest) {
+            const source = this.store.get(id);
+            let seq = Number(a.expected_seq);
+            if (seq !== (source.latestVersion?.seq ?? 0))
+              throw new AppError("version_changed", "The latest version changed", 409);
+            if (source.kind === "page") {
+              const revisions = this.store.pages.revisions(id)!;
+              if (a.expected_revision !== revisions.current)
+                throw new AppError(
+                  "revision_conflict",
+                  `Page is now at revision ${revisions.current}`,
+                  409,
+                  { revision: revisions.current },
+                );
+              if (a.snapshot_current) {
+                const snapshot = this.store.pages.snapshot(
+                  id,
+                  revisions.current,
+                  actor,
+                  `keep:${a.operation_key}`,
+                );
+                this.register(snapshot);
+                seq = snapshot.seq;
+              }
+            } else if (a.snapshot_current || a.expected_revision !== undefined) {
+              throw new AppError("invalid_input", "Only Pages have working revisions");
+            }
+            if (!seq)
+              throw new AppError(
+                "no_version",
+                "Choose a saved version or take the first Page snapshot",
+                409,
+              );
+            copy = this.store.copyLatest(id, seq, actor, String(a.operation_key));
+            this.register(copy);
+            this.register(this.store.version(copy.id, 1));
+            this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${seq}`);
+            for (const row of this.openWork(id))
+              this.w.run("INSERT INTO document_original_work VALUES(?,?)", copy.id, row.id);
+          }
           const notice = prepared.notification;
           const notification = notice
             ? this.notifications.trash(id, { id: notice.lifecycleEventId, comment: notice.comment })
             : { state: "none" };
           this.notifications.cancelQueuedFeedback(id);
-          const copy = keepLatest
-            ? this.store.copyLatest(id, Number(a.expected_seq), actor, String(a.operation_key))
-            : null;
-          if (copy) {
-            this.register(copy);
-            this.register(this.store.version(copy.id, 1));
-            this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${a.expected_seq}`);
-          }
           const result = prepared.commit();
           this.w.run(
             "UPDATE doc_deliveries SET state='stopped' WHERE batch_id IN (SELECT id FROM doc_batches WHERE doc_id=?) AND state!='acknowledged'",
@@ -325,7 +401,7 @@ export class Artifacts {
         a.version_seq as number | undefined,
         a.vector as string | undefined,
       );
-    if (name === "docs_get") return this.detail(id);
+    if (name === "docs_get") return this.detail(id, p);
     if (name === "docs_files") return this.store.files(id, Number(a.version_seq));
     if (name === "docs_read_file")
       return this.readLines(

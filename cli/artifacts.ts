@@ -661,14 +661,19 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "keep-latest") {
+    const source = await detail();
     const expected =
       f["expected-seq"] === undefined
-        ? (await detail()).latestVersion?.seq
+        ? (source.latestVersion?.seq ?? 0)
         : Number(f["expected-seq"]);
-    if (!expected) throw new Error("No version to keep");
+    if (!expected && !f["snapshot-current"])
+      throw new Error("No saved version. For a Page, use --snapshot-current.");
     const result = (await call("docs_keep_latest", {
       artifact_id: id,
       expected_seq: expected,
+      expected_revision:
+        f.revision !== undefined ? Number(f.revision) : source.pageRevisions?.current,
+      snapshot_current: f["snapshot-current"] === true,
     })) as { replacementId: string };
     report(result, () => `Created ${result.replacementId} and moved ${id} to Trash`);
     return;

@@ -18,6 +18,7 @@ export function parse(argv: string[]) {
         "all",
         "no-ack",
         "no-listen",
+        "snapshot-current",
         "clear-aliases",
         "clear-path-prefixes",
         "include-removed",

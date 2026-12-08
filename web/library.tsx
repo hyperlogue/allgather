@@ -3,7 +3,7 @@ import type { Artifact, ArtifactDetail } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
-import { ContextDialog } from "./context.tsx";
+import { ContextDialog, ContextLink } from "./context.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
@@ -264,7 +264,8 @@ export function LibraryView({
     const url = new URL(location.href);
     url.searchParams.set("view", "library");
     url.searchParams.set("doc", id);
-    history.replaceState(null, "", url);
+    url.searchParams.delete("version");
+    history.pushState(null, "", url);
     changed();
   };
   if (selected)
@@ -279,6 +280,18 @@ export function LibraryView({
               changed();
             }}
           />
+        )}
+        {detail?.id === selected && !!detail.originalWork?.length && (
+          <details className="document-tags">
+            <summary>Work on the original</summary>
+            {detail.originalWork.map((item) => (
+              <ContextLink
+                key={item.id}
+                id={item.id}
+                label={`${item.kind === "task" ? "Review task" : "Thread"} · ${item.label}${item.deleted ? " · Deleted" : ""}`}
+              />
+            ))}
+          </details>
         )}
         <iframe
           ref={frame}

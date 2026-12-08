@@ -40,7 +40,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 49;
+export const SCHEMA_VERSION = 50;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -377,6 +377,11 @@ function initializeDatabase(db: Database, path: string) {
     PRAGMA user_version=48;`),
     ).immediate();
   if (version < 49) migrateTaskWatches(db);
+  if (version < 50)
+    db.transaction(() =>
+      db.exec(`CREATE TABLE IF NOT EXISTS document_original_work(copy_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,entity_id TEXT NOT NULL REFERENCES entities(id),PRIMARY KEY(copy_id,entity_id));
+      PRAGMA user_version=50;`),
+    ).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

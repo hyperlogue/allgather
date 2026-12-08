@@ -96,7 +96,12 @@ export function ArtifactTitleCard({ detail }: { detail: ArtifactDetail }) {
         onClick={() => schedule(true, 0)}
         className="min-w-0 cursor-default truncate rounded-sm pr-2 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary-500"
       >
-        {label}
+        <span className="block truncate">{label}</span>
+        {!!detail.tags?.length && (
+          <span className="block truncate text-xs font-normal text-neutral-600 dark:text-neutral-400">
+            {detail.tags.join(" · ")}
+          </span>
+        )}
       </button>
       {open && (
         <div
@@ -118,6 +123,11 @@ export function ArtifactTitleCard({ detail }: { detail: ArtifactDetail }) {
               </span>
             </Row>
             <Row label={t("titleCard.kind")}>{kind}</Row>
+            {!!detail.tags?.length && (
+              <Row label="Tags">
+                <span className="[overflow-wrap:anywhere]">{detail.tags.join(" · ")}</span>
+              </Row>
+            )}
             {detail.state === "trashed" && (
               <Row label={t("titleCard.state")}>{t("common.trashed")}</Row>
             )}

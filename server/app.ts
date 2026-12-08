@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { AppError, can, operationName, VERSION } from "../shared/contracts.ts";
+import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
 import { approvalWait } from "./approvals.ts";
 import { artifactApi } from "./artifact-api.ts";
 import type { Auth } from "./auth.ts";
@@ -132,7 +132,7 @@ export function createApp(
       (/^\/api\/docs\/[^/]+\/versions$/.test(c.req.path) && c.req.method === "POST");
     if (publication) {
       const p = auth.principal(c.req.raw);
-      if (!p || !can(p, "artifacts:contribute"))
+      if (!p || !can(p, operations.docs_publish.scope))
         throw new AppError("forbidden", "Artifact write access required", 403);
     }
     const small =

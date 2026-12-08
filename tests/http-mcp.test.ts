@@ -864,3 +864,84 @@ test("read-only MCP grants stay resource-bound and keep refresh access", async (
     s.db.close();
   }
 });
+
+test("publication routes admit a docs:publish grant without artifact contribution", async () => {
+  const root = mkdtempSync(join(tmpdir(), "allgather-publication-scope-"));
+  const s = await setup(root);
+  try {
+    const cookie = fixtureBrowserCookie(s.db);
+    const token = await fixtureApiToken(
+      base,
+      cookie,
+      ["artifacts:read", "docs:publish"],
+      (request) => s.app.fetch(request),
+    );
+    const publisher: Principal = {
+      id: "fixture-publisher",
+      kind: "client",
+      inlet: "api",
+      scopes: ["admin", "docs:publish"],
+      resources: fixtureResources,
+    };
+    const artifact = (await s.w.dispatch(
+      "docs_create",
+      {
+        kind: "html",
+        title: "Scoped publication",
+        operator_kind: "agent",
+        session_id: "scoped-publisher",
+        operation_key: randomUUID(),
+      },
+      publisher,
+    )) as { id: string };
+    const content = (body: string) => ({
+      kind: "html",
+      files: [
+        {
+          path: "index.html",
+          mediaType: "text/html",
+          base64: Buffer.from(body).toString("base64"),
+        },
+      ],
+    });
+    const headers = { authorization: `Bearer ${token}` };
+    const viaOperation = await s.req(
+      "/api/operations/docs_publish",
+      {
+        artifact_id: artifact.id,
+        expected_seq: 0,
+        content: content("<h1>Operation</h1>"),
+        listen: false,
+        operator_kind: "agent",
+        session_id: "scoped-publisher",
+        operation_key: randomUUID(),
+      },
+      headers,
+    );
+    expect(viaOperation.status).toBe(200);
+    const viaVersions = await s.req(
+      `/api/docs/${artifact.id}/versions`,
+      {
+        expectedSeq: 1,
+        content: content("<h1>Versions</h1>"),
+        listen: false,
+        actor: { role: "agent", sessionId: "scoped-publisher" },
+        publicationKey: randomUUID(),
+      },
+      headers,
+    );
+    expect(viaVersions.status).toBe(201);
+    const reader = await fixtureApiToken(base, cookie, ["artifacts:read"], (request) =>
+      s.app.fetch(request),
+    );
+    const rejected = await s.req(
+      `/api/docs/${artifact.id}/versions`,
+      { expectedSeq: 2, content: content("<h1>Reader</h1>"), publicationKey: randomUUID() },
+      { authorization: `Bearer ${reader}` },
+    );
+    expect(rejected.status).toBe(403);
+  } finally {
+    s.db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

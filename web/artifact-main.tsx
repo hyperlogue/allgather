@@ -10,6 +10,7 @@ import { ArtifactPage } from "./artifact/artifact-page.tsx";
 import { ArtifactPreview } from "./artifact/components/ArtifactPreview.tsx";
 import { WorkspaceHeader } from "./artifact/components/WorkspaceHeader.tsx";
 import { Button } from "./artifact/ui.tsx";
+import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { liveEvents } from "./live-events.ts";
 import { useDarkTheme } from "./theme.ts";
 
@@ -68,6 +69,7 @@ function Workspace() {
       stopEvents?.();
     };
   }, [id, queryClient]);
+  useDocumentTitle(detail && documentTitle(detail.title));
   if (auth || error || !detail)
     return (
       <>

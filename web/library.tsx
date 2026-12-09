@@ -4,6 +4,7 @@ import type { Page } from "../shared/contracts.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog, ContextLink } from "./context.tsx";
+import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
@@ -259,6 +260,7 @@ export function LibraryView({
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
   }, [back, changed, selected]);
+  useDocumentTitle(selected && detail?.id === selected ? documentTitle(detail.title) : null);
   const opened = (id: string) => {
     setSelected(id);
     const url = new URL(location.href);

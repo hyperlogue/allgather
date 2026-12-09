@@ -29,6 +29,7 @@ import { ArtifactHandoffButton, DeliveryStatus } from "./ArtifactHandoffButton.t
 import { ArtifactHandoffNotice } from "./ArtifactHandoffNotice.tsx";
 import { ArtifactKindIcon } from "./ArtifactKindIcon.tsx";
 import { ArtifactPreviewSecurity } from "./ArtifactPreviewSecurity.tsx";
+import { RequestReviewButton } from "./ArtifactReviewRequest.tsx";
 import { ArtifactTitleCard } from "./ArtifactTitleCard.tsx";
 import { ArtifactOpenLatest, ArtifactVersionSelect } from "./ArtifactVersionSelect.tsx";
 import { CommandPaletteButton } from "./CommandPalette.tsx";
@@ -352,6 +353,8 @@ export function ArtifactHeader({
   discussionLocked,
   onToggleDiscussion,
   onOpenCommandPalette,
+  reviewVersion,
+  onRequestReview,
 }: {
   detail: ArtifactDetail;
   version?: ArtifactVersion | null;
@@ -367,6 +370,8 @@ export function ArtifactHeader({
   discussionLocked?: boolean;
   onToggleDiscussion?: () => void;
   onOpenCommandPalette?: () => void;
+  reviewVersion?: number;
+  onRequestReview?: () => void;
 }) {
   const { t } = useTranslation();
   const { chrome } = useArtifactUI();
@@ -489,6 +494,9 @@ export function ArtifactHeader({
         </span>
       )}
       <div className="min-w-0 flex-1" />
+      {reviewVersion !== undefined && onRequestReview && (
+        <RequestReviewButton seq={reviewVersion} onClick={onRequestReview} />
+      )}
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
           <ArtifactSendComments

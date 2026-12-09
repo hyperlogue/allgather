@@ -16,7 +16,6 @@ import { hasMessageContent } from "../../shared/attachments.ts";
 import type { PreviewLocateState } from "../../shared/preview-protocol.ts";
 import { ContextLink } from "../context.tsx";
 import { LibraryPage } from "../library-page.tsx";
-import { ReviewForm } from "../library-review.tsx";
 import { artifactComposerField, focusArtifactComposer } from "./artifact-composer-keys.ts";
 import { artifactDrafts, useArtifactNoteOpen, useHasArtifactNote } from "./artifact-drafts.ts";
 import {
@@ -45,6 +44,7 @@ import { ArtifactFile } from "./components/ArtifactFile.tsx";
 import { ArtifactHeader } from "./components/ArtifactHeader.tsx";
 import { ArtifactLoading } from "./components/ArtifactLoading.tsx";
 import { ArtifactPreviewSecurityProvider } from "./components/ArtifactPreviewSecurity.tsx";
+import { ReviewRequestDialog } from "./components/ArtifactReviewRequest.tsx";
 import { ArtifactThreadPopover } from "./components/ArtifactThreadPopover.tsx";
 import {
   type ArtifactRefJump,
@@ -1039,6 +1039,14 @@ function Workspace({
         commentingLocked={comparison.active || detail.state !== "active"}
         captureRef={setCaptureContainer}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        reviewVersion={
+          detail.state === "active" &&
+          version &&
+          (detail.kind !== "page" || view.versionSeq !== null)
+            ? version.seq
+            : undefined
+        }
+        onRequestReview={() => version && setReviewSeq(version.seq)}
       />
       {!!detail.originalWork?.length && (
         <details className="px-3 text-sm">
@@ -1052,19 +1060,8 @@ function Workspace({
           ))}
         </details>
       )}
-      {detail.state === "active" &&
-        version &&
-        (detail.kind !== "page" || view.versionSeq !== null) && (
-          <button
-            className="self-start px-3 text-sm"
-            type="button"
-            onClick={() => setReviewSeq(version.seq)}
-          >
-            Request review of v{version.seq}
-          </button>
-        )}
       {reviewSeq !== null && (
-        <ReviewForm doc={detail} initial={reviewSeq} close={() => setReviewSeq(null)} />
+        <ReviewRequestDialog doc={detail} initial={reviewSeq} close={() => setReviewSeq(null)} />
       )}
       <main ref={splitRef} className="relative flex min-h-0 flex-1">
         {!mobile && !comparison.active && detail.kind !== "html" && detail.kind !== "page" && (

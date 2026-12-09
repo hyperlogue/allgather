@@ -17,6 +17,7 @@ import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { MachinePolicy } from "./machine-policy.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { TowerPairing } from "./tower-enrollment.tsx";
 import { TranscriptStorage } from "./transcript-storage.tsx";
@@ -916,7 +917,9 @@ function MachineManager({
   const [keys, setKeys] = useState<
       { id: string; machine_id: string; label: string; revoked_at: string | null }[]
     >([]),
+    [policyFor, setPolicyFor] = useState(""),
     { busy, error, run } = useAction();
+  const policyMachine = machines.find((m) => m.id === policyFor);
   useEffect(() => {
     void run(async () => setKeys(await request("/api/tower/credentials")));
   }, [run]);
@@ -960,6 +963,15 @@ function MachineManager({
                     </span>
                   </div>
                 </div>
+                <div className="list-actions">
+                  <Button
+                    className="compact"
+                    aria-expanded={policyFor === m.id}
+                    onClick={() => setPolicyFor(policyFor === m.id ? "" : m.id)}
+                  >
+                    {policyFor === m.id ? "Close policy" : "Edit policy"}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -967,6 +979,15 @@ function MachineManager({
           <p className="list-empty">No machines are paired yet.</p>
         )}
       </section>
+      {policyMachine && (
+        <div className="dialog-section">
+          <MachinePolicy
+            key={`${policyMachine.id}:${policyMachine.revision}`}
+            machine={policyMachine}
+            changed={changed}
+          />
+        </div>
+      )}
       <div className="dialog-section">
         <TowerPairing machines={machines} changed={changed} />
       </div>

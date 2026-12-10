@@ -181,12 +181,12 @@ const nativeSessionColumns = new Set([
 ]);
 const contentTables = new Set(["session_event_content", "commits", "blobs", "sqlite_sequence"]);
 
+const generatedSessionId =
+  /^session-([0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
 export function migratedSessionId(id: string) {
-  const legacy =
-    /^session-([0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
-      id,
-    );
-  return legacy ? `s_${legacy[1].replaceAll("-", "")}` : sessionIdFor(id);
+  const generated = generatedSessionId.exec(id);
+  return generated ? `s_${generated[1].replaceAll("-", "")}` : sessionIdFor(id);
 }
 
 function sessionIdTables(db: Database) {
@@ -269,6 +269,7 @@ export function migrateSessionIds(db: Database) {
           "INSERT OR IGNORE INTO session_alias_origins(alias,session_id) VALUES(?,?)",
         );
       for (const [old, next] of sessions) {
+        if (generatedSessionId.test(old)) continue;
         alias.run(old, next);
         origin.run(old, next);
       }

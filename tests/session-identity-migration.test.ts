@@ -148,7 +148,7 @@ test("v53 keeps every known session project and forgets the unassigned marker", 
   }
 });
 
-test("v54 renames every session to s_<hex> and keeps the old IDs resolvable", () => {
+test("v54 renames every session to s_<hex> and keeps only externally supplied IDs resolvable", () => {
   const db = openDatabase(":memory:");
   try {
     const legacy = "session-0123456789abcdef",
@@ -192,7 +192,7 @@ test("v54 renames every session to s_<hex> and keeps the old IDs resolvable", ()
         { id: renamed, native_session_id: native },
       ].sort((a, b) => a.id.localeCompare(b.id)),
     );
-    expect(resolveSession(db, legacy)).toBe("s_0123456789abcdef");
+    expect(resolveSession(db, legacy)).toBe(legacy);
     expect(resolveSession(db, native)).toBe(renamed);
     expect(db.query("SELECT session_id FROM session_events").get()).toEqual({
       session_id: renamed,

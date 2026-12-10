@@ -39,6 +39,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   role list | create --name NAME [--description TEXT] | update ID | delete ID
   session search [QUERY] [--project ID] [--task ID] [--machine ID] [--since ISO_DATE] [--until ISO_DATE]
   session list | show ID | declare ID [--harness NAME] [--role ID] [--label NAME]
+  session send ID --body TEXT | inbox [--limit N] [--cursor N]
   session bind-role ID --role ID
   task progress [ID] [--project ID] | task labels [--project ID]
   task plan create --project ID --file FILE
@@ -448,7 +449,28 @@ export async function main(argv = process.argv.slice(2)) {
         ).find((r) => r.id === input.role_id)?.revision;
     }
   }
-  print(await client.call(name, input));
+  if (name === "sessions_send" || name === "sessions_inbox") {
+    const { messageRequestDigest } = await import("../shared/session-message.ts");
+    const binary = Bun.which("tower-cli");
+    if (!binary) throw new Error("Session messaging requires tower-cli on PATH");
+    const proof = Bun.spawnSync([
+      binary,
+      "rpc",
+      "identity.message_proof",
+      JSON.stringify({
+        origin: client.url,
+        digest: messageRequestDigest(name, input),
+      }),
+    ]);
+    if (proof.exitCode !== 0)
+      throw new Error(proof.stderr.toString().trim() || "Tower could not identify this session");
+    input.proof = JSON.parse(proof.stdout.toString());
+  }
+  if (name === "sessions_send") {
+    const receipt = await client.call<{ state: string }>(name, input);
+    print({ ...receipt, operation_key: input.operation_key });
+    if (receipt.state === "failed" || receipt.state === "unknown") process.exitCode = 1;
+  } else print(await client.call(name, input));
 }
 if (import.meta.main)
   main().catch((error) => {

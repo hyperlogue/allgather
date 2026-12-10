@@ -26,6 +26,8 @@ export const permissions = {
     "Read machines, checkouts, sessions and command status",
     true,
   ),
+  "sessions:send": permission("Sessions", "Send messages to sessions through Tower"),
+  "sessions:inbox": permission("Sessions", "Read the calling session’s delivered messages"),
   "sessions:identity": permission("Sessions", "Declare local agent identities and assign roles"),
   "sessions:launch": permission("Sessions", "Launch a coding agent on a machine", false, true),
   "sessions:prompt": permission("Sessions", "Send work to a running coding agent", false, true),
@@ -43,7 +45,7 @@ export const permissions = {
     "Create documents, edit Pages, organize tags and discuss work",
     true,
   ),
-  "docs:publish": permission("Library", "Publish immutable artifact content as an agent"),
+  "docs:publish": permission("Library", "Publish immutable doc content as an agent"),
   "docs:manage": permission("Library", "Recover documents and manage discussion threads"),
   "docs:purge": permission(
     "Unrecoverable operations",

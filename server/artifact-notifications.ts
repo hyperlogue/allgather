@@ -27,7 +27,7 @@ export class ArtifactNotifications {
     if (!can(p, "artifacts:notify") || !can(p, "artifacts:read"))
       throw new AppError(
         "forbidden",
-        "Subscriptions need artifact read and session control access",
+        "Subscriptions need doc read and session control access",
         403,
       );
     this.artifacts.store.requireActive(id);
@@ -119,58 +119,7 @@ export class ArtifactNotifications {
       : null;
   }
   target(sessionId: string) {
-    if (this.w.sessions.identity.runtimeNamespaces(sessionId).length > 1) return null;
-    const session = this.w.sessions.get(sessionId),
-      runtime = this.w.executions.runtime(sessionId);
-    if (
-      runtime?.tower_session_id &&
-      runtime.connected &&
-      !runtime.fenced &&
-      !runtime.stop_requested &&
-      !["ended", "error"].includes(runtime.state) &&
-      this.w.executions.machine(runtime.machine_id).connected
-    )
-      return {
-        kind: "managed" as const,
-        machine_id: runtime.machine_id,
-        tower_id: runtime.tower_session_id,
-        runtime_id: runtime.id,
-        generation: runtime.generation,
-      };
-    // A managed binding cannot silently become a generic message destination.
-    if (runtime) return null;
-    const native =
-      session.native_session_id ?? session.id.replace(/^(codex|claude|antigravity):/, "");
-    const matches = this.w
-      .all<{ machine_id: string; tower_id: string; record: string }>(
-        "SELECT r.* FROM tower_records r JOIN machines m ON m.id=r.machine_id WHERE m.connected=1",
-      )
-      .filter((r) => {
-        if (
-          this.w.one(
-            "SELECT 1 FROM session_runtimes WHERE machine_id=? AND tower_session_id=?",
-            r.machine_id,
-            r.tower_id,
-          )
-        )
-          return false;
-        const data = JSON.parse(r.record);
-        return (
-          data.native_session_id === native &&
-          (!session.agent_type ||
-            session.agent_type === "unknown" ||
-            sessionProvider(data.harness) === sessionProvider(session.agent_type)) &&
-          !["exited", "lost"].includes(data.status) &&
-          data.caps?.message !== "none"
-        );
-      });
-    return matches.length === 1
-      ? {
-          kind: "message" as const,
-          machine_id: matches[0].machine_id,
-          tower_id: matches[0].tower_id,
-        }
-      : null;
+    return this.w.sessions.pushTarget(sessionId);
   }
   dispatchError(command: SessionCommand): string | null {
     if (

@@ -107,6 +107,27 @@ export class Tower {
     private w: Workspace,
     readonly baseUrl: string,
   ) {
+    w.messages.push = (message) => {
+      const socket = this.sockets.get(message.machine_id);
+      if (
+        !socket?.data.hello ||
+        !this.valid(socket) ||
+        !socket.data.inboundPermissions.includes("send")
+      )
+        return "failed";
+      return this.send(socket, {
+        jsonrpc: "2.0",
+        id: message.id,
+        method: "message.send",
+        params: {
+          to: message.tower_id,
+          body: message.body,
+          from_label: message.sender,
+        },
+      }) === 0
+        ? "unknown"
+        : "sending";
+    };
     this.catalog = new TowerCatalog(w, (socket, message) => this.send(socket, message));
     this.acp = new AcpClient(w, (machine, message) => {
       const socket = this.sockets.get(machine);
@@ -152,6 +173,12 @@ export class Tower {
       : null;
   }
   start() {
+    this.w.run(
+      "UPDATE session_messages SET state='failed',error='Server restarted before dispatch' WHERE state='queued'",
+    );
+    this.w.run(
+      "UPDATE session_messages SET state='unknown',error='Server restarted before acknowledgment' WHERE state='sending'",
+    );
     this.w.run("UPDATE machines SET connected=0,active_credential_id=NULL");
     this.w.run("UPDATE session_runtimes SET connected=0");
     this.w.run(
@@ -189,6 +216,10 @@ export class Tower {
   close(socket: Socket) {
     if (this.sockets.get(socket.data.machineId) !== socket) return;
     this.sockets.delete(socket.data.machineId);
+    this.w.run(
+      "UPDATE session_messages SET state='unknown',error='Tower disconnected before acknowledgment' WHERE machine_id=? AND state='sending'",
+      socket.data.machineId,
+    );
     this.w.executions.managed.disconnected(socket.data.machineId);
     this.w.db
       .transaction(() => {
@@ -889,6 +920,25 @@ export class Tower {
       } else this.policyReport(socket, message.result, revision);
       return;
     }
+    if (id.startsWith("message-")) {
+      const result = message.result as { state?: string } | undefined;
+      const error = message.error as { message?: string; data?: { code?: string } } | undefined;
+      const state =
+        result?.state === "delivered"
+          ? "sent"
+          : error && error.data?.code !== "delivery_unknown"
+            ? "failed"
+            : "unknown";
+      const updated = this.w.run(
+        "UPDATE session_messages SET state=?,error=? WHERE id=? AND machine_id=? AND state IN ('sending','unknown')",
+        state,
+        error?.message ?? null,
+        id,
+        socket.data.machineId,
+      );
+      if (updated.changes) this.w.messages.acknowledged(id);
+      return;
+    }
     if (id.startsWith("notification-")) {
       const current = this.w.one<{ state: string; machine_id: string }>(
         "SELECT state,machine_id FROM artifact_notifications WHERE id=? AND command_id IS NULL",
@@ -961,6 +1011,10 @@ export class Tower {
     const expired = this.w.run(
       "UPDATE session_commands SET state='unknown',updated_at=? WHERE state='sent' AND updated_at<?",
       this.w.now(),
+      cutoff,
+    );
+    this.w.run(
+      "UPDATE session_messages SET state='unknown',error='Tower acknowledgment timed out' WHERE state='sending' AND created_at<?",
       cutoff,
     );
     const notices = this.w.run(

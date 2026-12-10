@@ -27,6 +27,7 @@ import { History } from "./history.ts";
 import { projectIcon, setProjectIcon } from "./project-icons.ts";
 import { availableProjectSlug } from "./project-slugs.ts";
 import { sessionOperatorId } from "./session-identity.ts";
+import { SessionMessages } from "./session-messages.ts";
 import { Sessions } from "./sessions.ts";
 import { TaskWatches } from "./task-watches.ts";
 import { Tasks } from "./tasks.ts";
@@ -53,6 +54,7 @@ export class Workspace {
   readonly graph: Graph;
   readonly tasks: Tasks;
   readonly taskWatches = new TaskWatches(this);
+  readonly messages = new SessionMessages(this);
   readonly sessions: Sessions;
   readonly executions: Executions;
   readonly blobs?: BlobStore;
@@ -245,7 +247,7 @@ export class Workspace {
       return this.approvals.request(name, input, principal, options);
     if (/^docs?_/.test(name)) {
       if (!this.artifacts)
-        throw new AppError("storage_unavailable", "Artifact storage is not configured", 503);
+        throw new AppError("storage_unavailable", "Doc storage is not configured", 503);
       return this.artifacts.run(name, input, principal);
     }
     if (name.startsWith("transcript_")) {
@@ -253,6 +255,10 @@ export class Workspace {
       if (name === "transcript_delete") await this.artifacts?.collectBlobs();
       if (name === "transcript_retention_update") await this.transcripts.sweep();
       return result;
+    }
+    if (name === "sessions_send") {
+      const receipt = this.execute(name, input, principal) as { id: string; state: string };
+      return receipt.state === "sending" ? this.messages.wait(receipt.id) : receipt;
     }
     if (name !== "session_assets_add") return this.execute(name, input, principal);
     if (!can(principal, operations[name].scope))
@@ -320,6 +326,21 @@ export class Workspace {
         "This exact request needs owner approval through Workspace.dispatch",
         403,
       );
+    if (name === "sessions_send" || name === "sessions_inbox") {
+      const sender = this.messages.caller(name, a);
+      if (name === "sessions_inbox") return this.messages.inbox(sender, a);
+      const request = {
+        operation_key: a.operation_key,
+        target_session_id: a.target_session_id,
+        body: a.body,
+        session_id: sender.id,
+        operator_kind: "agent",
+      };
+      const result = this.recordWrite(name, request, principal, () =>
+        this.messages.enqueue(sender.id, request),
+      ) as { id: string };
+      return this.messages.deliver(result.id);
+    }
     if (!definition.write) return this.read(name, a, principal);
     return this.recordWrite(name, a, principal, prepared ?? (() => this.write(name, a, principal)));
   }
@@ -336,7 +357,7 @@ export class Workspace {
   }
   recordArtifactWatch(input: Input, principal: Principal, work: () => unknown) {
     if (!can(principal, "artifacts:read") || !can(principal, "artifacts:notify"))
-      throw new AppError("forbidden", "Watch requires artifact read and notification access", 403);
+      throw new AppError("forbidden", "Watch requires doc read and notification access", 403);
     return this.recordWrite("artifact_watch", input, principal, work);
   }
   recordSessionObservation(machineId: string, work: () => unknown) {
@@ -389,6 +410,7 @@ export class Workspace {
         try {
           const details = Object.fromEntries(
             [
+              "target_session_id",
               "task_id",
               "project_id",
               "repository_id",

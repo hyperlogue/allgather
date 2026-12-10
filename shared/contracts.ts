@@ -300,6 +300,14 @@ export const watcherIdentity = {
   watcher_pid: z.number().int().positive().max(2147483647).optional(),
   watcher_name: watcherName.optional(),
 };
+const messageProof = z
+  .object({
+    host_id: id,
+    tower_id: id,
+    timestamp: z.number().int().positive(),
+    signature: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
 export const spec = <S extends z.ZodObject>(
   schema: S,
   scope: Scope,
@@ -549,7 +557,7 @@ export const operations = {
   docs_get: spec(
     z.object({ artifact_id: id }),
     "artifacts:read",
-    "Read artifact versions, discussion, and lifecycle history.",
+    "Read doc versions, discussion, and lifecycle history.",
   ),
   docs_create: spec(
     z.object({
@@ -563,7 +571,7 @@ export const operations = {
       remote_url: z.string().optional(),
     }),
     "artifacts:contribute",
-    "Create a Library document with optional tags and task context. Creating diff, files, or HTML artifacts requires an agent publication grant.",
+    "Create a Library document with optional tags and task context. Creating diff, files, or HTML docs requires an agent publication grant.",
     true,
   ),
   docs_publish: spec(
@@ -591,19 +599,19 @@ export const operations = {
         .max(Math.ceil(UPLOAD_LIMITS.partBytes / 3) * 4),
     }),
     "docs:publish",
-    "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this artifact for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
+    "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this doc for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
     true,
   ),
   docs_edit: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
-    "Edit artifact metadata.",
+    "Edit doc metadata.",
     true,
   ),
   docs_delete: spec(
     z.object({ ...key, artifact_id: id }),
     "docs:purge",
-    "Delete artifact content. Deleted identity, context links, and usage history remain.",
+    "Delete doc content. Deleted identity, context links, and usage history remain.",
     true,
   ),
   docs_trash: spec(
@@ -660,7 +668,7 @@ export const operations = {
       ...paging,
     }),
     "artifacts:read",
-    "Search retained artifact content and conversations.",
+    "Search retained doc content and conversations.",
   ),
   doc_threads_add: spec(
     z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
@@ -689,7 +697,7 @@ export const operations = {
   doc_comments_edit: spec(
     z.object({ ...key, comment_id: id, input: z.record(z.string(), z.unknown()) }),
     "artifacts:contribute",
-    "Edit a native artifact comment with r3 author rules.",
+    "Edit a native doc comment with r3 author rules.",
     true,
   ),
   doc_comments_get: spec(
@@ -727,13 +735,13 @@ export const operations = {
       mode: z.enum(["explicit", "fallback"]).default("explicit"),
     }),
     "artifacts:notify",
-    "Subscribe this agent session to artifact notifications through Tower. Requires artifact read access.",
+    "Subscribe this agent session to doc notifications through Tower. Requires doc read access.",
     true,
   ),
   docs_unlisten: spec(
     z.object({ ...key, artifact_id: id }),
     "artifacts:notify",
-    "End this session’s artifact notification subscription.",
+    "End this session’s doc notification subscription.",
     true,
   ),
   docs_recipients: spec(
@@ -777,12 +785,12 @@ export const operations = {
   docs_usage: spec(
     z.object({ window: z.enum(["daily", "weekly"]).default("daily") }),
     "artifacts:read",
-    "Read artifact usage and trashed retention eligibility.",
+    "Read doc usage and trashed retention eligibility.",
   ),
   docs_gc: spec(
     z.object({ ...key, input: z.record(z.string(), z.unknown()) }),
     "admin",
-    "Clean expired trashed artifacts and unreferenced blobs. Shared session assets remain.",
+    "Clean expired trashed docs and unreferenced blobs. Shared session assets remain.",
     true,
   ),
   docs_viewed: spec(z.object({ artifact_id: id }), "artifacts:read", "Read viewed marks."),
@@ -1221,6 +1229,26 @@ export const operations = {
     "tasks:write",
     "Delete an unreferenced role.",
     true,
+  ),
+  sessions_send: spec(
+    z.object({
+      ...key,
+      target_session_id: id,
+      body: z
+        .string()
+        .min(1)
+        .max(32768)
+        .refine((v) => !v.includes("\0") && new TextEncoder().encode(v).length <= 32768),
+      proof: messageProof,
+    }),
+    "sessions:send",
+    "Send a session message through the recipient's Tower.",
+    true,
+  ),
+  sessions_inbox: spec(
+    z.object({ ...paging, proof: messageProof }),
+    "sessions:inbox",
+    "Read messages delivered to the calling session.",
   ),
   sessions_list: spec(
     z.object({ role_id: id.optional(), query: z.string().max(300).optional(), ...paging }),

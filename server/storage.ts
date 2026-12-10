@@ -44,7 +44,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 55;
+export const SCHEMA_VERSION = 56;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -415,6 +415,16 @@ function initializeDatabase(db: Database, path: string) {
         (SELECT 1 FROM json_each(scopes) WHERE value='read') THEN '["read"]' ELSE '[]' END;
       PRAGMA user_version=55;
     `),
+    ).immediate();
+  if (version < 56)
+    db.transaction(() =>
+      db.exec(`
+    CREATE TABLE IF NOT EXISTS session_messages(id TEXT PRIMARY KEY, sender TEXT NOT NULL REFERENCES agent_sessions(id),
+      recipient TEXT NOT NULL REFERENCES agent_sessions(id), machine_id TEXT NOT NULL REFERENCES machines(id),
+      tower_id TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS session_messages_inbox ON session_messages(recipient,state,created_at);
+    PRAGMA user_version=56;
+  `),
     ).immediate();
   return db;
 }

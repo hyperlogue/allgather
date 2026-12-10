@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import { openDatabase } from "../server/storage.ts";
 import { Tower, type TowerSocketData } from "../server/tower.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Machine, Operation, SessionCommand } from "../shared/contracts.ts";
+import { messageRequestDigest } from "../shared/session-message.ts";
 import type { HarnessControls } from "../shared/tower-acp.ts";
 import { fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
@@ -25,12 +26,14 @@ function fixture() {
       fixture: fullControls(),
       codex: fullControls("acp"),
     },
+    peer = credential,
+    host = "fixture-host",
   ) => {
     const frames: Record<string, unknown>[] = [],
       closed: number[] = [];
     const data = tower.authenticate(
       new Request("http://127.0.0.1:4390/tower", {
-        headers: { authorization: `Bearer ${credential.access_key}` },
+        headers: { authorization: `Bearer ${peer.access_key}` },
       }),
     )!;
     const socket = {
@@ -54,7 +57,7 @@ function fixture() {
         inbound_permissions: ["send", "acp:control"],
         protocol_version: { major, minor: 4 },
         tower_version: "fixture",
-        host_id: "fixture-host",
+        host_id: host,
         capabilities: [
           "policy-sync.v1",
           "session-status.v1",
@@ -94,6 +97,8 @@ function fixture() {
     m,
     call,
     connect,
+    credential,
+    owner,
     close: () => {
       tower.stop();
       db.close();
@@ -332,6 +337,91 @@ test("policy delta uses the acknowledged ordered base, coalesces, and falls back
     expect(policy().id).toBe(recovery.id);
     ack(recovery, 4);
     expect(f.w.executions.machine(f.m.id).policy_status).toBe("applied");
+  } finally {
+    f.close();
+  }
+});
+
+test("same-host and cross-host session messages use Tower receipts and a verified recipient inbox", async () => {
+  const f = fixture();
+  try {
+    const local = f.connect();
+    const remoteMachine = f.call<Machine>("machines_create", { name: "Remote fixture" });
+    const remoteKey = f.w.executions.issueCredential(remoteMachine.id, "Fixture");
+    const remote = f.connect(1, true, {}, remoteKey, "remote-host");
+    const record = (id: string) => ({
+      id,
+      harness: "codex",
+      native_session_id: id,
+      status: "running",
+      caps: { message: "push" },
+    });
+    local.send({
+      method: "state.push",
+      params: { seq: 1, full: true, records: [record("a"), record("b")] },
+    });
+    remote.send({ method: "state.push", params: { seq: 1, full: true, records: [record("c")] } });
+    const principal = { ...f.owner, inlet: "api" as const };
+    const proof = (name: string, input: Record<string, unknown>, id: string) => {
+      const host = id === "c" ? "remote-host" : "fixture-host";
+      const key = id === "c" ? remoteKey : f.credential;
+      const timestamp = Date.now();
+      const payload = JSON.stringify([
+        "allgather-session-message-v1",
+        host,
+        id,
+        timestamp,
+        messageRequestDigest(name, input),
+      ]);
+      return {
+        timestamp,
+        host_id: host,
+        tower_id: id,
+        signature: createHmac("sha256", createHash("sha256").update(key.access_key).digest())
+          .update(payload)
+          .digest("hex"),
+      };
+    };
+    for (const id of ["b", "c"]) {
+      const target = f.w.sessions.get("codex:" + id).id;
+      const input = {
+        operation_key: randomUUID(),
+        target_session_id: target,
+        body: "fixture message",
+      };
+      const signed = { ...input, proof: proof("sessions_send", input, "a") };
+      expect(() => f.w.execute("sessions_send", { ...signed, body: "changed" }, principal)).toThrow(
+        "proof",
+      );
+      expect(() =>
+        f.w.execute("sessions_send", signed, { ...principal, scopes: ["sessions:read"] }),
+      ).toThrow("sessions:send");
+      const result = f.w.dispatch("sessions_send", signed, principal);
+      const connection = id === "c" ? remote : local;
+      const frame = connection.frames.findLast((m) => m.method === "message.send")!;
+      expect(frame.params).toMatchObject({
+        to: id,
+        body: input.body,
+        from_label: f.w.sessions.get("codex:a").id,
+      });
+      const inbox = (session: string) =>
+        f.w.execute(
+          "sessions_inbox",
+          { session_id: target, proof: proof("sessions_inbox", {}, session) },
+          principal,
+        );
+      (id === "c" ? local : remote).send({ id: frame.id, result: { state: "delivered" } });
+      expect(inbox(id)).toMatchObject({ total: 0 });
+      connection.send({ id: frame.id, result: { state: "delivered" } });
+      expect(await result).toMatchObject({ state: "sent" });
+      expect(inbox(id)).toMatchObject({ items: [{ body: input.body }], total: 1 });
+      expect(inbox("a")).toMatchObject({ total: 0 });
+      expect(f.w.execute("sessions_send", signed, principal)).toMatchObject({
+        id: frame.id,
+        state: "sent",
+      });
+      expect(connection.frames.filter((m) => m.id === frame.id)).toHaveLength(1);
+    }
   } finally {
     f.close();
   }

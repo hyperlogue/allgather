@@ -127,8 +127,10 @@ function fixture() {
   });
   const runtime = (m: Machine, towerId: string) => {
     const id = randomUUID(),
-      session = randomUUID();
-    call("sessions_declare", { target_session_id: session, harness: "fixture" });
+      session = call<{ id: string }>("sessions_declare", {
+        target_session_id: randomUUID(),
+        harness: "fixture",
+      }).id;
     w.run(
       "INSERT INTO session_runtimes(id,session_id,machine_id,cwd,tower_session_id,protocol,generation,state,connected,last_seen_at) VALUES(?,?,?,'/unrelated/cwd',?,'codex-app-server',?,'idle',1,?)",
       id,

@@ -6,7 +6,14 @@ import {
   type Principal,
   type Role,
 } from "../shared/contracts.ts";
-import { inferredSessionIdentity, SessionIdentity, sessionProvider } from "./session-identity.ts";
+import {
+  inferredSessionIdentity,
+  newSessionId,
+  SessionIdentity,
+  sessionIdFor,
+  sessionIdPattern,
+  sessionProvider,
+} from "./session-identity.ts";
 import { rejectWatcherSession } from "./watcher-recipients.ts";
 import { digest, uid, type Workspace } from "./workspace.ts";
 
@@ -22,6 +29,12 @@ export class Sessions {
   }
   resolve(id: string) {
     return this.identity.resolve(id);
+  }
+  canonicalId(id: string) {
+    const resolved = this.resolve(id);
+    return this.w.one("SELECT 1 FROM agent_sessions WHERE id=?", resolved)
+      ? resolved
+      : sessionIdFor(resolved);
   }
   get(id: string): AgentSession {
     const canonical = this.resolve(id);
@@ -42,6 +55,11 @@ export class Sessions {
     const existing = this.w.one<AgentSession>("SELECT * FROM agent_sessions WHERE id=?", id);
     if (existing) this.w.access.require(this.w.access.session(id));
     else {
+      if (!sessionIdPattern.test(id)) {
+        if (this.w.one("SELECT 1 FROM entities WHERE id=?", id))
+          throw new AppError("identity_conflict", "This ID belongs to another entity kind", 409);
+        id = sessionIdFor(id);
+      }
       this.w.graph.ensure(id, "session", null);
       this.w.run(
         "INSERT INTO agent_sessions(id,agent_type,label,created_at,updated_at) VALUES(?,?,?,?,?)",
@@ -92,7 +110,7 @@ export class Sessions {
         linked?.session_id ??
         known?.session_id ??
         this.ensure(
-          uid("session"),
+          newSessionId(),
           String(record.harness),
           typeof record.display_name === "string" ? record.display_name : undefined,
           project,

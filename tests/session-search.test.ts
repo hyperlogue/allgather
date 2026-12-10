@@ -82,8 +82,10 @@ test("session discovery combines work evidence, machine history, roles and dates
     );
     const search = (input: Record<string, unknown> = {}, p = owner) =>
       call<Page<AgentSession>>("sessions_search", input, p);
+    const imported = call<AgentSession>("sessions_get", { target_session_id: "imported-run" }).id;
+    expect(imported).toMatch(/^s_[0-9a-f]{16}$/);
     expect(search({ project_id: a.id }).items.map((s) => s.id)).toEqual([
-      "imported-run",
+      imported,
       third.id,
       first.id,
     ]);

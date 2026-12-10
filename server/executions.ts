@@ -28,6 +28,7 @@ import type { TowerPolicyAck, TowerPolicyReport } from "../shared/tower-policy.t
 import { statusCheckoutIdSchema } from "../shared/tower-sync.ts";
 import { hash, secret } from "./auth.ts";
 import { ManagedControl } from "./managed-control.ts";
+import { newSessionId } from "./session-identity.ts";
 import { setSetting, setting } from "./storage.ts";
 import { checkoutObservations } from "./tower-catalog.ts";
 import { canonical, digest, uid, type Workspace } from "./workspace.ts";
@@ -754,7 +755,7 @@ export class Executions {
       const session =
         prior ??
         this.w.sessions.ensure(
-          uid("session"),
+          newSessionId(),
           harness,
           a.label as string | undefined,
           this.w.access.initialProject(a),

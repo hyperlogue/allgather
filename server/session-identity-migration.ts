@@ -1,6 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
-import { inferredSessionIdentity, SessionIdentity, sessionProvider } from "./session-identity.ts";
+import {
+  inferredSessionIdentity,
+  SessionIdentity,
+  sessionIdFor,
+  sessionIdPattern,
+  sessionOperatorId,
+  sessionProvider,
+} from "./session-identity.ts";
 
 export function migrateSessionIdentity(db: Database) {
   db.exec("PRAGMA foreign_keys=OFF");
@@ -158,4 +165,120 @@ export function migrateSessionProjects(db: Database) {
     db.exec(`INSERT OR IGNORE INTO session_projects SELECT id,project_id FROM agent_sessions WHERE project_id IS NOT NULL;
       ALTER TABLE agent_sessions DROP COLUMN project_id;`);
   db.exec("PRAGMA user_version=53");
+}
+
+const nativeSessionColumns = new Set([
+  "agent_sessions.native_session_id",
+  "session_identities.native_id",
+  "session_runtimes.native_session_id",
+  "session_runtimes.acp_session_id",
+  "session_runtimes.tower_session_id",
+  "session_aliases.alias",
+  "session_alias_origins.alias",
+  "private_request_metadata.native_id",
+  "tower_records.record",
+  "tower_checkouts.record",
+]);
+const contentTables = new Set(["session_event_content", "commits", "blobs", "sqlite_sequence"]);
+
+export function migratedSessionId(id: string) {
+  const legacy =
+    /^session-([0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
+      id,
+    );
+  return legacy ? `s_${legacy[1].replaceAll("-", "")}` : sessionIdFor(id);
+}
+
+function sessionIdTables(db: Database) {
+  const all = db.query("SELECT name,sql FROM sqlite_master WHERE type='table'").all() as {
+    name: string;
+    sql: string;
+  }[];
+  const virtual = all.filter((t) => /^CREATE VIRTUAL TABLE/i.test(t.sql)).map((t) => t.name);
+  return all
+    .map((t) => t.name)
+    .filter(
+      (name) =>
+        !contentTables.has(name) &&
+        !name.startsWith("sqlite_") &&
+        !name.startsWith("artifact_search_") &&
+        !virtual.some((v) => name === v || name.startsWith(`${v}_`)),
+    );
+}
+
+export function migrateSessionIds(db: Database) {
+  db.exec("PRAGMA foreign_keys=OFF");
+  try {
+    db.transaction(() => {
+      const ids = (
+        db
+          .query("SELECT id FROM agent_sessions UNION SELECT id FROM entities WHERE kind='session'")
+          .all() as { id: string }[]
+      )
+        .map((row) => row.id)
+        .filter((id) => !sessionIdPattern.test(id));
+      const sessions = new Map(ids.map((id) => [id, migratedSessionId(id)]));
+      if (new Set(sessions.values()).size !== sessions.size)
+        throw new Error("Session ID migration would merge distinct sessions");
+      const taken = db.query("SELECT 1 FROM entities WHERE id=?");
+      for (const next of sessions.values())
+        if (taken.get(next)) throw new Error("Session ID migration target already exists");
+      const renamed = new Map(sessions);
+      for (const [old, next] of sessions)
+        renamed.set(sessionOperatorId(old), sessionOperatorId(next));
+      const triggers = db
+        .query("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND sql IS NOT NULL")
+        .all() as { name: string; sql: string }[];
+      for (const trigger of triggers) db.exec(`DROP TRIGGER "${trigger.name}"`);
+      db.exec(
+        "CREATE TEMP TABLE session_id_renames(old_id TEXT PRIMARY KEY,new_id TEXT NOT NULL UNIQUE)",
+      );
+      const insert = db.query("INSERT INTO session_id_renames VALUES(?,?)");
+      for (const [old, next] of renamed) insert.run(old, next);
+      const literal = /"((?:[^"\\]|\\.)*)"/g;
+      for (const table of sessionIdTables(db)) {
+        const columns = (db.query(`PRAGMA table_info("${table}")`).all() as { name: string }[])
+          .map((column) => column.name)
+          .filter((column) => !nativeSessionColumns.has(`${table}.${column}`));
+        for (const column of columns) {
+          db.exec(
+            `UPDATE "${table}" SET "${column}"=(SELECT new_id FROM session_id_renames WHERE old_id="${table}"."${column}") WHERE "${column}" IN (SELECT old_id FROM session_id_renames)`,
+          );
+          const values = db
+            .query(
+              `SELECT DISTINCT "${column}" value FROM "${table}" WHERE typeof("${column}")='text' AND substr("${column}",1,1) IN ('{','[')`,
+            )
+            .all() as { value: string }[];
+          const update = db.query(`UPDATE "${table}" SET "${column}"=? WHERE "${column}"=?`);
+          for (const { value } of values) {
+            try {
+              JSON.parse(value);
+            } catch {
+              continue;
+            }
+            const next = value.replace(literal, (whole, inner: string) => {
+              const target = renamed.get(inner);
+              return target ? `"${target}"` : whole;
+            });
+            if (next !== value) update.run(next, value);
+          }
+        }
+      }
+      const alias = db.query("INSERT OR IGNORE INTO session_aliases(alias,session_id) VALUES(?,?)"),
+        origin = db.query(
+          "INSERT OR IGNORE INTO session_alias_origins(alias,session_id) VALUES(?,?)",
+        );
+      for (const [old, next] of sessions) {
+        alias.run(old, next);
+        origin.run(old, next);
+      }
+      db.exec("DROP TABLE session_id_renames");
+      for (const trigger of triggers) db.exec(trigger.sql);
+      if (db.query("PRAGMA foreign_key_check").all().length)
+        throw new Error("Session ID migration would break retained references");
+      db.exec("PRAGMA user_version=54");
+    }).immediate();
+  } finally {
+    db.exec("PRAGMA foreign_keys=ON");
+  }
 }

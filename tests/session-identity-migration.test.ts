@@ -1,10 +1,17 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { resolveSession, SessionIdentity } from "../server/session-identity.ts";
+import {
+  resolveSession,
+  SessionIdentity,
+  sessionIdFor,
+  sessionOperatorId,
+} from "../server/session-identity.ts";
 import {
   migrateSessionIdentity,
+  migrateSessionIds,
   migrateSessionProjects,
 } from "../server/session-identity-migration.ts";
+import { openDatabase } from "../server/storage.ts";
 
 function previous() {
   const db = new Database(":memory:");
@@ -136,6 +143,85 @@ test("v53 keeps every known session project and forgets the unassigned marker", 
     ).toEqual([]);
     migrateSessionProjects(db);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 53 });
+  } finally {
+    db.close();
+  }
+});
+
+test("v54 renames every session to s_<hex> and keeps the old IDs resolvable", () => {
+  const db = openDatabase(":memory:");
+  try {
+    const legacy = "session-0123456789abcdef",
+      native = "claude:native-a",
+      now = "2026-01-01";
+    db.exec("PRAGMA user_version=53");
+    for (const id of [legacy, native]) {
+      db.query("INSERT INTO entities(id,kind,project_id) VALUES(?,'session',NULL)").run(id);
+      db.query(
+        "INSERT INTO agent_sessions(id,agent_type,native_session_id,created_at,updated_at) VALUES(?,'claude',?,?,?)",
+      ).run(id, id, now, now);
+      db.query("INSERT INTO operators VALUES(?,'agent','Agent','claude',?)").run(
+        sessionOperatorId(id),
+        now,
+      );
+    }
+    db.query("INSERT INTO session_identities VALUES('claude','native-a',?)").run(native);
+    db.query(
+      "INSERT INTO transcript_sources(id,session_id,kind,source_key,format_version,coverage,created_at) VALUES('source',?,'native_import','export','1','complete',?)",
+    ).run(native, now);
+    db.query(
+      "INSERT INTO session_events(id,session_id,sequence,source_id,source_event_key,kind,payload_version,payload_hash,received_at) VALUES('event',?,1,'source','k','message',1,'hash',?)",
+    ).run(native, now);
+    db.query("INSERT INTO session_event_content VALUES('event',?,NULL)").run(
+      JSON.stringify({ text: native }),
+    );
+    db.query(
+      "INSERT INTO tasks(id,project_id,title,assignee,created_at,updated_at) VALUES('INBOX-1','prj-inbox','Work',?,?,?)",
+    ).run(JSON.stringify({ kind: "session", id: native }), now, now);
+    db.query(
+      "INSERT INTO audit_operations VALUES('audit','c','api',?,'Agent','agent','claude',?,'explicit','tasks_update','k',?,'{}',NULL,NULL)",
+    ).run(sessionOperatorId(native), native, now);
+
+    migrateSessionIds(db);
+
+    const renamed = sessionIdFor(native);
+    expect(renamed).toMatch(/^s_[0-9a-f]{16}$/);
+    expect(db.query("SELECT id,native_session_id FROM agent_sessions ORDER BY id").all()).toEqual(
+      [
+        { id: "s_0123456789abcdef", native_session_id: legacy },
+        { id: renamed, native_session_id: native },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    expect(resolveSession(db, legacy)).toBe("s_0123456789abcdef");
+    expect(resolveSession(db, native)).toBe(renamed);
+    expect(db.query("SELECT session_id FROM session_events").get()).toEqual({
+      session_id: renamed,
+    });
+    expect(db.query("SELECT payload FROM session_event_content").get()).toEqual({
+      payload: JSON.stringify({ text: native }),
+    });
+    expect(db.query("SELECT native_id,session_id FROM session_identities").get()).toEqual({
+      native_id: "native-a",
+      session_id: renamed,
+    });
+    expect(
+      JSON.parse((db.query("SELECT assignee FROM tasks").get() as { assignee: string }).assignee),
+    ).toEqual({
+      kind: "session",
+      id: renamed,
+    });
+    expect(db.query("SELECT operator_id,session_id FROM audit_operations").get()).toEqual({
+      operator_id: sessionOperatorId(renamed),
+      session_id: renamed,
+    });
+    expect(
+      db.query("SELECT 1 FROM operators WHERE id=?").get(sessionOperatorId(renamed)),
+    ).toBeTruthy();
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 54 });
+    expect(() => db.exec("UPDATE session_events SET payload_hash='changed'")).toThrow(
+      "append-only",
+    );
   } finally {
     db.close();
   }

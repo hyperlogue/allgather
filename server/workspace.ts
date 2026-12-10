@@ -24,6 +24,7 @@ import { Graph } from "./graph.ts";
 import { History } from "./history.ts";
 import { projectIcon, setProjectIcon } from "./project-icons.ts";
 import { availableProjectSlug } from "./project-slugs.ts";
+import { sessionOperatorId } from "./session-identity.ts";
 import { Sessions } from "./sessions.ts";
 import { TaskWatches } from "./task-watches.ts";
 import { Tasks } from "./tasks.ts";
@@ -55,6 +56,7 @@ export class Workspace {
   readonly blobs?: BlobStore;
   readonly artifacts?: Artifacts;
   private writingOperation?: string;
+  private writingSessionAlias?: string;
   private audit: Audit;
   private writingOperator?: OperatorContext;
   private writingPrincipal?: Principal;
@@ -166,7 +168,7 @@ export class Workspace {
     const browser = principal.inlet === "browser",
       agent = !browser && (principal.inlet === "mcp" || a.operator_kind === "agent");
     rejectWatcherSession(a.session_id);
-    const session = agent && a.session_id ? this.sessions.resolve(String(a.session_id)) : null;
+    const session = agent && a.session_id ? this.sessions.canonicalId(String(a.session_id)) : null;
     if (session && this.one("SELECT 1 FROM agent_sessions WHERE id=?", session))
       this.access.require(this.access.session(session));
     const known =
@@ -176,7 +178,9 @@ export class Workspace {
     const role = known?.role_id ? this.sessions.role(known.role_id) : null;
     return {
       id: agent
-        ? `operator-${digest(session ? `session:${session}` : `unknown:${principal.id}`).slice(0, 24)}`
+        ? session
+          ? sessionOperatorId(session)
+          : `operator-${digest(`unknown:${principal.id}`).slice(0, 24)}`
         : "operator-owner",
       kind: agent ? "agent" : "user",
       name: agent
@@ -206,7 +210,7 @@ export class Workspace {
     );
     if (operator.kind !== "agent" || !operator.session_id) return null;
     return this.sessions.ensure(
-      operator.session_id,
+      this.writingSessionAlias ?? operator.session_id,
       operator.agent_type ?? "unknown",
       operator.name,
       projectId,
@@ -377,6 +381,7 @@ export class Workspace {
         const operator = this.identify(principal, a),
           auditId = uid("audit");
         this.writingOperator = operator;
+        this.writingSessionAlias = typeof a.session_id === "string" ? a.session_id : undefined;
         this.writingPrincipal = principal;
         this.writingOperation = auditId;
         try {
@@ -452,6 +457,7 @@ export class Workspace {
           return final;
         } finally {
           this.writingOperator = undefined;
+          this.writingSessionAlias = undefined;
           this.writingPrincipal = undefined;
           this.writingOperation = undefined;
           this.audit.end();

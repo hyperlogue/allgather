@@ -165,7 +165,10 @@ export class DocumentBatches {
       this.w.now(),
     );
     const deliveries = [];
-    for (const session of new Set(sessions)) {
+    const recipients = sessions.map((session) =>
+      isWatcherRecipient(session) ? session : this.w.sessions.resolve(session),
+    );
+    for (const session of new Set(recipients)) {
       const route = this.route(id, session);
       const delivery = route.watch ? null : this.docs.notifications.enqueue(id, session, batch);
       deliveries.push({ session, ...delivery });

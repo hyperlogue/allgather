@@ -158,7 +158,10 @@ test("sessions contribute without claims and revisions reject stale task edits",
     call<Task>("tasks_resolve", { task_id: t.id, expected_revision: 2, session_id: "two" }, agent)
       .is_done,
   ).toBe(true);
-  expect(w.tasks.comments(t.id, {}).items.map((c) => c.session_id)).toEqual(["one", "two"]);
+  expect(w.tasks.comments(t.id, {}).items.map((c) => c.session_id)).toEqual(
+    ["one", "two"].map((id) => w.sessions.resolve(id)),
+  );
+  expect(w.sessions.resolve("one")).toMatch(/^s_[0-9a-f]{16}$/);
 });
 test("mutations replay exact retries, reject stale edits, and roll back when audit capture fails", () => {
   const { call, task, w, db } = setup(),
@@ -298,7 +301,11 @@ test("project_ids filters list operations to the union of the selected projects"
     call<{ items: { id: string }[] }>("sessions_search", scope)
       .items.map((s) => s.id)
       .sort(),
-  ).toEqual(["session-first", "session-third"]);
+  ).toEqual(
+    ["session-first", "session-third"]
+      .map((id) => call<{ id: string }>("sessions_get", { target_session_id: id }).id)
+      .sort(),
+  );
   expect(
     call<{ items: { operation: string }[] }>("audit_list", {
       ...scope,

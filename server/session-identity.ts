@@ -7,6 +7,14 @@ type Row = AgentSession & {
   native_provider: string | null;
   timeline_revision: number;
 };
+export const sessionIdPattern = /^s_[0-9a-f]{16,32}$/;
+export const newSessionId = () => `s_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+export const sessionIdFor = (external: string) =>
+  sessionIdPattern.test(external)
+    ? external
+    : `s_${createHash("sha256").update(external).digest("hex").slice(0, 16)}`;
+export const sessionOperatorId = (session: string) =>
+  `operator-${createHash("sha256").update(`session:${session}`).digest("hex").slice(0, 24)}`;
 export function sessionProvider(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const name = value.trim().toLowerCase();

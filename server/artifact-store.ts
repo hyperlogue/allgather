@@ -606,7 +606,7 @@ export class ArtifactStore {
       const row = query.get(id, uploader, part, now);
       if (!row)
         throw new ArtifactError(
-          `Part ${part} is not an unexpired upload for this artifact; upload it again`,
+          `Part ${part} is not an unexpired upload for this doc; upload it again`,
           409,
         );
       return row.byteLength;

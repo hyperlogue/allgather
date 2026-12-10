@@ -68,7 +68,7 @@ export function createArtifactUtility(
       const id = crypto.randomUUID();
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error("AllGather did not respond; open this page from the artifact workspace"));
+        reject(new Error("AllGather did not respond; open this page from the AllGather library"));
       }, timeout);
       pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       connection.send({ type: "r3-preview-call", id, method, input });

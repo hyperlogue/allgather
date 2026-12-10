@@ -478,7 +478,7 @@ export const operations = {
       ...paging,
     }),
     "artifacts:read",
-    "List retained artifacts.",
+    "List retained docs.",
   ),
   docs_page_get: spec(
     z.object({

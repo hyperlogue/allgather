@@ -191,9 +191,7 @@ export function planPublication(
     if (content.entrypoint !== undefined) throw new ArtifactError("Files docs have no entrypoint");
   } else {
     if (!paths.has("index.html"))
-      throw new ArtifactError(
-        "HTML requires a root index.html; publish Markdown as a files artifact",
-      );
+      throw new ArtifactError("HTML requires a root index.html; publish Markdown as a files doc");
     if (content.entrypoint !== undefined)
       throw new ArtifactError("HTML entrypoint is selected automatically; omit entrypoint");
     entrypoint = "index.html";

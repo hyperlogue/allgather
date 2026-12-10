@@ -936,7 +936,7 @@
   "tour": {
     "label": "第一次审阅",
     "progress": "{{current}} / {{total}}",
-    "contentTitle": "审阅制品",
+    "contentTitle": "审阅文档",
     "contentBody": "查看已发布的内容，在需要修改的地方留下评论。",
     "versionsTitle": "选择版本",
     "versionsBody": "在这里打开任意已发布的版本。收到更新后，仍会显示你正在读的版本，直到你选择最新版本。",
@@ -954,7 +954,7 @@
     "threadsBody": "在“进行中”阅读回复。确认问题已解决后，将讨论串标记为“已解决”。",
     "gettingStarted": "入门",
     "restart": "查看产品导览",
-    "openArtifact": "打开一个制品后即可查看导览。",
+    "openArtifact": "打开一个文档后即可查看导览。",
     "skip": "跳过导览",
     "back": "上一步",
     "next": "下一步",

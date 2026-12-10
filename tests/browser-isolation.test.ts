@@ -117,7 +117,8 @@ test("every application response carries the security headers, including pages a
       ["/health", {}, "DENY", "'none'"],
       ["/api/session", { headers: { origin: "https://elsewhere.example" } }, "DENY", "'none'"],
       ["/missing-route", { method: "POST" }, "DENY", "'none'"],
-      ["/doc/artifact_x", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
+      ["/doc_Zs9AH123456789abcdefgh", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
+      ["/doc/doc_Zs9AH123456789abcdefgh", { headers: { cookie } }, "DENY", "'none'"],
       ["/oauth/authorize", {}, "DENY", "'none'"],
     ] as [string, RequestInit, string, string][]) {
       const response = await get(path, init),

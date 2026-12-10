@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./icons.tsx";
 import { type View, views } from "./navigation.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
 import { scopeFilter, scopeName, singleProject } from "./project-scope.ts";
+import { routeParams } from "./route.ts";
 import { Button, EmptyState } from "./ui.tsx";
 
 interface Result {
@@ -119,7 +120,7 @@ export function CommandPalette({
       clearTimeout(timer);
     };
   }, [query, scope, go]);
-  const selection = new URLSearchParams(location.search);
+  const selection = routeParams();
   const selectedTask = selection.get("view") === "tasks" ? selection.get("task") : null;
   const actions: Result[] = [
     {

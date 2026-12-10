@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { documentIdPattern } from "../shared/library.ts";
 import { ACP_ENVELOPE_MAX_BYTES } from "../shared/tower-acp.ts";
 import artifactPage from "../web/artifact.html";
 import page from "../web/index.html";
@@ -92,7 +93,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     );
     const [mainAssets, artifactAssets] = await Promise.all([
       loadAssets(page),
-      loadAssets(artifactPage, (path) => /^\/doc\/[^/]+$/.test(path)),
+      loadAssets(artifactPage, (path) => documentIdPattern.test(path.slice(1))),
     ]);
     const assets = async (request: Request) => {
       const response = await mainAssets(request);

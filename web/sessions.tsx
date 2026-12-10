@@ -19,6 +19,7 @@ import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { MachinePolicy } from "./machine-policy.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
+import { routeParams, updateRoute } from "./route.ts";
 import { TowerPairing } from "./tower-enrollment.tsx";
 import { TranscriptStorage } from "./transcript-storage.tsx";
 import {
@@ -1049,7 +1050,7 @@ export function SessionsView({
   const [page, setPage] = useState<Page<AgentSession>>({ items: [], total: 0, next_cursor: null }),
     [machines, setMachines] = useState<Machine[]>([]),
     [roles, setRoles] = useState<Role[]>([]),
-    [selected, setSelected] = useState(new URLSearchParams(location.search).get("session") ?? ""),
+    [selected, setSelected] = useState(routeParams().get("session") ?? ""),
     [query, setQuery] = useState(""),
     [taskFilter, setTaskFilter] = useState(""),
     [machineFilter, setMachineFilter] = useState(""),
@@ -1069,11 +1070,9 @@ export function SessionsView({
     [loadError, setLoadError] = useState(""),
     { busy, error, run } = useAction();
   useEffect(() => {
-    const url = new URL(location.href),
-      action = url.searchParams.get("action");
+    const action = routeParams().get("action");
     if (action !== "machines" && action !== "new-session") return;
-    url.searchParams.delete("action");
-    history.replaceState(null, "", url);
+    updateRoute((route) => route.delete("action"));
     if (action === "machines") setManage(true);
     else setLaunch(true);
   }, []);
@@ -1118,9 +1117,7 @@ export function SessionsView({
         if (active) {
           setSelectedRecord(s);
           if (s.id !== selected) {
-            const url = new URL(location.href);
-            url.searchParams.set("session", s.id);
-            history.replaceState(null, "", url);
+            updateRoute((route) => route.set("session", s.id));
             setSelected(s.id);
           }
         }
@@ -1132,10 +1129,10 @@ export function SessionsView({
   }, [selected, refresh]);
   const selectSession = (id: string) => {
     setSelected(id);
-    const url = new URL(location.href);
-    if (id) url.searchParams.set("session", id);
-    else url.searchParams.delete("session");
-    history.replaceState(null, "", url);
+    updateRoute((route) => {
+      if (id) route.set("session", id);
+      else route.delete("session");
+    });
   };
   const activeFilters = [taskFilter, machineFilter, since, until].filter(Boolean).length;
   const createRole = () =>

@@ -95,9 +95,7 @@ export function ReviewRequestDialog({
       setBusy(false);
     }
   }
-  const taskHref =
-    created &&
-    `/?view=tasks&task=${encodeURIComponent(created.id)}&project=${encodeURIComponent(created.project_id)}`;
+  const taskHref = created && `/t/${encodeURIComponent(created.id)}`;
   return (
     <dialog
       ref={dialog}

@@ -44,7 +44,12 @@ test("artifact links on the app origin open in the artifact workspace", () => {
   ).toEqual({
     kind: "artifact",
     id: "doc_Zs9AH123456789abcdefgh",
-    href: "/doc/doc_Zs9AH123456789abcdefgh?version=2#plan",
+    href: "/doc_Zs9AH123456789abcdefgh?version=2#plan",
+  });
+  expect(previewLinkAction(`${app}/doc_Zs9AH123456789abcdefgh#plan`, false, app)).toEqual({
+    kind: "artifact",
+    id: "doc_Zs9AH123456789abcdefgh",
+    href: "/doc_Zs9AH123456789abcdefgh#plan",
   });
   expect(
     previewLinkAction(
@@ -55,7 +60,7 @@ test("artifact links on the app origin open in the artifact workspace", () => {
   ).toEqual({
     kind: "artifact",
     id: "doc_Zs9AH123456789abcdefgh",
-    href: "/doc/doc_Zs9AH123456789abcdefgh?version=3#a",
+    href: "/doc_Zs9AH123456789abcdefgh?version=3#a",
   });
 });
 

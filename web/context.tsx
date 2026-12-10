@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Page, Relation } from "../shared/contracts.ts";
 import { call } from "./api.ts";
+import { docHref, sessionHref, taskHref } from "./route.ts";
 import { Banner, Button, Dialog, ErrorText } from "./ui.tsx";
 
 interface Entity {
@@ -26,13 +27,11 @@ function destination(e: Entity) {
   if (e.deleted_at) return null;
   const v = e.value;
   if (e.kind === "project") return `/?view=tasks&project=${encodeURIComponent(e.id)}`;
-  if (e.kind === "task")
-    return `/?view=tasks&task=${encodeURIComponent(e.id)}&project=${encodeURIComponent(e.project_id ?? "")}`;
-  if (e.kind === "session") return `/?view=sessions&session=${encodeURIComponent(e.id)}`;
+  if (e.kind === "task") return taskHref(e.id);
+  if (e.kind === "session") return sessionHref(e.id);
   if (e.kind.startsWith("artifact")) {
     const id = e.kind === "artifact" ? e.id : String(v?.artifactId ?? e.id.split("@")[0]);
-    if (e.kind === "artifact_thread")
-      return `/doc/${encodeURIComponent(id)}?thread=${encodeURIComponent(e.id)}`;
+    if (e.kind === "artifact_thread") return `${docHref(id)}?thread=${encodeURIComponent(e.id)}`;
     return `/?view=library&doc=${encodeURIComponent(id)}${v?.seq ? `&version=${v.seq}` : ""}`;
   }
   return null;

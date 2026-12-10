@@ -32,6 +32,7 @@ import {
 } from "./navigation.tsx";
 import { ProjectEditorDialog, ProjectIcon, ProjectIconInput } from "./project-icon.tsx";
 import { projectColor, scopeFilter, scopeName } from "./project-scope.ts";
+import { routeHref, routeParams, updateRoute } from "./route.ts";
 import { SessionsView } from "./sessions.tsx";
 import { SettingsView } from "./settings.tsx";
 import { TasksView } from "./tasks.tsx";
@@ -299,10 +300,14 @@ function Connections({
     </div>
   );
 }
-function readScope(search: string) {
-  const value = new URLSearchParams(search).get("project");
+function readScope(params: URLSearchParams, projects: Project[]) {
+  const slug = params.get("project_slug")?.toUpperCase();
+  if (slug) return projects.filter((p) => p.slug === slug).map((p) => p.id);
+  const value = params.get("project");
   return value ? value.split(",").filter(Boolean) : [];
 }
+const routedScope = (params: URLSearchParams) =>
+  params.has("project") || params.has("project_slug");
 function savedScope() {
   try {
     const saved = localStorage.getItem("allgather-project-scope");
@@ -314,12 +319,10 @@ function savedScope() {
 function WorkspaceApp({ mcp }: { mcp: string }) {
   const [projects, setProjects] = useState<Project[]>([]),
     [scope, setScope] = useState(() =>
-      new URLSearchParams(location.search).has("project")
-        ? readScope(location.search)
-        : (savedScope() ?? []),
+      routedScope(routeParams()) ? readScope(routeParams(), []) : (savedScope() ?? []),
     ),
     [repos, setRepos] = useState<Repo[]>([]),
-    [view, setView] = useState<View>(readView(new URLSearchParams(location.search).get("view"))),
+    [view, setView] = useState<View>(readView(routeParams().get("view"))),
     [collapsed, setCollapsed] = useState(initialCollapsed),
     [palette, setPalette] = useState(false),
     [routeRevision, setRouteRevision] = useState(0),
@@ -328,21 +331,31 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     [refresh, setRefresh] = useState(0),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(true);
+  const projectList = useRef<Project[]>([]);
+  projectList.current = projects;
   const navigate = useCallback((next: View, params: Record<string, string> = {}) => {
-    const url = new URL(location.href);
-    url.searchParams.set("view", next);
-    url.searchParams.delete("action");
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-    history.pushState(null, "", url);
+    updateRoute((route) => {
+      route.set("view", next);
+      for (const key of ["action", "task", "session"]) route.delete(key);
+      for (const [key, value] of Object.entries(params)) route.set(key, value);
+    }, "push");
     setView(next);
     if (Object.keys(params).length) setRouteRevision((value) => value + 1);
     if (matchMedia(compactLayout).matches) setCollapsed(true);
   }, []);
   const choose = useCallback((ids: string[]) => {
-    const url = new URL(location.href);
-    url.searchParams.set("project", ids.join(","));
-    for (const key of ["task", "session", "action"]) url.searchParams.delete(key);
-    history.pushState(null, "", url);
+    const slug =
+      ids.length === 1 ? projectList.current.find((p) => p.id === ids[0])?.slug : undefined;
+    updateRoute((route) => {
+      if (slug) {
+        route.set("project_slug", slug);
+        route.delete("project");
+      } else {
+        route.set("project", ids.join(","));
+        route.delete("project_slug");
+      }
+      for (const key of ["task", "session", "action"]) route.delete(key);
+    }, "push");
     setScope(ids);
     setRouteRevision((r) => r + 1);
     try {
@@ -354,9 +367,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     (id: string) => {
       choose(id ? [id] : []);
       setView("tasks");
-      const url = new URL(location.href);
-      url.searchParams.set("view", "tasks");
-      history.replaceState(null, "", url);
+      updateRoute((route) => route.set("view", "tasks"));
     },
     [choose],
   );
@@ -366,9 +377,10 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     } catch {}
   }, [collapsed]);
   useEffect(() => {
+    history.replaceState(null, "", routeHref(routeParams(), location.hash));
     const back = () => {
-      const p = new URLSearchParams(location.search);
-      setScope(readScope(location.search));
+      const p = routeParams();
+      setScope(readScope(p, projectList.current));
       setView(readView(p.get("view")));
       setRouteRevision((r) => r + 1);
     };
@@ -416,8 +428,10 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
         if (!initialized.current) {
           initialized.current = true;
           setScope((current) => {
+            const route = routeParams();
+            if (route.has("project_slug")) return readScope(route, ps);
             const known = current.filter((id) => ps.some((p) => p.id === id));
-            if (known.length || new URLSearchParams(location.search).has("project")) return known;
+            if (known.length || routedScope(route)) return known;
             return savedScope() === null && ps[0] ? [ps[0].id] : known;
           });
         }

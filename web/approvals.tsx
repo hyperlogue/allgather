@@ -8,6 +8,7 @@ import { type ConnectionIdentity, connectionActorLabel } from "../shared/client-
 import { request } from "./api.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { routeParams, sessionHref, updateRoute } from "./route.ts";
 import { Banner, Button, ErrorText, PageHeading, useAction } from "./ui.tsx";
 
 export interface ApprovalView {
@@ -62,9 +63,7 @@ export function useApprovals(refresh: number) {
   return rows;
 }
 export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed: () => void }) {
-  const [selected, setSelected] = useState(
-    new URLSearchParams(location.search).get("request") ?? "",
-  );
+  const [selected, setSelected] = useState(routeParams().get("request") ?? "");
   const [linked, setLinked] = useState<ApprovalView | null>(null);
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
@@ -152,9 +151,7 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
                   key={row.id}
                   onClick={() => {
                     setSelected(row.id);
-                    const url = new URL(location.href);
-                    url.searchParams.set("request", row.id);
-                    history.replaceState(null, "", url);
+                    updateRoute((route) => route.set("request", row.id));
                   }}
                 >
                   <span className="split-row-title">
@@ -183,9 +180,7 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
                   className="split-back"
                   onClick={() => {
                     setSelected("");
-                    const url = new URL(location.href);
-                    url.searchParams.delete("request");
-                    history.replaceState(null, "", url);
+                    updateRoute((route) => route.delete("request"));
                   }}
                 >
                   <Icon name="chevron" />
@@ -295,9 +290,7 @@ export function ApprovalsView({ rows, changed }: { rows: ApprovalView[]; changed
                     {sessionId && (
                       <>
                         {" "}
-                        <a href={`/?view=sessions&session=${encodeURIComponent(sessionId)}`}>
-                          Open session
-                        </a>
+                        <a href={sessionHref(sessionId)}>Open session</a>
                       </>
                     )}
                   </Banner>

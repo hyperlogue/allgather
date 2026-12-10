@@ -4,7 +4,7 @@ export type PreviewLinkAction =
   | { kind: "open"; href: string; confirm: boolean };
 
 function artifactLink(url: URL): { id: string; href: string } | null {
-  const workspace = /^\/doc\/([^/]+)\/?$/.exec(url.pathname);
+  const workspace = /^\/(?:doc\/)?([^/]+)\/?$/.exec(url.pathname);
   if (workspace) {
     let id: string;
     try {
@@ -13,14 +13,14 @@ function artifactLink(url: URL): { id: string; href: string } | null {
       return null;
     }
     if (!documentIdPattern.test(id)) return null;
-    return { id, href: `/doc/${id}${url.search}${url.hash}` };
+    return { id, href: `/${id}${url.search}${url.hash}` };
   }
   if (url.pathname !== "/" || url.searchParams.get("view") !== "library") return null;
   const id = url.searchParams.get("doc");
   if (!id || !documentIdPattern.test(id)) return null;
   const version = url.searchParams.get("version");
   const search = version ? `?${new URLSearchParams({ version })}` : "";
-  return { id, href: `/doc/${id}${search}${url.hash}` };
+  return { id, href: `/${id}${search}${url.hash}` };
 }
 
 export function previewLinkAction(

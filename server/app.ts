@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
+import { documentIdPattern } from "../shared/library.ts";
 import { approvalWait } from "./approvals.ts";
 import { artifactApi } from "./artifact-api.ts";
 import type { Auth } from "./auth.ts";
@@ -634,7 +635,12 @@ export function createApp(
     return mcpResponse(c.req.raw, workspace, principal);
   });
   app.route("/", artifactApi(workspace, auth, updates));
-  app.get("/doc/:id", async (c) => {
+  app.get("/doc/:id", (c) => {
+    const url = new URL(c.req.url);
+    return c.redirect(`/${encodeURIComponent(c.req.param("id"))}${url.search}`, 301);
+  });
+  app.get("/:id{doc_[A-Za-z0-9]+}", async (c, next) => {
+    if (!documentIdPattern.test(c.req.param("id"))) return next();
     if (!auth.principal(c.req.raw)) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     const page = await (options.assets?.(c.req.raw) ?? c.text("Not found", 404));
     const headers = new Headers(page.headers);

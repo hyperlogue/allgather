@@ -19,6 +19,7 @@ import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { LoadingIndicator } from "./loading-indicator.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
+import { routeParams, updateRoute } from "./route.ts";
 import { AssignmentField, parseAssignment } from "./task-assignment.tsx";
 import { TaskBlocker, TaskMarkdown } from "./task-blocker.tsx";
 import {
@@ -304,9 +305,7 @@ function TaskDetail({
 }) {
   const [context, setContext] = useState<TaskContext | null>(null),
     [loadError, setLoadError] = useState(""),
-    [edit, setEdit] = useState(
-      () => new URLSearchParams(location.search).get("action") === "edit-task",
-    ),
+    [edit, setEdit] = useState(() => routeParams().get("action") === "edit-task"),
     [action, setAction] = useState(""),
     [actionBody, setActionBody] = useState(""),
     [target, setTarget] = useState(""),
@@ -322,11 +321,7 @@ function TaskDetail({
   const [comment, setComment, clearComment] = useDraft("comment-draft:" + id, ""),
     { busy, error, run } = useAction();
   useEffect(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get("action") === "edit-task") {
-      url.searchParams.delete("action");
-      history.replaceState(null, "", url);
-    }
+    if (routeParams().get("action") === "edit-task") updateRoute((route) => route.delete("action"));
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
@@ -851,7 +846,7 @@ export function TasksView({
 }) {
   const project = singleProject(scope);
   const [page, setPage] = useState<Page<Task>>({ items: [], total: 0, next_cursor: null }),
-    [selected, setSelected] = useState(new URLSearchParams(location.search).get("task") ?? ""),
+    [selected, setSelected] = useState(routeParams().get("task") ?? ""),
     [query, setQuery] = useState(""),
     [view, setView] = useState("all"),
     [labels, setLabels] = useState(""),
@@ -916,10 +911,8 @@ export function TasksView({
     };
   }, [viewKey, refresh]);
   useEffect(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get("action") !== "new-task") return;
-    url.searchParams.delete("action");
-    history.replaceState(null, "", url);
+    if (routeParams().get("action") !== "new-task") return;
+    updateRoute((route) => route.delete("action"));
     setCreate(true);
   }, []);
   const group = (task: Task) => task.status;
@@ -939,10 +932,10 @@ export function TasksView({
       );
   const select = (id: string) => {
       setSelected(id);
-      const url = new URL(location.href);
-      if (id) url.searchParams.set("task", id);
-      else url.searchParams.delete("task");
-      history.replaceState(null, "", url);
+      updateRoute((route) => {
+        if (id) route.set("task", id);
+        else route.delete("task");
+      });
     },
     created = (id: string) => {
       select(id);

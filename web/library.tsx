@@ -8,6 +8,7 @@ import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
+import { docHref, routeParams, updateRoute } from "./route.ts";
 import {
   Button,
   Chip,
@@ -138,14 +139,12 @@ export function LibraryView({
   const project = singleProject(scope);
   const [page, setPage] = useState<Page<Artifact>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),
-    [branch, setBranch] = useState(() => new URLSearchParams(location.search).get("tag") ?? ""),
-    [untagged, setUntagged] = useState(() => new URLSearchParams(location.search).has("untagged")),
-    [prefix, setPrefix] = useState(
-      () => new URLSearchParams(location.search).get("tag_prefix") ?? "",
-    ),
+    [branch, setBranch] = useState(() => routeParams().get("tag") ?? ""),
+    [untagged, setUntagged] = useState(() => routeParams().has("untagged")),
+    [prefix, setPrefix] = useState(() => routeParams().get("tag_prefix") ?? ""),
     [branches, setBranches] = useState<TagBranch[]>([]),
     [query, setQuery] = useState(""),
-    [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("doc") ?? ""),
+    [selected, setSelected] = useState(() => routeParams().get("doc") ?? ""),
     [detail, setDetail] = useState<ArtifactDetail | null>(null),
     [create, setCreate] = useState(false),
     [context, setContext] = useState(false),
@@ -157,20 +156,20 @@ export function LibraryView({
     setUntagged(unassigned);
     setPrefix(startsWith);
     setCursor(0);
-    const url = new URL(location.href);
-    for (const [key, value] of [
-      ["tag", next],
-      ["untagged", unassigned ? "1" : ""],
-      ["tag_prefix", startsWith],
-    ]) {
-      if (value) url.searchParams.set(key, value);
-      else url.searchParams.delete(key);
-    }
-    history.pushState(null, "", url);
+    updateRoute((route) => {
+      for (const [key, value] of [
+        ["tag", next],
+        ["untagged", unassigned ? "1" : ""],
+        ["tag_prefix", startsWith],
+      ]) {
+        if (value) route.set(key, value);
+        else route.delete(key);
+      }
+    }, "push");
   }
   useEffect(() => {
     const pop = () => {
-      const q = new URLSearchParams(location.search);
+      const q = routeParams();
       setBranch(q.get("tag") ?? "");
       setUntagged(q.has("untagged"));
       setPrefix(q.get("tag_prefix") ?? "");
@@ -195,10 +194,10 @@ export function LibraryView({
   const back = useCallback(() => {
     setSelected("");
     setContext(false);
-    const url = new URL(location.href);
-    url.searchParams.delete("doc");
-    url.searchParams.delete("version");
-    history.replaceState(null, "", url);
+    updateRoute((route) => {
+      route.delete("doc");
+      route.delete("version");
+    });
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
@@ -241,12 +240,13 @@ export function LibraryView({
     const listener = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === "allgather-artifact-open" && typeof e.data.id === "string") {
-        const url = new URL(location.href);
-        url.searchParams.set("view", "library");
-        url.searchParams.set("doc", e.data.id);
-        url.searchParams.delete("version");
-        if (typeof e.data.version === "string") url.searchParams.set("version", e.data.version);
-        history.replaceState(null, "", url);
+        const { id, version } = e.data;
+        updateRoute((route) => {
+          route.set("view", "library");
+          route.set("doc", id);
+          route.delete("version");
+          if (typeof version === "string") route.set("version", version);
+        });
         setSelected(e.data.id);
         changed();
       } else if (e.data?.id === selected) {
@@ -263,11 +263,11 @@ export function LibraryView({
   useDocumentTitle(selected && detail?.id === selected ? documentTitle(detail.title) : null);
   const opened = (id: string) => {
     setSelected(id);
-    const url = new URL(location.href);
-    url.searchParams.set("view", "library");
-    url.searchParams.set("doc", id);
-    url.searchParams.delete("version");
-    history.pushState(null, "", url);
+    updateRoute((route) => {
+      route.set("view", "library");
+      route.set("doc", id);
+      route.delete("version");
+    }, "push");
     changed();
   };
   if (selected)
@@ -286,7 +286,7 @@ export function LibraryView({
         <iframe
           ref={frame}
           title="Document workspace"
-          src={`/doc/${encodeURIComponent(selected)}${new URLSearchParams(location.search).has("version") ? `?version=${encodeURIComponent(new URLSearchParams(location.search).get("version") ?? "")}` : ""}`}
+          src={`${docHref(selected)}${routeParams().has("version") ? `?version=${encodeURIComponent(routeParams().get("version") ?? "")}` : ""}`}
           className="artifact-frame"
         />
         {context && <ContextDialog id={selected} close={() => setContext(false)} />}

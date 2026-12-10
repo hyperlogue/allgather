@@ -73,6 +73,7 @@ export async function loadAssets(
   bundle: HTMLBundle,
   documentRoute: (path: string) => boolean = (path) =>
     ["/", "/sign-in", "/welcome"].includes(path) ||
+    /^\/[tsp]\/[^/]+$/.test(path) ||
     /^\/tower\/enroll\/enrollment-[a-zA-Z0-9]+$/.test(path) ||
     /^\/cli\/login\/cli-login-[A-Za-z0-9_-]{43}$/.test(path),
 ) {

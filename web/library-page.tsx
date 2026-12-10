@@ -209,7 +209,7 @@ export function LibraryPage({
       <div className="flex flex-wrap items-center gap-3 p-2">
         <span role="status">{status}</span>
         <a
-          href={`/doc/${encodeURIComponent(id)}${seq ? `?version=${seq}` : ""}`}
+          href={`/${encodeURIComponent(id)}${seq ? `?version=${seq}` : ""}`}
           target="_blank"
           rel="noreferrer"
         >
@@ -303,7 +303,7 @@ export function LibraryPage({
                     content: [
                       {
                         type: "link",
-                        href: `/doc/${target}${version ? `?version=${version}` : ""}`,
+                        href: `/${target}${version ? `?version=${version}` : ""}`,
                         content: title,
                       },
                     ],

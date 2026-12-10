@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { call } from "../../api.ts";
+import { useLive } from "../../live.ts";
 import { copyText } from "../clipboard.ts";
 import { settleHandoff } from "../handoff-request.ts";
 import { Button, ChevronDown, cn, Pill, StrokeIcon, useCopyFlash } from "../ui.tsx";
@@ -255,11 +256,15 @@ export function DeliveryStatus({
   labels?: Record<string, string>;
 }) {
   const [error, setError] = useState("");
+  const revision = useLive({ fast: [`doc:${doc}`, "docs"] });
   const deliveries = useQuery({
     queryKey: ["doc-deliveries", doc],
     queryFn: () => call<Delivery[]>("docs_deliveries", { artifact_id: doc }),
-    refetchInterval: 2000,
   });
+  const { refetch } = deliveries;
+  useEffect(() => {
+    if (revision) void refetch();
+  }, [revision, refetch]);
   return (
     <>
       {deliveries.data?.length === 0 && (

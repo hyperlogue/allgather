@@ -11,7 +11,7 @@ import { ArtifactPreview } from "./artifact/components/ArtifactPreview.tsx";
 import { WorkspaceHeader } from "./artifact/components/WorkspaceHeader.tsx";
 import { Button } from "./artifact/ui.tsx";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
-import { liveEvents } from "./live-events.ts";
+import { connectLive, live } from "./live.ts";
 import { useDarkTheme } from "./theme.ts";
 
 const data = { ...artifactApi, themeStyle: api.themeStyle };
@@ -31,24 +31,18 @@ function Workspace() {
     parent.postMessage({ type: `allgather-artifact-${action}`, id }, location.origin);
   useEffect(() => {
     let active = true,
-      timer: ReturnType<typeof setTimeout> | undefined,
-      stopEvents: (() => void) | undefined;
+      stop: (() => void)[] = [];
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ["artifact-watchers", id] });
-      clearTimeout(timer);
-      timer = setTimeout(
-        () =>
-          void artifactApi
-            .detail(id)
-            .then((d) => {
-              if (active) {
-                setDetail(d);
-                setError("");
-              }
-            })
-            .catch((e) => active && setError(e.message)),
-        100,
-      );
+      void artifactApi
+        .detail(id)
+        .then((d) => {
+          if (active) {
+            setDetail(d);
+            setError("");
+          }
+        })
+        .catch((e) => active && setError(e.message));
     };
     void loadBoot()
       .then(async (boot) => {
@@ -60,13 +54,15 @@ function Workspace() {
         const detail = await artifactApi.detail(id);
         if (!active) return;
         setDetail(detail);
-        stopEvents = liveEvents({ change: refresh, ready: refresh });
+        stop = [
+          live.subscribe({ fast: [`doc:${detail.id}`], normal: ["docs"] }, refresh),
+          connectLive(),
+        ];
       })
       .catch((e) => active && setError(e.message));
     return () => {
       active = false;
-      clearTimeout(timer);
-      stopEvents?.();
+      for (const each of stop) each();
     };
   }, [id, queryClient]);
   useDocumentTitle(detail && documentTitle(detail.title));

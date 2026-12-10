@@ -10,6 +10,7 @@ import type { ArtifactDetail, ArtifactVersion } from "../shared/artifacts.ts";
 import { documentIdPattern } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { LinkTarget } from "./context.tsx";
+import { live as liveUpdates } from "./live.ts";
 import { registerPageSync } from "./page-sync.ts";
 
 function encode(bytes: Uint8Array) {
@@ -83,7 +84,8 @@ export function LibraryPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry opens the same Page again.
   useEffect(() => {
     let live = true,
-      timer: ReturnType<typeof setInterval> | undefined,
+      timer: ReturnType<typeof setTimeout> | undefined,
+      failures = 0,
       flight: Promise<number> | undefined;
     const persistence = seq === null ? new IndexeddbPersistence(cacheKey, doc) : null;
     async function exchange() {
@@ -141,23 +143,40 @@ export function LibraryPage({
     synchronize.current = sync;
     const unregister = editable ? registerPageSync(id, sync) : undefined;
     const run = () => {
-      void sync().catch((e) => {
-        if (live)
+      clearTimeout(timer);
+      timer = undefined;
+      void sync().then(
+        () => {
+          failures = 0;
+        },
+        (e) => {
+          if (!live) return;
           setStatus(navigator.onLine ? e.message : "Offline · changes saved on this device");
-      });
+          if (seq === null) timer = setTimeout(run, Math.min(60000, 5000 * 2 ** failures++));
+        },
+      );
     };
+    const edited = (_update: Uint8Array, origin: unknown) => {
+      if (origin !== "server" && origin !== persistence && timer === undefined)
+        timer = setTimeout(run, 2000);
+    };
+    let stopLive: (() => void) | undefined;
     void (async () => {
       if (persistence) await persistence.whenSynced;
       if (!live) return;
       if (doc.getXmlFragment("prosemirror").length) setReady(true);
       run();
-      if (seq === null) timer = setInterval(run, 2000);
+      if (seq !== null) return;
+      stopLive = liveUpdates.subscribe({ fast: [`doc:${id}`] }, run);
+      if (editable) doc.on("update", edited);
     })();
     window.addEventListener("online", run);
     return () => {
       live = false;
       unregister?.();
-      clearInterval(timer);
+      clearTimeout(timer);
+      stopLive?.();
+      doc.off("update", edited);
       window.removeEventListener("online", run);
       void persistence?.destroy();
     };

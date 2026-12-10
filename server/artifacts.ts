@@ -135,7 +135,7 @@ export class Artifacts {
     const op = this.w.identify(p, a);
     if (op.kind === "user") return { role: "human", sessionId: null };
     if (!op.session_id)
-      throw new AppError("session_required", "Artifact mutations by an agent require session_id");
+      throw new AppError("session_required", "Doc mutations by an agent require session_id");
     return { role: "agent", sessionId: op.session_id };
   }
   private recipient(p: Principal, a: Input, actor: ArtifactActor) {
@@ -205,7 +205,7 @@ export class Artifacts {
       throw new AppError("forbidden", `Scope ${definition.scope} is required`, 403);
     const parsed = definition.schema.safeParse(input);
     if (!parsed.success)
-      throw new AppError("invalid_input", "Invalid artifact request", 400, parsed.error.flatten());
+      throw new AppError("invalid_input", "Invalid doc request", 400, parsed.error.flatten());
     const a = parsed.data as Input;
     this.w.access.inputs(name, a);
     try {
@@ -222,7 +222,7 @@ export class Artifacts {
       )
         throw new AppError(
           "agent_publication_required",
-          "Artifact publication requires an agent session with an explicit docs:publish grant",
+          "Doc publication requires an agent session with an explicit docs:publish grant",
           403,
         );
       if (name === "docs_upload") {
@@ -249,7 +249,7 @@ export class Artifacts {
       let committed = false;
       let applied = false;
       const commit: ArtifactCommit = <T>(work: () => T): T => {
-        if (committed) throw new Error("Artifact operation attempted multiple independent commits");
+        if (committed) throw new Error("Doc operation attempted multiple independent commits");
         const result = this.w.execute(name, input, p, () => {
           applied = true;
           const result = work() ?? null;
@@ -448,7 +448,7 @@ export class Artifacts {
         offset: Number(a.cursor),
         limit: Number(a.limit),
       });
-    throw new AppError("not_found", "Unknown artifact query", 404);
+    throw new AppError("not_found", "Unknown doc query", 404);
   }
   private async readLines(id: string, seq: number, path: string, start: number, limit: number) {
     const file = this.store.file(id, seq, path);
@@ -505,7 +505,7 @@ export class Artifacts {
       case "doc_threads_reanchor":
         return this.conversations.anchors.reanchor(String(a.artifact_id), input, commit);
       default:
-        throw new AppError("not_found", "Unknown asynchronous artifact mutation", 404);
+        throw new AppError("not_found", "Unknown asynchronous doc mutation", 404);
     }
   }
   private write(name: Operation, a: Input, actor: ArtifactActor, p: Principal): unknown {
@@ -544,7 +544,7 @@ export class Artifacts {
       case "docs_edit":
         return this.store.edit(id, a.input);
       case "docs_delete":
-        this.notifications.cancelQueued(id, "Artifact deleted before notification dispatch");
+        this.notifications.cancelQueued(id, "Doc deleted before notification dispatch");
         this.store.delete(id);
         return { deleted: true, id };
       case "docs_restore":
@@ -592,7 +592,7 @@ export class Artifacts {
         this.store.setViewed(id, a.input);
         return { updated: true };
       default:
-        throw new AppError("not_found", "Unknown artifact mutation", 404);
+        throw new AppError("not_found", "Unknown doc mutation", 404);
     }
   }
   start(intervalMs = 10 * 60 * 1000) {

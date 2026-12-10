@@ -29,7 +29,7 @@ const commands: Record<string, string> = {
   "thread-delete": "",
   claim: "",
   release: "",
-  reanchor: `${target} input artifact frame expected-anchor`,
+  reanchor: `${target} input doc artifact frame expected-anchor`,
   edit: "title input meta",
   trash: "body body-file",
   page: "version",
@@ -51,16 +51,21 @@ const commands: Record<string, string> = {
   guide: "",
 };
 export function validateArtifactOptions(verb: string, p: string[], f: ArtifactFlags) {
-  if (!(verb in commands)) throw new Error("Unknown artifact command. Run allgather doc guide.");
+  if (!(verb in commands)) throw new Error("Unknown doc command. Run allgather doc guide.");
   const allowed = new Set(
     `${commands[verb]} json key url operator-name operator-kind agent-type session`.split(" "),
   );
   for (const flag of Object.keys(f))
-    if (!allowed.has(flag)) throw new Error(`Unsupported --${flag} for artifact ${verb}`);
+    if (!allowed.has(flag)) throw new Error(`Unsupported --${flag} for doc ${verb}`);
   if (verb === "guide" && p.length > 3)
     throw new Error("Use doc guide [files|html|diff|page-utility]");
-  if (verb === "reanchor" && (p.length > 3 || (f.artifact !== undefined && p.length !== 2)))
-    throw new Error("Choose a positional ID or --artifact");
+  if (
+    verb === "reanchor" &&
+    (p.length > 3 ||
+      ((f.doc !== undefined || f.artifact !== undefined) && p.length !== 2) ||
+      (f.doc !== undefined && f.artifact !== undefined))
+  )
+    throw new Error("Choose a positional ID or --doc");
   if (["source", "download"].includes(verb) && (!Array.isArray(f.path) || f.path.length !== 1))
     throw new Error("Supply exactly one --path");
   if (verb === "image" && !f.image) throw new Error("Supply --image ID");
@@ -72,7 +77,7 @@ export function validateArtifactOptions(verb: string, p: string[], f: ArtifactFl
       ? p.length !== 2
       : !["claim", "release", "guide", "reanchor"].includes(verb) && p.length !== 3
   )
-    throw new Error(`Invalid arguments for artifact ${verb}`);
+    throw new Error(`Invalid arguments for doc ${verb}`);
   if (["claim", "release"].includes(verb) && p.length < 3) throw new Error("Supply thread IDs");
   for (const flag of ["version", "start", "limit", "expected-seq", "expected-anchor", "cursor"]) {
     if (f[flag] === undefined) continue;

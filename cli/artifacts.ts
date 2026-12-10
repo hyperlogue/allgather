@@ -80,7 +80,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       );
   const get = async (path: string) => (await client.request(path)).json();
   const requireId = () => {
-    if (!id) throw new Error("Supply an artifact or thread ID");
+    if (!id) throw new Error("Supply a doc or thread ID");
     return encodeURIComponent(id);
   };
   const base = () => `/api/docs/${requireId()}`;
@@ -97,7 +97,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       )
         throw new Error("Use --input or capture flags, not both");
       const content = inputFile();
-      if (content.kind !== kind) throw new Error("Input kind must match artifact kind");
+      if (content.kind !== kind) throw new Error("Input kind must match doc kind");
       return content;
     }
     const selectors = ["patch", "commit", "base"].filter((k) => f[k] !== undefined);
@@ -424,7 +424,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
       process.exitCode = 0;
     } else if (result.result === "timeout") process.exitCode = 2;
     else if (result.result === "superseded" || result.result === "cancelled") process.exitCode = 4;
-    else if (result.result === "deleted") throw new Error("Artifact was deleted while watching");
+    else if (result.result === "deleted") throw new Error("Doc was deleted while watching");
     return;
   }
   if (verb === "prompt") {
@@ -565,7 +565,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         ].some((k) => f[k] !== undefined)
       )
         throw new Error("Bulk targets and revisions belong in --input");
-      artifactId = text("artifact") ?? id;
+      artifactId = text("doc") ?? text("artifact") ?? id;
       const raw = inputFile();
       if (Array.isArray(raw)) {
         if (!f.version) throw new Error("Bulk arrays require --version");
@@ -575,7 +575,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         input = raw;
       }
     } else {
-      if (f.artifact) throw new Error("--artifact requires bulk --input");
+      if (f.doc || f.artifact) throw new Error("--doc requires bulk --input");
       const target = artifactTarget(f, true);
       if (!target || !("versionSeq" in target)) throw new Error("Supply a reanchor destination");
       const thread = (await get(`/api/threads/${requireId()}`)) as ArtifactThread;
@@ -598,7 +598,7 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
         ],
       };
     }
-    if (!artifactId) throw new Error("Supply an artifact ID for bulk reanchoring");
+    if (!artifactId) throw new Error("Supply a doc ID for bulk reanchoring");
     try {
       report(
         (await call("doc_threads_reanchor", {
@@ -714,5 +714,5 @@ export async function artifactCommand(client: Client, p: string[], f: Flags) {
     if (result.failures.length || result.cleanupError) process.exitCode = 1;
     return;
   }
-  throw new Error("Unknown artifact command. Run allgather help.");
+  throw new Error("Unknown doc command. Run allgather help.");
 }

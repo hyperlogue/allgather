@@ -43,8 +43,7 @@ export class ArtifactClient {
     body?: unknown,
     signal?: AbortSignal,
   ): Promise<Response> {
-    if (!path.startsWith("/api/") || path.includes("#"))
-      throw new Error("Invalid artifact API path");
+    if (!path.startsWith("/api/") || path.includes("#")) throw new Error("Invalid doc API path");
     const headers = new Headers();
     const token = this.options.getToken ? await this.options.getToken() : this.options.token;
     if (token) headers.set("x-r3-token", token);
@@ -86,7 +85,7 @@ export class ArtifactClient {
     const health = await this.json<{ protocol?: string }>("GET", "/api/health");
     if (health.protocol !== "artifacts-v3")
       throw new Error(
-        "This server uses a different artifact protocol. Upgrade and restart r3 so client and server use the same protocol.",
+        "This server uses a different doc protocol. Upgrade and restart r3 so client and server use the same protocol.",
       );
   }
 }

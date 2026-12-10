@@ -39,7 +39,7 @@ function requireRepresentation(kind: ArtifactKind, value: unknown): Representati
     (kind === "diff" && value === "diff")
   )
     return value;
-  throw new ArtifactError("Representation is incompatible with this artifact kind");
+  throw new ArtifactError("Representation is incompatible with this doc kind");
 }
 
 function nativeQuote(value: unknown): TextQuote {
@@ -180,7 +180,7 @@ export class ArtifactTargets {
       };
     }
     if (target.kind === "artifact_summary")
-      throw new ArtifactError("Artifact overview targets are read-only historical evidence");
+      throw new ArtifactError("Doc overview targets are read-only historical evidence");
     if (target.kind === "version_summary")
       throw new ArtifactError("Version description targets are read-only historical evidence");
     const versionSeq = requireSequence(target.versionSeq);

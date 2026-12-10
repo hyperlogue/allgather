@@ -150,7 +150,7 @@ export function createPreviewMedia(
       if (!config.capture) {
         reject(
           new DOMException(
-            "Enable external access and devices in artifact permissions",
+            "Enable external access and devices in doc permissions",
             "NotAllowedError",
           ),
         );

@@ -173,7 +173,7 @@ export async function previewBridgeCall(
       typeof input.threadId !== "string" ||
       !detail.threads.some((threads) => threads.id === input.threadId)
     )
-      throw new Error("Thread is not part of this artifact");
+      throw new Error("Thread is not part of this doc");
     return api.comment(input.threadId, {
       body: input.body,
     });

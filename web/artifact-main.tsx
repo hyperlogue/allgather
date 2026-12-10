@@ -79,10 +79,10 @@ function Workspace() {
               <a href="/" target="_top">
                 Sign in to AllGather
               </a>{" "}
-              to open this artifact.
+              to open this doc.
             </>
           ) : (
-            error || "Opening artifact…"
+            error || "Opening doc…"
           )}
         </p>
       </>

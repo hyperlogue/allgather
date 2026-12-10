@@ -71,7 +71,7 @@ function patchText(bytes: Buffer): string {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw new CaptureError(
-      "Git patch must contain valid UTF-8; publish non-UTF-8 files as a files artifact",
+      "Git patch must contain valid UTF-8; publish non-UTF-8 files as a files doc",
     );
   }
 }

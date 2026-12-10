@@ -165,7 +165,7 @@ export class ArtifactUsageStore {
           this.artifacts.delete(candidate.id);
           result.deletedIds.push(candidate.id);
         } catch {
-          result.failures.push({ id: candidate.id, error: "Artifact deletion failed" });
+          result.failures.push({ id: candidate.id, error: "Doc deletion failed" });
         }
       }
     return result;

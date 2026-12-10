@@ -27,7 +27,7 @@ type EventRow = {
 
 export class ArtifactAlreadyTrashedError extends ArtifactError {
   constructor() {
-    super("Artifact is already trashed", 409);
+    super("Doc is already trashed", 409);
   }
 }
 
@@ -113,7 +113,7 @@ export class ArtifactLifecycle {
       const state = event === "trashed" ? "trashed" : "active";
       if (artifact.state === state) {
         if (state === "trashed") throw new ArtifactAlreadyTrashedError();
-        throw new ArtifactError(`Artifact is already ${state}`, 409);
+        throw new ArtifactError(`Doc is already ${state}`, 409);
       }
       return null;
     };

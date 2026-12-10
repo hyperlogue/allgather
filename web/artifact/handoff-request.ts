@@ -14,7 +14,7 @@ export function requestHandoff(
     waiting.set(artifactId, resolve);
     if (open()) return;
     waiting.delete(artifactId);
-    reject(new Error("Send to agents is not available for this artifact"));
+    reject(new Error("Send to agents is not available for this doc"));
   });
 }
 

@@ -252,7 +252,7 @@ export class ArtifactAttachments {
         )
         .get(artifactId, versionSeq, path)
     )
-      throw new ArtifactError("Capture must name a published file in this artifact");
+      throw new ArtifactError("Capture must name a published file in this doc");
     const viewport = requireObject(input.viewport, "Capture viewport");
     const crop = requireObject(input.crop, "Capture crop");
     const number = (value: unknown, positive = true) => {

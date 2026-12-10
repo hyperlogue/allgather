@@ -45,7 +45,7 @@ export class ArtifactWatches {
     timeoutMs: number,
   ): ArtifactWatch {
     if (!can(principal, "artifacts:read") || !can(principal, "artifacts:notify"))
-      throw new AppError("forbidden", "Watch requires artifact read and notification access", 403);
+      throw new AppError("forbidden", "Watch requires doc read and notification access", 403);
     this.w.access.require(this.w.access.artifact(id));
     this.artifacts.store.get(id);
     const { watcher_pid, watcher_name, ...operatorInput } = metadata;

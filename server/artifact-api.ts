@@ -52,7 +52,7 @@ export function artifactApi(
       if (artifact && artifact !== "trash") {
         const id = decodeURIComponent(artifact);
         if (p.kind === "owner" && !w.access.artifact(id))
-          throw new AppError("not_found", "Artifact not found", 404);
+          throw new AppError("not_found", "Doc not found", 404);
         w.access.require(w.access.artifact(id));
       }
       if (c.req.path === "/api/library-summary") w.access.require(w.access.global());
@@ -72,7 +72,7 @@ export function artifactApi(
           can(p, "docs:purge")
         : can(p, "artifacts:read"))
     )
-      throw new AppError("forbidden", "Artifact access is not granted", 403);
+      throw new AppError("forbidden", "Doc access is not granted", 403);
     return p;
   };
   const get = (path: string, handler: (c: Context) => Response | Promise<Response>) =>
@@ -90,7 +90,7 @@ export function artifactApi(
     if (actor.role === "human") return { operator_kind: "user" };
     if (actor.role === "agent" && typeof actor.sessionId === "string")
       return { operator_kind: "agent", session_id: actor.sessionId };
-    throw new AppError("invalid_actor", "Invalid artifact actor");
+    throw new AppError("invalid_actor", "Invalid doc actor");
   };
   const write = async (c: Context, name: Operation, args: Input, b: Input = {}) =>
     w.dispatch(

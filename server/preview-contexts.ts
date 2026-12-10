@@ -56,7 +56,7 @@ export function artifactOrigin(artifactUrl: string, artifactId: string): string 
 export function loopbackArtifactUrl(applicationOrigin: string): string {
   const url = new URL(applicationOrigin);
   if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-    throw new ArtifactError("Artifact previews need a configured artifact URL");
+    throw new ArtifactError("Doc previews need a configured doc URL");
   return `http://*.artifact.localhost${url.port ? `:${url.port}` : ""}`;
 }
 export const previewFileUrl = (scope: Pick<PreviewScope, "origin" | "versionSeq">, path: string) =>
@@ -107,7 +107,7 @@ export class PreviewContexts {
       throw new ArtifactError("Previews open only from the configured application origin", 403);
     const version = this.artifacts.version(artifactId, versionSeq);
     if (network === "external" && version.kind !== "html")
-      throw new ArtifactError("Only HTML artifacts can allow external connections");
+      throw new ArtifactError("Only HTML docs can allow external connections");
     if (version.kind === "diff")
       throw new ArtifactError("Diff publications have no rendered preview");
     const file = this.artifacts.file(artifactId, versionSeq, requireArtifactPath(path));

@@ -261,7 +261,7 @@ export class ArtifactAnchors {
       if (item) {
         try {
           if (this.thread(item.threadId).artifact_id !== artifactId)
-            throw new ArtifactError("Thread belongs to a different artifact");
+            throw new ArtifactError("Thread belongs to a different doc");
           const target = await this.prepare(artifactId, item.target);
           return await this.preparingFrame(artifactId, target, item.mediaSnapshot, (frames) => {
             prepared.push({ target, frames });

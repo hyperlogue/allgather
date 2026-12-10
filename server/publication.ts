@@ -188,8 +188,7 @@ export function planPublication(
   }
   let entrypoint: "index.html" | null = null;
   if (content.kind === "files") {
-    if (content.entrypoint !== undefined)
-      throw new ArtifactError("Files artifacts have no entrypoint");
+    if (content.entrypoint !== undefined) throw new ArtifactError("Files docs have no entrypoint");
   } else {
     if (!paths.has("index.html"))
       throw new ArtifactError(

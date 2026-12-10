@@ -80,7 +80,7 @@ export function useArtifactHandoff(detail: ArtifactDetail, version?: number | nu
           );
         receipt.remember(snapshot);
         setNotice(
-          "Notification submitted. Check the delivery details above the artifact; model processing is unconfirmed.",
+          "Notification submitted. Check the delivery details above the doc; model processing is unconfirmed.",
         );
         showSent();
         return result;

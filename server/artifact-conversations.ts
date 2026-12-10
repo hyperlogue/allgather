@@ -549,7 +549,7 @@ export class ArtifactConversations {
           if (threads.status !== "open")
             throw new ArtifactError("Resolved threads cannot be claimed", 409);
           if (this.artifacts.get(threads.artifactId).state !== "active")
-            throw new ArtifactError("Artifact is trashed", 409);
+            throw new ArtifactError("Doc is trashed", 409);
           if (threads.claim !== null && threads.claim.sessionId !== sessionId)
             throw new ArtifactError("Thread is already claimed by another agent", 409);
           const claimedAt = threads.claim?.claimedAt ?? time;
@@ -584,8 +584,7 @@ export class ArtifactConversations {
   // Bind the acknowledgment to the artifact, selection, and persisted revision.
   // The revision prevents edit/revert cycles from revalidating an old snapshot.
   snapshot(id: string, only?: string[]) {
-    if (this.artifacts.get(id).state !== "active")
-      throw new ArtifactError("Artifact is trashed", 409);
+    if (this.artifacts.get(id).state !== "active") throw new ArtifactError("Doc is trashed", 409);
     const revision = this.db
       .query<
         {

@@ -54,7 +54,7 @@ export function artifactTargetLabel(target: ArtifactTarget): string {
     return target.pageBlock
       ? `Page block ${target.pageBlock.blockId} · ${target.pageBlock.snapshot ? `v${target.pageBlock.snapshot}` : `working revision ${target.pageBlock.revision}`}`
       : "Document";
-  if (target.kind === "artifact_summary") return "Retired artifact overview";
+  if (target.kind === "artifact_summary") return "Retired doc overview";
   if (target.kind === "version_summary") return `Version ${target.versionSeq} summary`;
   if (target.kind === "media")
     return `Version ${target.versionSeq} · ${target.path}${target.locator.time === null ? "" : ` · ${mediaTime(target.locator.time)}`} · ${wholeMediaBox(target.locator.box) ? "Full frame" : "Region"}`;
@@ -169,13 +169,13 @@ export function buildArtifactPrompt(
 ): string {
   const latest = detail.versions.at(-1)?.seq;
   const lines = [
-    `Artifact ${detail.id}${detail.title ? ` — ${detail.title}` : ""} (${detail.kind}, ${detail.state}, latest ${latest === undefined ? "none" : `v${latest}`}) · ${threads.length} thread${threads.length === 1 ? "" : "s"}`,
+    `Doc ${detail.id}${detail.title ? ` — ${detail.title}` : ""} (${detail.kind}, ${detail.state}, latest ${latest === undefined ? "none" : `v${latest}`}) · ${threads.length} thread${threads.length === 1 ? "" : "s"}`,
     "",
   ];
   if (!threads.length) lines.push(unsent ? "No undelivered threads." : "No selected threads.");
   else lines.push(threads.map((item) => block(item, unsent)).join("\n\n"));
   if (comments.length) {
-    lines.push("", "## Artifact comments");
+    lines.push("", "## Doc comments");
     for (const comment of comments) lines.push("", `### ${comment.id}`, comment.body);
   }
   const notes = [];
@@ -208,7 +208,7 @@ export function artifactNudgeText(nudge: ArtifactNudge): string {
   ];
   if (nudge.event === "trashed")
     lines[0] += nudge.versionSeq === undefined ? " · no snapshot yet" : ` at v${nudge.versionSeq}`;
-  if (nudge.title) lines.push(`Artifact: ${nudge.title.slice(0, 500)}`);
+  if (nudge.title) lines.push(`Doc: ${nudge.title.slice(0, 500)}`);
   if (nudge.event === "submitted") lines.push(`Run: allgather doc comments ${nudge.artifactId}`);
   else {
     if (nudge.lifecycleEventId) lines.push(`Event: ${nudge.lifecycleEventId}`);

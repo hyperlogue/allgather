@@ -77,7 +77,7 @@ test("fetched comments name each image once and list the download command once",
   });
   const prompt = buildArtifactPrompt(detail, [item]);
   expect(prompt.split("\n")[0]).toBe(
-    "Artifact artifact_example — Published design (files, active, latest v2) · 1 thread",
+    "Doc artifact_example — Published design (files, active, latest v2) · 1 thread",
   );
   expect(prompt).toContain("[image1] image first · png 10×10");
   expect(prompt).toContain("[image2] image second · png 10×10");

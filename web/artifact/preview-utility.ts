@@ -58,7 +58,7 @@ export function createArtifactUtility(
   const call = <T>(method: string, input?: unknown, timeout = 30_000): Promise<T> =>
     new Promise((resolve, reject) => {
       if (closed) {
-        reject(new Error("The artifact document was closed"));
+        reject(new Error("The doc was closed"));
         return;
       }
       if (pending.size >= 32) {
@@ -77,7 +77,7 @@ export function createArtifactUtility(
     closed = true;
     for (const request of pending.values()) {
       clearTimeout(request.timer);
-      request.reject(new Error("The artifact document was closed"));
+      request.reject(new Error("The doc was closed"));
     }
     pending.clear();
   });

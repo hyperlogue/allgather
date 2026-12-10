@@ -209,7 +209,7 @@ export class ArtifactStore {
   }
 
   create(value: unknown): Artifact {
-    const body = requireObject(value, "Artifact");
+    const body = requireObject(value, "Doc");
     if (
       body.kind !== "files" &&
       body.kind !== "html" &&
@@ -222,10 +222,10 @@ export class ArtifactStore {
     const author = this.validateActor(body.actor);
     const title = optionalText(body.title, "title", 1000);
     if ("summary" in body)
-      throw new ArtifactError("Artifact overview was removed; publish a version summary instead");
+      throw new ArtifactError("Doc overview was removed; publish a version summary instead");
     const meta = jsonObject(body.meta === undefined ? {} : body.meta, "meta");
     if (Object.values(meta).some((value) => typeof value !== "string")) {
-      throw new ArtifactError("Artifact metadata values must be strings");
+      throw new ArtifactError("Doc metadata values must be strings");
     }
     const time = this.clock();
     return this.db
@@ -257,7 +257,7 @@ export class ArtifactStore {
             return this.get(id);
           }
         }
-        throw new ArtifactError("Unable to allocate a unique artifact ID", 503);
+        throw new ArtifactError("Unable to allocate a unique doc ID", 503);
       })
       .immediate();
   }
@@ -265,7 +265,7 @@ export class ArtifactStore {
   get(id: string): Artifact {
     if (!documentIdPattern.test(id)) throw new ArtifactError("Document not found", 404);
     if (this.access && !this.access.artifact(id))
-      throw new ArtifactError("Artifact access is not granted", 403);
+      throw new ArtifactError("Doc access is not granted", 403);
     const row = this.db
       .query<ArtifactRow, [string, string]>(`SELECT a.*, EXISTS (
       SELECT 1 FROM threads f JOIN thread_claims c ON c.thread_id = f.id
@@ -390,20 +390,20 @@ export class ArtifactStore {
 
   requireActive(id: string): Artifact {
     const artifact = this.get(id);
-    if (artifact.state !== "active") throw new ArtifactError("Artifact is trashed", 409);
+    if (artifact.state !== "active") throw new ArtifactError("Doc is trashed", 409);
     return artifact;
   }
 
   edit(id: string, value: unknown): Artifact {
     const current = this.requireActive(id);
-    const body = requireObject(value, "Artifact edit");
+    const body = requireObject(value, "Doc edit");
     const title =
       body.title === undefined ? current.title : optionalText(body.title, "title", 1000);
     if ("summary" in body)
-      throw new ArtifactError("Artifact overview was removed; publish a version summary instead");
+      throw new ArtifactError("Doc overview was removed; publish a version summary instead");
     const meta = body.meta === undefined ? current.meta : jsonObject(body.meta, "meta");
     if (Object.values(meta).some((value) => typeof value !== "string"))
-      throw new ArtifactError("Artifact metadata values must be strings");
+      throw new ArtifactError("Doc metadata values must be strings");
     this.db
       .query("UPDATE artifacts SET title = ?, meta_json = ?, updated_at = ? WHERE id = ?")
       .run(title, canonicalJson(meta), this.clock(), id);
@@ -506,8 +506,8 @@ export class ArtifactStore {
   ): Artifact {
     const artifact = this.get(id);
     if (artifact.kind !== publication.kind)
-      throw new ArtifactError("Publication kind must match the artifact");
-    if (artifact.state !== "active") throw new ArtifactError("Artifact is trashed", 409);
+      throw new ArtifactError("Publication kind must match the doc");
+    if (artifact.state !== "active") throw new ArtifactError("Doc is trashed", 409);
     const latest = this.db
       .query<{ seq: number }, [string]>(
         "SELECT COALESCE(MAX(seq), 0) AS seq FROM artifact_versions WHERE artifact_id = ? AND published_at IS NOT NULL",

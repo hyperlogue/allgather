@@ -103,12 +103,12 @@ export class PreviewHost {
     if (destination === "document")
       return this.denied(
         request,
-        new ArtifactError("Open this artifact from AllGather to render it.", 403),
+        new ArtifactError("Open this doc from AllGather to render it.", 403),
       );
     if (request.headers.get("service-worker") === "script" || destination === "serviceworker")
       return this.denied(
         request,
-        new ArtifactError("Service workers are unavailable in artifact previews", 403),
+        new ArtifactError("Service workers are unavailable in doc previews", 403),
       );
     const url = new URL(request.url);
     if (url.pathname === "/r3/enter") {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixtureApiToken, fixtureLogin } from "../scripts/fixture-auth.ts";
 import { startServer } from "../server/index.ts";
+import { sessionIdFor } from "../server/session-identity.ts";
 import { redIcon } from "./fixtures/project-icons.ts";
 
 const cli = resolve("cli/index.ts");
@@ -248,11 +249,15 @@ test(
     ]);
     for (let attempt = 0; attempt < 80; attempt++) {
       const watchers = await ok("watchers", id);
-      if (watchers.some((r: { actor: { sessionId: string } }) => r.actor.sessionId === "reviewer"))
+      if (
+        watchers.some(
+          (r: { actor: { sessionId: string } }) => r.actor.sessionId === sessionIdFor("reviewer"),
+        )
+      )
         break;
       await Bun.sleep(15);
     }
-    await ok("submit", id, "--recipient", "reviewer");
+    await ok("submit", id, "--recipient", sessionIdFor("reviewer"));
     const delivered = await watching;
     expect(delivered.code).toBe(10);
     expect(delivered.out.toString()).toContain("Review this");

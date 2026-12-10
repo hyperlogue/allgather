@@ -141,9 +141,7 @@ function RepositoryEditor({
             onChange={(e) => setAliases(e.target.value)}
             placeholder="One SSH or HTTPS alias per line"
           />
-          <small>
-            Match checkout and artifact links. Collection still uses the upstream URL above.
-          </small>
+          <small>Match checkout and doc links. Collection still uses the upstream URL above.</small>
         </label>
         {!repo && (
           <label>
@@ -718,7 +716,7 @@ export function HistoryView({
               </div>
               <div>
                 <strong>{size(storage.blob_store_bytes)}</strong>
-                <span>Artifact and session content</span>
+                <span>Doc and session content</span>
               </div>
               <div>
                 <strong>{storage.free_bytes === null ? "—" : size(storage.free_bytes)}</strong>

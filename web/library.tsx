@@ -291,7 +291,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
       <PageHeading>
         <div>
           <h1>Library</h1>
-          <p>Pages, published artifacts, and their discussions.</p>
+          <p>Pages, published docs, and their discussions.</p>
         </div>
         {project && <ContextLink id={project} label="Project links" />}
         <Button variant="primary" onClick={() => setCreate(true)}>
@@ -376,7 +376,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
                   {a.kind === "page"
                     ? "Page"
                     : a.kind === "html"
-                      ? "HTML artifact"
+                      ? "HTML doc"
                       : a.kind === "files"
                         ? "Files"
                         : "Diff"}
@@ -400,7 +400,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
           <EmptyState title={query ? "No matching documents" : "No documents here yet"}>
             {query
               ? "Try different words, or search documents in Trash."
-              : "Create a Page or publish an artifact from an agent."}
+              : "Create a Page or publish a doc from an agent."}
           </EmptyState>
         )}
         {(cursor > 0 || page.next_cursor !== null) && (

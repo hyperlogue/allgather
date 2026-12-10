@@ -47,15 +47,13 @@ const related = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.en
 export function artifactHostPattern(value: string) {
   const match = /^(https?):\/\/\*\.([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?\/?$/.exec(value);
   if (!match)
-    throw new Error(
-      "Artifact URL must be a wildcard origin such as https://*.artifacts.example.com",
-    );
+    throw new Error("Doc URL must be a wildcard origin such as https://*.artifacts.example.com");
   const [, scheme, base, port] = match;
   if (scheme === "http" && !localName(base))
-    throw new Error("Artifact URL requires HTTPS outside *.localhost");
+    throw new Error("Doc URL requires HTTPS outside *.localhost");
   if (base.split(".").some((label) => label.startsWith("-") || label.endsWith("-")))
-    throw new Error("Artifact URL has an invalid hostname");
-  if (port !== undefined) portNumber(Number(port), "Artifact URL port");
+    throw new Error("Doc URL has an invalid hostname");
+  if (port !== undefined) portNumber(Number(port), "Doc URL port");
   return { scheme, base, port, origin: `${scheme}://*.${base}${port ? `:${port}` : ""}` };
 }
 export function artifactHostLabel(pattern: string, host: string): string | null {
@@ -73,7 +71,7 @@ function artifactUrl(value: string | undefined, owner: string, mcp: string | nul
       !["localhost", "127.0.0.1", "[::1]"].includes(ownerUrl.hostname)
     )
       throw new Error(
-        "Set ALLGATHER_ARTIFACT_URL (artifactUrl) to a wildcard HTTPS origin on a second domain, such as https://*.artifacts.example.com. Artifact previews are served only from their own origins.",
+        "Set ALLGATHER_ARTIFACT_URL (artifactUrl) to a wildcard HTTPS origin on a second domain, such as https://*.artifacts.example.com. Doc previews are served only from their own origins.",
       );
     return `http://*.artifact.localhost${ownerUrl.port ? `:${ownerUrl.port}` : ""}`;
   }

@@ -138,7 +138,7 @@ export function createApp(
     if (publication) {
       const p = auth.principal(c.req.raw);
       if (!p || !can(p, operations.docs_publish.scope))
-        throw new AppError("forbidden", "Artifact write access required", 403);
+        throw new AppError("forbidden", "Doc write access required", 403);
     }
     const small =
       c.req.path.startsWith("/oauth/") ||

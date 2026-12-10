@@ -341,12 +341,8 @@ test("MCP terminal admission uses machine consent and rejects unsupported contro
       s,
       "sessions:read sessions:launch sessions:prompt sessions:stop sessions:resume transcripts:read",
     );
-    const credential = await fixtureTowerEnrollment(
-      base,
-      grant.cookie,
-      ["read", "terminal:control"],
-      "Terminal consent",
-      (r) => s.app.fetch(r),
+    const credential = await fixtureTowerEnrollment(base, grant.cookie, "Terminal consent", (r) =>
+      s.app.fetch(r),
     );
     const machine = s.w.executions.machine(credential.machine_id);
     s.db
@@ -387,6 +383,11 @@ test("MCP terminal admission uses machine consent and rejects unsupported contro
     s.db
       .query("UPDATE machines SET active_credential_id=? WHERE id=?")
       .run(credential.id, machine.id);
+    s.w.run(
+      "INSERT INTO tower_peer_permissions(credential_id,current) VALUES(?,?)",
+      credential.id,
+      JSON.stringify(["terminal:control"]),
+    );
     const launched = await client.callTool({ name: "session_launch", arguments: args });
     expect(launched.isError).not.toBe(true);
     const result = (

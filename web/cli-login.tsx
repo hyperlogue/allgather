@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { noResources } from "../shared/resource-grants.ts";
-import type { MachineScope } from "../shared/tower-acp.ts";
 import { request } from "./api.ts";
 import {
   type CliGrant,
@@ -8,7 +7,6 @@ import {
   CliGrantPicker,
   defaultModes,
 } from "./cli-pairing.tsx";
-import { towerScopeLabels } from "./tower-enrollment.tsx";
 import { Banner, Brand, Button, ErrorText, LoginFrame, useAction } from "./ui.tsx";
 
 interface LoginInfo {
@@ -35,7 +33,6 @@ export function CliLoginApproval() {
   const [options, setOptions] = useState<CliGrantOptions | null>(null);
   const [grant, setGrant] = useState<CliGrant>({ name: "", modes: {}, resources: noResources });
   const [pairTower, setPairTower] = useState(true);
-  const [towerScopes, setTowerScopes] = useState<MachineScope[]>(["read", "send"]);
   const [approved, setApproved] = useState<Approved | null>(null);
   const [copied, setCopied] = useState(false);
   const { busy, error, run } = useAction();
@@ -72,7 +69,6 @@ export function CliLoginApproval() {
           ...(info.tower && pairTower
             ? {
                 tower: {
-                  scopes: towerScopes,
                   ...(info.tower.machine ? { machine_id: info.tower.machine.id } : {}),
                 },
               }
@@ -168,27 +164,6 @@ export function CliLoginApproval() {
                   <span>Pair Tower too</span>
                 </label>
               )}
-              {pairTower && (
-                <fieldset>
-                  <legend>Allow this node to</legend>
-                  {(Object.keys(towerScopeLabels) as MachineScope[]).map((scope) => (
-                    <label key={scope} className="permission-choice">
-                      <input
-                        type="checkbox"
-                        checked={towerScopes.includes(scope)}
-                        onChange={(event) =>
-                          setTowerScopes((previous) =>
-                            event.target.checked
-                              ? [...previous, scope]
-                              : previous.filter((value) => value !== scope),
-                          )
-                        }
-                      />
-                      <span>{towerScopeLabels[scope]}</span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
             </section>
           )}
           <div className="actions login-actions">
@@ -200,8 +175,7 @@ export function CliLoginApproval() {
               disabled={
                 busy ||
                 nothing ||
-                (info.cli && (!grant.name.trim() || !Object.keys(grant.modes).length)) ||
-                (towerRequested && pairTower && !towerScopes.length)
+                (info.cli && (!grant.name.trim() || !Object.keys(grant.modes).length))
               }
               onClick={approve}
             >

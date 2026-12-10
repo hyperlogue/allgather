@@ -17,11 +17,7 @@ function fixture(capabilities = ["policy-sync.v1", "session-status.v1", "acp-pro
   const call = <T>(name: Operation, args: Record<string, unknown>) =>
     w.execute(name, { operation_key: randomUUID(), ...args }, owner) as T;
   const machine = call<Machine>("machines_create", { name: "ACP fixture" });
-  const credential = w.executions.issueCredential(machine.id, "Fixture", [
-    "read",
-    "send",
-    "acp:control",
-  ]);
+  const credential = w.executions.issueCredential(machine.id, "Fixture");
   const frames: Message[] = [];
   const data = tower.authenticate(
     new Request("http://127.0.0.1:4390/tower", {
@@ -43,6 +39,7 @@ function fixture(capabilities = ["policy-sync.v1", "session-status.v1", "acp-pro
     id: "hello",
     method: "hello",
     params: {
+      inbound_permissions: ["send", "acp:control"],
       protocol_version: { major: 1, minor: 4 },
       tower_version: "fixture",
       host_id: "host",

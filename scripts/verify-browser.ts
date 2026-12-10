@@ -392,7 +392,6 @@ try {
   const createNode = await fixtureTowerEnrollment(
     running.settings.ownerUrl,
     await fixtureLogin(directory, running.settings.ownerUrl),
-    ["read"],
     "Synthetic checkout source",
   );
   const NativeSocket = WebSocket as unknown as {

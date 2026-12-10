@@ -222,11 +222,7 @@ test("narrowing an administrative grant removes admin immediately and approval c
       { name: "Fixture", operation_key: "machine" },
       owner,
     ) as { id: string };
-    const credential = s.w.executions.issueCredential(m.id, "Fixture", [
-      "read",
-      "send",
-      "acp:control",
-    ]);
+    const credential = s.w.executions.issueCredential(m.id, "Fixture");
     s.w.run(
       "UPDATE machines SET connected=1,active_credential_id=?,capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
       credential.id,

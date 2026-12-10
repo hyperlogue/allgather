@@ -250,7 +250,7 @@ test("allgather login pairs Tower through tower-cli and honors Tower flags", asy
     const seen: { cli: boolean; tower: { state: string; host_id?: string } | null }[] = [];
     const both = await cli(["--tower", "--json"], () => ({
       cli: { ...cliGrant, resource_grants: fixtureResources },
-      tower: { scopes: ["read", "send"] },
+      tower: {},
     }));
     expect(both.exit).toBe(0);
     expect(JSON.parse(both.out)).toEqual({

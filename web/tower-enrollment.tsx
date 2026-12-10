@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Machine } from "../shared/contracts.ts";
-import { type MachineScope, machineScope } from "../shared/tower-acp.ts";
+import type { MachineScope } from "../shared/tower-acp.ts";
 import { request } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { Banner, Brand, Button, ErrorText, LoginFrame, Select, useAction } from "./ui.tsx";
 
-export const towerScopeLabels: Record<MachineScope, string> = {
+const towerScopeLabels: Record<MachineScope, string> = {
   read: "Read status and the repository catalog; report checkout observations",
   send: "Send messages to local sessions",
   "acp:control":
@@ -121,7 +121,6 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
                 await request<Issued>("/api/tower/invitations", {
                   node_label: label.trim() || undefined,
                   machine_id: machine || undefined,
-                  scopes: machineScope.options,
                 }),
               );
               await load();
@@ -157,7 +156,9 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
-          <p className="hint">Tower requests access according to its local configuration.</p>
+          <p className="hint">
+            Tower controls incoming messages and session access on the machine.
+          </p>
           {machine && (
             <Banner>
               Confirmation replaces this node's earlier keys. Its identity, local checkouts, and

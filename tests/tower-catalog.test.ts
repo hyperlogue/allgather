@@ -57,7 +57,11 @@ function fixture() {
     scopes: MachineScope[] = ["read"],
     capabilities: string[] = [...catalogCapabilities],
   ) => {
-    const credential = w.executions.issueCredential(m.id, "Synthetic", scopes);
+    const credential = w.executions.issueCredential(
+      m.id,
+      "Synthetic",
+      scopes.filter((s) => s === "read"),
+    );
     const data = tower.authenticate(
       new Request("http://127.0.0.1:4390/tower", {
         headers: { authorization: `Bearer ${credential.access_key}` },

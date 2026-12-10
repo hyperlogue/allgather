@@ -244,7 +244,7 @@ export class ArtifactNotifications {
       "SELECT n.command_id FROM artifact_notifications n JOIN session_commands c ON c.id=n.command_id WHERE n.machine_id=? AND c.state='queued'",
       machineId,
     ))
-      this.failQueued(n.command_id, "Machine enrollment does not grant acp:control");
+      this.failQueued(n.command_id, "Tower has not enabled acp:control");
   }
   refresh() {
     let changed = false;

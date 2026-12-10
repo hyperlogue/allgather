@@ -6,7 +6,7 @@ export const towerInvitationInput = z
   .object({
     node_label: z.string().trim().min(1).max(160).optional(),
     machine_id: wireId.optional(),
-    scopes: machineScopes.default(["read", "send"]),
+    scopes: z.tuple([z.literal("read")]).default(["read"]),
   })
   .strict();
 export const towerEnrollmentInput = z

@@ -44,7 +44,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 54;
+export const SCHEMA_VERSION = 55;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -401,6 +401,21 @@ function initializeDatabase(db: Database, path: string) {
     ).immediate();
   if (version < 53) db.transaction(() => migrateSessionProjects(db)).immediate();
   if (version < 54) migrateSessionIds(db);
+  if (version < 55)
+    db.transaction(() =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS tower_peer_permissions(
+        credential_id TEXT PRIMARY KEY REFERENCES tower_credentials(id) ON DELETE CASCADE,
+        legacy TEXT NOT NULL DEFAULT '[]', current TEXT NOT NULL DEFAULT '[]'
+      );
+      INSERT OR IGNORE INTO tower_peer_permissions(credential_id,legacy)
+        SELECT id,(SELECT json_group_array(value) FROM json_each(scopes) WHERE value!='read')
+        FROM tower_credentials;
+      UPDATE tower_credentials SET scopes=CASE WHEN EXISTS
+        (SELECT 1 FROM json_each(scopes) WHERE value='read') THEN '["read"]' ELSE '[]' END;
+      PRAGMA user_version=55;
+    `),
+    ).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

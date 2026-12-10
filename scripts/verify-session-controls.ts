@@ -303,11 +303,12 @@ try {
     throw new Error("Private form response entered durable command payloads");
   if (await b.evaluate(`document.documentElement.scrollWidth>innerWidth`))
     throw new Error("Form controls overflow mobile viewport");
-  const terminalKey = w.executions.issueCredential(machine.id, "Terminal UI", [
-    "read",
-    "send",
-    "terminal:control",
-  ]);
+  const terminalKey = w.executions.issueCredential(machine.id, "Terminal UI");
+  w.run(
+    "INSERT INTO tower_peer_permissions(credential_id,current) VALUES(?,?)",
+    terminalKey.id,
+    JSON.stringify(["terminal:control"]),
+  );
   w.run(
     "UPDATE machines SET terminal_controls=?,active_credential_id=?,capabilities=? WHERE id=?",
     JSON.stringify({

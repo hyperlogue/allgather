@@ -292,11 +292,7 @@ test("merged runtime namespaces keep wire ownership and refuse ambiguous control
   const { db, w, call } = fixture();
   try {
     const machine = call("machines_create", { name: "Runtime fixture" });
-    const credential = w.executions.issueCredential(machine.id, "Fixture", [
-      "read",
-      "send",
-      "acp:control",
-    ]);
+    const credential = w.executions.issueCredential(machine.id, "Fixture");
     w.run(
       "UPDATE machines SET connected=1,active_credential_id=?,capabilities=?,harnesses=?,harness_controls=? WHERE id=?",
       credential.id,

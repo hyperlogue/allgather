@@ -36,9 +36,7 @@ test("asset retry identity survives response loss and reads require the exact ru
         JSON.stringify({ fixture: fullControls() }),
         m.id,
       );
-    const keys = machines.map((m) =>
-      w.executions.issueCredential(m.id, "Test", ["read", "send", "acp:control"]),
-    );
+    const keys = machines.map((m) => w.executions.issueCredential(m.id, "Test"));
     const r = (
       w.execute(
         "session_launch",

@@ -23,11 +23,7 @@ function fixture() {
   const call = <T>(name: Operation, args: Record<string, unknown>) =>
     w.execute(name, { operation_key: randomUUID(), ...args }, owner) as T;
   const machine = call<Machine>("machines_create", { name: "Recovery fixture" });
-  const credential = w.executions.issueCredential(machine.id, "Fixture", [
-    "read",
-    "send",
-    "acp:control",
-  ]);
+  const credential = w.executions.issueCredential(machine.id, "Fixture");
   tower = new Tower(w, "http://127.0.0.1:4390");
   const frames: Record<string, any>[] = [];
   const socket = {
@@ -49,6 +45,7 @@ function fixture() {
     id: "hello",
     method: "hello",
     params: {
+      inbound_permissions: ["send", "acp:control"],
       protocol_version: { major: 1, minor: 4 },
       host_id: "fixture",
       tower_version: "fixture",

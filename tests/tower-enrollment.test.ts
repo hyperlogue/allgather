@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fixtureBrowserCookie } from "../scripts/fixture-passkey.ts";
 import { createApp, Updates } from "../server/app.ts";
 import { Auth, hash, secret } from "../server/auth.ts";
@@ -99,7 +102,7 @@ test("only a live owner browser creates bounded pairing codes; anonymous attempt
 test("pairing binds exact request, intersects consent, retries one key and confirms durable installation", async () => {
   const f = fixture();
   try {
-    const i = await f.invite({ node_label: "Owner node", scopes: ["read", "acp:control"] });
+    const i = await f.invite({ node_label: "Owner node" });
     const input = { ...f.body(i.pairing_code), node_label: "Untrusted name" },
       e = await f.start(input);
     expect(await f.start(input)).toEqual(e);
@@ -121,7 +124,7 @@ test("pairing binds exact request, intersects consent, retries one key and confi
     const key = e;
     expect(key).toMatchObject({
       node_label: "Owner node",
-      scopes: ["read", "acp:control"],
+      scopes: ["read"],
     });
     expect(f.w.executions.authenticate(key.access_key)?.machine_id).toBe(key.machine_id);
     expect(
@@ -194,8 +197,8 @@ test("re-pairing requires explicit same-host selection and replaces earlier keys
 test("revoked and expired invitations cannot enroll or complete an unconfirmed credential", async () => {
   const f = fixture();
   try {
-    const i = await f.invite({ scopes: ["acp:control"] });
-    const input = { ...f.body(i.pairing_code), requested_scopes: ["read"] };
+    const i = await f.invite();
+    const input = { ...f.body(i.pairing_code), requested_scopes: ["acp:control"] };
     expect((await f.req("/api/tower/enrollments", input)).status).toBe(403);
     expect(f.w.all("SELECT * FROM machines")).toHaveLength(0);
     const e = await f.start(f.body(i.pairing_code)),
@@ -261,5 +264,32 @@ test("HTTP machine keys can only be issued through pairing; listing and revocati
     expect(f.w.executions.authenticate(key.access_key)).toBeNull();
   } finally {
     f.db.close();
+  }
+});
+
+test("v54 credentials keep their identities and legacy peer permissions after migration", () => {
+  const root = mkdtempSync(join(tmpdir(), "tower-peer-migration-"));
+  const path = join(root, "store.db");
+  let db = openDatabase(path);
+  try {
+    const owner = { id: "owner", kind: "owner", scopes: ["admin"], inlet: "browser" } as const;
+    const w = new Workspace(db);
+    const machine = w.execute(
+      "machines_create",
+      { name: "Legacy", operation_key: "old" },
+      { ...owner, scopes: ["admin"] },
+    ) as { id: string };
+    const key = w.executions.issueCredential(machine.id, "Old key");
+    db.exec("DROP TABLE tower_peer_permissions; PRAGMA user_version=54;");
+    db.query("UPDATE tower_credentials SET scopes=? WHERE id=?").run('["read","send"]', key.id);
+    db.close();
+    db = openDatabase(path);
+    const credential = new Workspace(db).executions.authenticate(key.access_key)!;
+    expect(credential.id).toBe(key.id);
+    expect(JSON.parse(credential.scopes)).toEqual(["read"]);
+    expect(JSON.parse(credential.legacy_permissions)).toEqual(["send"]);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

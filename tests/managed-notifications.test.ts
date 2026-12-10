@@ -43,7 +43,7 @@ async function fixture() {
     ) as Promise<T>;
   const m = call<Machine>("machines_create", { name: "Notification fixture" });
   const connect = (scopes: MachineScope[] = ["read", "send", "acp:control"]) => {
-    const key = w.executions.issueCredential(m.id, "Fixture", scopes),
+    const key = w.executions.issueCredential(m.id, "Fixture"),
       frames: Record<string, any>[] = [];
     const socket = {
       data: tower.authenticate(
@@ -66,6 +66,7 @@ async function fixture() {
       params: {
         protocol_version: { major: 1, minor: 4 },
         host_id: "fixture-host",
+        inbound_permissions: scopes.filter((s) => s !== "read"),
         tower_version: "fixture",
         capabilities: [
           "policy-sync.v1",

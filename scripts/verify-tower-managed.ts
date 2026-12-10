@@ -146,7 +146,6 @@ try {
   cookie = await fixtureLogin(join(root, "server"), origin);
   const invitation = await request("/api/tower/invitations", {
     node_label: "Managed fixture",
-    scopes: ["read", "send", "acp:control"],
   });
   login = Bun.spawn([binary, "--json", "login", origin, invitation.pairing_code], {
     env,
@@ -168,7 +167,10 @@ try {
           "Wrong consent origin",
         );
         const info = await request(`/api/tower/enrollments/${message.id}`);
-        assert(info.scopes.includes("acp:control"), "Control consent was not granted");
+        assert(
+          JSON.stringify(info.scopes) === JSON.stringify(["read"]),
+          "Unexpected machine credential scopes",
+        );
       }
       if (message.state === "complete") complete = true;
     }

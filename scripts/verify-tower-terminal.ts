@@ -11,7 +11,6 @@ import {
   type SessionCommand,
   type SessionRuntime,
 } from "../shared/contracts.ts";
-import type { MachineScope } from "../shared/tower-acp.ts";
 import { fixtureLogin, fixtureMcpToken } from "./fixture-auth.ts";
 import { stopFixturePool, towerFixture } from "./tower-fixture.ts";
 
@@ -32,7 +31,7 @@ writeFileSync(
 );
 writeFileSync(
   join(config, "config.toml"),
-  '[scan]\nenabled=false\n[allgather]\nscopes=["read","send","terminal:control"]\n',
+  '[scan]\nenabled=false\n[allgather]\nscopes=["read","send"]\n',
   { mode: 0o600 },
 );
 const env = {
@@ -108,12 +107,11 @@ const operation = async <T>(name: Operation, input: Record<string, unknown> = {}
 async function signIn() {
   cookie = await fixtureLogin(join(root, "server"), origin);
 }
-async function enroll(scopes: MachineScope[]) {
+async function enroll() {
   const machines = await operation<Machine[]>("machines_list");
   const invitation = await request("/api/tower/invitations", {
     machine_id: machines[0]?.id,
     node_label: "Terminal fixture",
-    scopes,
   });
   const child = Bun.spawn([bundle.cli, "--json", "login", origin, invitation.pairing_code], {
     env,
@@ -137,7 +135,7 @@ async function enroll(scopes: MachineScope[]) {
     await until(
       async () =>
         (await operation<Machine[]>("machines_list")).some(
-          (m) => m.connected && m.connection_scopes.includes(scopes.at(-1)!),
+          (m) => m.connected && m.connection_scopes.includes("send"),
         ),
       "enrolled connection",
     );
@@ -197,15 +195,20 @@ async function connectMcp() {
 }
 try {
   await signIn();
-  await enroll(["read", "send"]);
+  await enroll();
   let machine = (await operation<Machine[]>("machines_list"))[0];
   await denied(
     "session_launch",
     { machine_id: machine.id, mode: "terminal", harness, cwd: project },
-    "control_scope_required",
+    "unsupported_capability",
   );
   assert(starts().length === 0, "Missing consent launched a process");
-  await enroll(["read", "send", "terminal:control"]);
+  writeFileSync(
+    join(config, "config.toml"),
+    '[scan]\nenabled=false\n[allgather]\nscopes=["read","send","terminal:control"]\n',
+  );
+  await cli("daemon", "stop");
+  await cli("rpc", "daemon.info");
   await until(async () => {
     machine = (await operation<Machine[]>("machines_list"))[0];
     return !!machine.terminal_controls[harness] && machine.policy_status === "applied";
@@ -249,16 +252,19 @@ try {
       !!initial.owner_id,
     "Terminal identity was not bound honestly",
   );
-  const snapshot = await cli<{ cols: number; rows: number; buffer: string }>(
-    "snapshot",
-    initial.tower_session_id!,
-  );
-  assert(
-    snapshot.cols === 80 &&
+  await until(async () => {
+    const record = await cli<{ caps: { snapshot: boolean } }>("get", initial.tower_session_id!);
+    if (!record.caps.snapshot) return false;
+    const snapshot = await cli<{ cols: number; rows: number; buffer: string }>(
+      "snapshot",
+      initial.tower_session_id!,
+    );
+    return (
+      snapshot.cols === 80 &&
       snapshot.rows === 24 &&
-      snapshot.buffer.includes("TERMINAL_OUTPUT_MUST_STAY_LOCAL"),
-    "Initial local terminal snapshot did not match 80x24 fixture",
-  );
+      snapshot.buffer.includes("TERMINAL_OUTPUT_MUST_STAY_LOCAL")
+    );
+  }, "local 80x24 terminal snapshot");
   const retry = await operation<{ command: SessionCommand }>("session_launch", input);
   assert(
     retry.command.id === launched.command.id && starts().length === 1,
@@ -363,7 +369,7 @@ try {
     "Pool loss silently recreated a terminal generation",
   );
   console.log(
-    "Terminal integration passed: real three-binary Tower, synthetic named pi terminal fixture, explicit enrollment consent, HTTP and MCP launch, 80x24 local snapshot, exact retry/no duplicate, unsupported controls, lifecycle-only source, same owner/generation over both restarts, confirmed stop, and pool-loss fencing without replay. No installed native CLI or live provider claim.",
+    "Terminal integration passed: real three-binary Tower, synthetic named pi terminal fixture, Tower permission changes on one pairing, HTTP and MCP launch, 80x24 local snapshot, exact retry/no duplicate, unsupported controls, lifecycle-only source, same owner/generation over both restarts, confirmed stop, and pool-loss fencing without replay. No installed native CLI or live provider claim.",
   );
 } finally {
   await mcp?.close();

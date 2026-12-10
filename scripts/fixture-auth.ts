@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { controlRequest } from "../server/control.ts";
 import type { PermissionModes } from "../shared/permissions.ts";
 import type { ResourceGrants } from "../shared/resource-grants.ts";
-import type { MachineScope } from "../shared/tower-acp.ts";
 import { fixtureRegisterPasskey } from "./fixture-passkey.ts";
 
 export const fixtureResources = { project_ids: "*", machine_ids: "*", unassigned: true } as const;
@@ -125,7 +124,6 @@ export async function fixtureApiToken(
 export async function fixtureTowerEnrollment(
   origin: string,
   cookie: string,
-  scopes: MachineScope[],
   name: string,
   send: (request: Request) => Response | Promise<Response> = fetch,
 ) {
@@ -140,11 +138,7 @@ export async function fixtureTowerEnrollment(
     if (!response.ok) throw new Error(`Fixture pairing failed: ${path} ${response.status}`);
     return response.json();
   };
-  const invite = await post(
-    "/api/tower/invitations",
-    { node_label: name, scopes },
-    { cookie, origin },
-  );
+  const invite = await post("/api/tower/invitations", { node_label: name }, { cookie, origin });
   const hostId = randomBytes(16).toString("hex");
   const enrollment = await post(
     "/api/tower/enrollments",
@@ -153,7 +147,7 @@ export async function fixtureTowerEnrollment(
       request_id: randomBytes(32).toString("base64url"),
       host_id: hostId,
       tower_version: "fixture",
-      requested_scopes: scopes,
+      requested_scopes: ["read"],
     },
     {},
   );

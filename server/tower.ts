@@ -45,6 +45,10 @@ const helloSchema = z.object({
   tower_version: text,
   host_id: text,
   capabilities: z.array(text).max(100),
+  inbound_permissions: z
+    .array(z.enum(["send", "acp:control", "terminal:control"]))
+    .max(3)
+    .optional(),
   acp_harnesses: z.array(text).max(30).default([]),
   harness_controls: harnessControlsSchema.default({}),
   terminal_controls: terminalControlsSchema.default({}),
@@ -81,6 +85,7 @@ export interface TowerSocketData {
   receipts: Map<string, number>;
   capabilities: string[];
   scopes: string[];
+  inboundPermissions: string[];
   statusNeedsFull: boolean;
   policyRules: TowerPolicyRule[] | null;
   policyPending: {
@@ -107,7 +112,7 @@ export class Tower {
       const socket = this.sockets.get(machine);
       return socket?.data.hello &&
         socket.data.capabilities.includes("acp-proxy.v1") &&
-        socket.data.scopes.includes("acp:control") &&
+        socket.data.inboundPermissions.includes("acp:control") &&
         this.valid(socket)
         ? this.send(socket, message)
         : 0;
@@ -138,6 +143,7 @@ export class Tower {
           receipts: new Map<string, number>(),
           capabilities: [],
           scopes: JSON.parse(credential.scopes),
+          inboundPermissions: JSON.parse(credential.legacy_permissions),
           statusNeedsFull: true,
           policyRules: null,
           policyPending: null,
@@ -264,7 +270,7 @@ export class Tower {
       if (message.method === "acp.frame") {
         if (
           !socket.data.capabilities.includes("acp-proxy.v1") ||
-          !socket.data.scopes.includes("acp:control")
+          !socket.data.inboundPermissions.includes("acp:control")
         )
           throw new AppError("acp_required", "ACP proxy was not authorized", 403);
         const result = this.acp.receive(socket.data.machineId, message.params);
@@ -368,6 +374,12 @@ export class Tower {
       m.id,
     );
     if (other) throw new AppError("host_conflict", "This Tower host is already enrolled");
+    socket.data.inboundPermissions = h.inbound_permissions ?? socket.data.inboundPermissions;
+    this.w.run(
+      "INSERT INTO tower_peer_permissions(credential_id,current) VALUES(?,?) ON CONFLICT(credential_id) DO UPDATE SET current=excluded.current",
+      socket.data.credentialId,
+      JSON.stringify(socket.data.inboundPermissions),
+    );
     this.w.run(
       "UPDATE machines SET host_id=?,capabilities=?,harnesses=?,harness_controls=?,terminal_controls=?,active_credential_id=?,tower_version=?,connected=1,last_seen_at=? WHERE id=?",
       h.host_id,
@@ -1074,9 +1086,9 @@ export class Tower {
           );
           continue;
         }
-        if (!socket.data.scopes.includes("send")) {
+        if (!socket.data.inboundPermissions.includes("send")) {
           this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='Machine enrollment does not grant send' WHERE id=?",
+            "UPDATE artifact_notifications SET state='failed',error='Tower has not enabled send' WHERE id=?",
             notification.id,
           );
           continue;
@@ -1119,7 +1131,7 @@ export class Tower {
           params: { command_id: row.id, runtime_id: row.runtime_id, generation: row.generation },
         });
       }
-      if (!socket.data.scopes.includes("acp:control"))
+      if (!socket.data.inboundPermissions.includes("acp:control"))
         this.w.artifacts?.notifications.rejectConsent(machine.id);
       const rows = this.w.all<{ id: string }>(
         "SELECT c.id FROM session_commands c JOIN session_runtimes r ON r.id=c.runtime_id WHERE r.machine_id=? AND c.state='queued' ORDER BY CASE c.kind WHEN 'reply' THEN 0 WHEN 'cancel' THEN 0 ELSE 1 END,c.created_at,c.rowid LIMIT 32",
@@ -1135,7 +1147,7 @@ export class Tower {
           ["ended", "error"].includes(runtime.state)
         )
           continue;
-        if (!socket.data.scopes.includes(executionScope(runtime.protocol))) continue;
+        if (!socket.data.inboundPermissions.includes(executionScope(runtime.protocol))) continue;
         const expires = this.w.executions.managed.authority(command.id);
         const notificationError = this.w.artifacts?.notifications.dispatchError(command);
         if (notificationError) {

@@ -17,7 +17,7 @@ function fixture() {
   const call = <T>(name: Operation, input: Record<string, unknown>) =>
       w.execute(name, { operation_key: randomUUID(), ...input }, owner) as T,
     m = call<Machine>("machines_create", { name: "Fixture" }),
-    credential = w.executions.issueCredential(m.id, "Test", ["read", "send", "acp:control"]);
+    credential = w.executions.issueCredential(m.id, "Test");
   const connect = (
     major = 1,
     autoPolicy = true,
@@ -51,6 +51,7 @@ function fixture() {
       id: "hello",
       method: "hello",
       params: {
+        inbound_permissions: ["send", "acp:control"],
         protocol_version: { major, minor: 4 },
         tower_version: "fixture",
         host_id: "fixture-host",

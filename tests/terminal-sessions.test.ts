@@ -18,7 +18,7 @@ function fixture(scopes: MachineScope[] = ["read", "send", "terminal:control"]) 
   const call = <T>(name: Operation, input: Record<string, unknown> = {}) =>
     w.execute(name, { operation_key: randomUUID(), ...input }, owner) as T;
   const machine = call<Machine>("machines_create", { name: "Terminal fixture" });
-  const credential = w.executions.issueCredential(machine.id, "Terminal fixture", scopes);
+  const credential = w.executions.issueCredential(machine.id, "Terminal fixture");
   const connect = (extra: Record<string, unknown> = {}, key = credential) => {
     const frames: Record<string, any>[] = [];
     const data = tower.authenticate(
@@ -39,7 +39,15 @@ function fixture(scopes: MachineScope[] = ["read", "send", "terminal:control"]) 
     tower.open(socket);
     const send = (message: Record<string, unknown>) =>
       tower.message(socket, JSON.stringify({ jsonrpc: "2.0", ...message }));
-    send({ id: "hello", method: "hello", params: { ...structuredClone(wire.hello), ...extra } });
+    send({
+      id: "hello",
+      method: "hello",
+      params: {
+        ...structuredClone(wire.hello),
+        inbound_permissions: scopes.filter((s) => s !== "read"),
+        ...extra,
+      },
+    });
     const policy = frames.find((f) => f.method === "policy.push");
     if (policy)
       send({
@@ -379,7 +387,7 @@ test("queued terminal dispatch uses the current credential rather than another s
     const queued = f.launch();
     expect(f.w.executions.command(queued.command.id).state).toBe("queued");
     const reduced = f.w.executions.issueCredential(f.machine.id, "Read-only connection", ["read"]);
-    const c = f.connect({}, reduced);
+    const c = f.connect({ inbound_permissions: [] }, reduced);
     expect(f.w.executions.machine(f.machine.id).connection_scopes).toEqual(["read"]);
     expect(f.launch).toThrow("terminal:control");
     f.tower.wake();

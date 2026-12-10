@@ -17,8 +17,6 @@ import {
   hasManagedProtocol,
   hasTerminalProtocol,
   intersectControls,
-  type MachineScope,
-  machineScopes,
   receiptSchema,
   resumeCleanupSchema,
   type SessionControls,
@@ -69,8 +67,8 @@ export class Executions {
     const { active_credential_id, ...publicRow } = row;
     const credential =
       row.connected && active_credential_id
-        ? this.w.one<{ scopes: string }>(
-            "SELECT scopes FROM tower_credentials WHERE id=? AND machine_id=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM tower_enrollments e WHERE e.credential_id=tower_credentials.id AND e.state!='confirmed' AND e.expires_at<=?)",
+        ? this.w.one<{ scopes: string; inbound: string }>(
+            "SELECT scopes, coalesce(p.current,'[]') AS inbound FROM tower_credentials LEFT JOIN tower_peer_permissions p ON p.credential_id=tower_credentials.id WHERE tower_credentials.id=? AND machine_id=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM tower_enrollments e WHERE e.credential_id=tower_credentials.id AND e.state!='confirmed' AND e.expires_at<=?)",
             active_credential_id,
             row.id,
             this.w.now(),
@@ -78,7 +76,9 @@ export class Executions {
         : null;
     return {
       ...publicRow,
-      connection_scopes: credential ? JSON.parse(credential.scopes) : [],
+      connection_scopes: credential
+        ? [...JSON.parse(credential.scopes), ...JSON.parse(credential.inbound)]
+        : [],
       terminal_controls: JSON.parse(row.terminal_controls),
       capabilities: JSON.parse(row.capabilities),
       harnesses: JSON.parse(row.harnesses),
@@ -283,7 +283,7 @@ export class Executions {
     if (!machine.connection_scopes.includes("terminal:control"))
       throw new AppError(
         "control_scope_required",
-        "Machine enrollment did not grant terminal:control",
+        "Tower has not enabled terminal:control on this connection",
         403,
       );
   }
@@ -1272,14 +1272,10 @@ export class Executions {
       name: string | null;
     }>("SELECT * FROM session_assets WHERE id=?", id)!;
   }
-  issueCredential(
-    machine: string,
-    label: string,
-    scopes: MachineScope[] = ["read", "send"],
-    token = secret(),
-  ) {
+  issueCredential(machine: string, label: string, scopes: "read"[] = ["read"], token = secret()) {
     this.machine(machine);
-    machineScopes.parse(scopes);
+    if (scopes.some((s) => s !== "read") || scopes.length > 1)
+      throw new AppError("invalid_scope", "Machine credential only supports read access");
     const id = uid("tower-key");
     this.w.run(
       "INSERT INTO tower_credentials(id,machine_id,hash,label,created_at,revoked_at,scopes) VALUES(?,?,?,?,?,NULL,?)",
@@ -1290,11 +1286,21 @@ export class Executions {
       this.w.now(),
       JSON.stringify(scopes),
     );
-    return { id, machine_id: machine, access_key: token, scopes };
+    return {
+      id,
+      machine_id: machine,
+      access_key: token,
+      scopes,
+    };
   }
   authenticate(token: string) {
-    return this.w.one<{ id: string; machine_id: string; scopes: string }>(
-      "SELECT id,machine_id,scopes FROM tower_credentials c WHERE hash=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM tower_enrollments e WHERE e.credential_id=c.id AND e.state!='confirmed' AND e.expires_at<=?)",
+    return this.w.one<{
+      id: string;
+      machine_id: string;
+      scopes: string;
+      legacy_permissions: string;
+    }>(
+      "SELECT id,machine_id,scopes,coalesce((SELECT p.legacy FROM tower_peer_permissions p WHERE p.credential_id=c.id),'[]') AS legacy_permissions FROM tower_credentials c WHERE hash=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM tower_enrollments e WHERE e.credential_id=c.id AND e.state!='confirmed' AND e.expires_at<=?)",
       hash(token),
       this.w.now(),
     );

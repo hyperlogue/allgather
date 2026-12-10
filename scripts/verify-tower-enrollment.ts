@@ -60,7 +60,7 @@ try {
     request_id: secret(),
     host_id: "browser-fixture-host",
     tower_version: "fixture",
-    requested_scopes: ["read", "send", "acp:control", "terminal:control"],
+    requested_scopes: ["read"],
   });
   if (!response.ok) throw new Error(`Pairing failed: ${response.status}`);
   const e = await response.json(),
@@ -68,10 +68,9 @@ try {
   const approved = e;
   if (
     approved.node_label !== "Browser fixture node" ||
-    !approved.scopes.includes("acp:control") ||
-    !approved.scopes.includes("terminal:control")
+    JSON.stringify(approved.scopes) !== JSON.stringify(["read"])
   )
-    throw new Error("The pairing did not grant the requested control scopes");
+    throw new Error("Unexpected machine credential scopes");
   if (
     !(
       await post(
@@ -94,7 +93,7 @@ try {
   )
     throw new Error("Obsolete open enrollment approval remains");
   console.log(
-    "Browser pairing passed: owner-created code, Tower-requested control scopes, name, private status, consumed code, durable confirmation and mobile layout. Synthetic device HTTP only.",
+    "Browser pairing passed: owner-created code, read credential, name, private status, consumed code, durable confirmation and mobile layout. Synthetic device HTTP only.",
   );
 } finally {
   await browser?.close();

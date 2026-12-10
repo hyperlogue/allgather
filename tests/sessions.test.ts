@@ -82,6 +82,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
         id: "hello",
         method: "hello",
         params: {
+          inbound_permissions: ["send", "acp:control"],
           protocol_version: { major: 1, minor: 4 },
           host_id: "test-host",
           tower_version: "test",
@@ -103,11 +104,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
   };
   try {
     const machine = call<Machine>("machines_create", { name: "Development" }),
-      credential = w.executions.issueCredential(machine.id, "Test", [
-        "read",
-        "send",
-        "acp:control",
-      ]);
+      credential = w.executions.issueCredential(machine.id, "Test");
     expect(() =>
       call("session_launch", {
         machine_id: machine.id,

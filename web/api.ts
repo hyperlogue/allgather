@@ -1,4 +1,5 @@
 import type { Operation } from "../shared/contracts.ts";
+import { live } from "./live.ts";
 export async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
@@ -6,6 +7,7 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.status === 429) live.pause((Number(data.error?.details?.retry_after) || 60) * 1000);
   if (!response.ok)
     throw new Error(
       data.error?.message ?? data.error_description ?? `Request failed (${response.status})`,

@@ -1,5 +1,8 @@
+import { type LiveTopic, liveChangeTopics } from "../shared/live-topics.ts";
+
+type ChangedTopics = readonly LiveTopic[] | null;
 export interface LiveEventHandlers {
-  change: () => void;
+  change: (topics: ChangedTopics) => void;
   ready?: () => void;
   error?: () => void;
 }
@@ -7,15 +10,20 @@ export interface LiveEventHandlers {
 type LiveEvent = "ready" | "change" | "error";
 type SharedMessage =
   | { type: "hello"; sender: string }
-  | { type: "event"; event: LiveEvent; target?: string };
+  | { type: "event"; event: LiveEvent; target?: string; topics?: ChangedTopics };
 
-const deliver = (handlers: LiveEventHandlers, event: LiveEvent) =>
-  event === "change" ? handlers.change() : handlers[event]?.();
+const deliver = (handlers: LiveEventHandlers, event: LiveEvent, topics: ChangedTopics = null) =>
+  event === "change" ? handlers.change(topics) : handlers[event]?.();
 
-function directEvents(url: string, emit: (event: LiveEvent) => void): () => void {
+function directEvents(
+  url: string,
+  emit: (event: LiveEvent, topics?: ChangedTopics) => void,
+): () => void {
   const source = new EventSource(url);
   source.addEventListener("ready", () => emit("ready"));
-  source.addEventListener("change", () => emit("change"));
+  source.addEventListener("change", (event) =>
+    emit("change", liveChangeTopics((event as MessageEvent).data)),
+  );
   source.onerror = () => emit("error");
   return () => source.close();
 }
@@ -28,10 +36,10 @@ function sharedEvents(url: string, handlers: LiveEventHandlers): () => void {
   let fallback: (() => void) | undefined;
   let connected = false;
   let stopped = false;
-  const broadcast = (event: LiveEvent) => {
+  const broadcast = (event: LiveEvent, topics: ChangedTopics = null) => {
     connected = event !== "error";
-    channel.postMessage({ type: "event", event } satisfies SharedMessage);
-    deliver(handlers, event);
+    channel.postMessage({ type: "event", event, topics } satisfies SharedMessage);
+    deliver(handlers, event, topics);
   };
   const visible = () => document.visibilityState !== "hidden";
   const elect = () => {
@@ -50,7 +58,7 @@ function sharedEvents(url: string, handlers: LiveEventHandlers): () => void {
       })
       .catch(() => {
         if (!candidate.signal.aborted && !stopped)
-          fallback ??= directEvents(url, (event) => deliver(handlers, event));
+          fallback ??= directEvents(url, (event, topics) => deliver(handlers, event, topics));
       })
       .finally(() => {
         if (election === candidate) election = undefined;
@@ -68,7 +76,7 @@ function sharedEvents(url: string, handlers: LiveEventHandlers): () => void {
   };
   channel.onmessage = ({ data }: MessageEvent<SharedMessage>) => {
     if (data?.type === "event" && (!data.target || data.target === id))
-      deliver(handlers, data.event);
+      deliver(handlers, data.event, data.topics ?? null);
     else if (data?.type === "hello" && election && connected)
       channel.postMessage({
         type: "event",
@@ -92,7 +100,9 @@ export function liveEvents(handlers: LiveEventHandlers, url = "/api/events"): ()
   const shared = typeof BroadcastChannel !== "undefined" && !!globalThis.navigator?.locks;
   let close: (() => void) | undefined;
   const open = () => {
-    close ??= shared ? sharedEvents(url, handlers) : directEvents(url, (e) => deliver(handlers, e));
+    close ??= shared
+      ? sharedEvents(url, handlers)
+      : directEvents(url, (event, topics) => deliver(handlers, event, topics));
   };
   const hide = () => {
     close?.();

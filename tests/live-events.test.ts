@@ -121,7 +121,7 @@ test("tabs share one live event connection elected through a lock", async () => 
       const seen: string[] = [];
       const stop = liveEvents({
         ready: () => seen.push("ready"),
-        change: () => seen.push("change"),
+        change: (topics) => seen.push(topics ? `change:${topics.join(",")}` : "change"),
         error: () => seen.push("error"),
       });
       return { seen, stop };
@@ -142,6 +142,14 @@ test("tabs share one live event connection elected through a lock", async () => 
     await settle();
     expect(late.seen).toEqual(["ready"]);
     expect(first.seen).toEqual(["ready", "change"]);
+
+    leader?.dispatchEvent(
+      new MessageEvent("change", { data: JSON.stringify({ topics: ["tasks", "task:t1"] }) }),
+    );
+    leader?.dispatchEvent(new MessageEvent("change", { data: JSON.stringify({ all: true }) }));
+    await settle();
+    for (const each of [first, second, late])
+      expect(each.seen.slice(-2)).toEqual(["change:tasks,task:t1", "change"]);
 
     first.stop();
     await settle();

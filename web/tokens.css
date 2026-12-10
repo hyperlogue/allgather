@@ -1,73 +1,145 @@
 @font-face {
-  font-family: "Inter Variable";
+  font-family: "IBM Plex Sans";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2")
+  font-weight: 400;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-500-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-ext-600-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
     format("woff2-variations");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Inter Variable";
+  font-family: "JetBrains Mono Variable";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-ext-opsz-normal.woff2")
+  font-weight: 100 800;
+  src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-ext-wght-normal.woff2")
     format("woff2-variations");
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Geist Mono Variable";
+  font-family: "Titillium Web";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2")
-    format("woff2-variations");
+  font-weight: 700;
+  src: url("../node_modules/@fontsource/titillium-web/files/titillium-web-latin-700-normal.woff2")
+    format("woff2");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
-/* Two brand hues carry meaning, not decoration. Cyan (--p*, --accent) marks what a person
-   should act on: the primary action, focus, selection, and "Needs human" chips. Magenta
-   (--a*, --agent) marks agent activity: running sessions, agent authors, and agent chips. */
+/* Hyperlogue Operator v2. Cyan is the human, magenta is the AI: the two faces of the logo.
+   Cyan (--p*, --accent) marks what a person should act on: the primary action, focus,
+   selection, and "Needs human" chips. Magenta (--a*, --agent) marks agent activity: running
+   sessions, agent authors, and agent chips. Neither hue is decoration. */
 :root,
 [data-theme="dark"] {
-  --p50: oklch(97.2% 0.02 206);
-  --p100: oklch(94.6% 0.04 206);
-  --p200: oklch(90.4% 0.07 206);
-  --p300: oklch(84% 0.097 205.4);
-  --p400: oklch(77.9% 0.123 206.4);
-  --p500: oklch(70.5% 0.121 207);
-  --p600: oklch(60.5% 0.106 208);
-  --p700: oklch(50.5% 0.09 209);
-  --p900: oklch(32% 0.058 210);
-  --s300: oklch(85% 0.133 162.7);
-  --s400: oklch(77.1% 0.164 160.9);
-  --s500: oklch(70.3% 0.158 160.2);
-  --s600: oklch(60.3% 0.134 160.9);
-  --d300: oklch(81.5% 0.095 24);
-  --d400: oklch(70.5% 0.16 24);
-  --d500: oklch(64% 0.2 26);
-  --d600: oklch(57.5% 0.205 27);
-  --w300: oklch(87.9% 0.16 91.6);
-  --w400: oklch(82.8% 0.17 84.4);
-  --w500: oklch(76.9% 0.167 70.1);
-  --w600: oklch(66.6% 0.159 58.3);
-  --a300: oklch(70.5% 0.144 352.9);
-  --a400: oklch(61.4% 0.181 352.8);
-  --a500: oklch(55.5% 0.19 352.5);
-  --a600: oklch(48.5% 0.175 352);
-  /* Six sizes only. 14px is the dense-app body size, and 12px is reserved for metadata and
-     chips, never for content. */
+  --gray-950: #0a0a0d;
+  --gray-925: #0e1012;
+  --gray-900: #131619;
+  --gray-850: #1a1d21;
+  --gray-800: #22252b;
+  --gray-750: #26292f;
+  --gray-700: #33373e;
+  --gray-600: #434750;
+  --gray-500: #5b5f68;
+  --gray-400: #858a95;
+  --gray-300: #a9aeb7;
+  --gray-50: #ecedf0;
+  --p50: #e9f9fb;
+  --p100: #d2f4f8;
+  --p200: #a9e9f1;
+  --p300: #76dde9;
+  --p400: #35cdde;
+  --p500: #2bb3c3;
+  --p600: #23939f;
+  --p700: #1b737d;
+  --p900: #0d3439;
+  --p950: #061518;
+  --s300: #7fd5ad;
+  --s400: #4cc28b;
+  --s500: #3aa976;
+  --s600: #2f8a60;
+  --d300: #ef9aa0;
+  --d400: #e66f78;
+  --d500: #d9505b;
+  --d600: #bc3d48;
+  --w300: #e8c684;
+  --w400: #dcab4f;
+  --w500: #c79339;
+  --w600: #a7792b;
+  --a300: #e377a8;
+  --a400: #d14b8e;
+  --a500: #b93b7a;
+  --a600: #9c3066;
+  --i300: #919eec;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 16px;
   --text-xl: 20px;
   --text-2xl: 24px;
-  /* A 4px grid, so --space-N is 4N px. The half-steps (6px, 20px) cover tight clusters and
-     roomy forms without leaving the grid. */
+  --text-3xl: 32px;
   --space-0-5: 2px;
   --space-1: 4px;
   --space-1-5: 6px;
@@ -77,111 +149,133 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
   --space-16: 64px;
-  /* Radius follows layer: the page layer stays square, pressable controls get 6px, menus
-     anchored to a control get 8px, and free-floating dialogs get 12px. Rows inside a
-     floating layer subtract the inset from the container radius so the corners stay concentric. */
   --radius-sm: 4px;
   --radius-control: 6px;
-  --radius-overlay: 12px;
+  --radius-card: 10px;
+  --radius-overlay: 10px;
+  --radius-full: 999px;
   --overlay-inset: var(--space-1);
-  --radius-item: calc(var(--radius-overlay) - var(--overlay-inset));
-  --radius-menu: 8px;
-  --radius-menu-item: calc(var(--radius-menu) - var(--overlay-inset));
-  /* Every button, field, select, and segment uses one of these three heights, so toolbars
-     line up without per-site tweaks. */
-  --control-sm: 24px;
-  --control-md: 30px;
-  --control-lg: 36px;
+  --radius-item: var(--radius-sm);
+  --radius-menu: 6px;
+  --radius-menu-item: var(--radius-sm);
+  --control-sm: 26px;
+  --control-md: 32px;
+  --control-lg: 40px;
   --mono:
-    "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-    "DejaVu Sans Mono", monospace;
-  --ui:
-    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    sans-serif;
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ui: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --brand: "Titillium Web", var(--ui);
 
-  /* Surfaces step up in lightness as they rise toward the viewer: page, panel, field, raised,
-     overlay. Borders and hover states are translucent so they work on any of these surfaces. */
-  --bg-page: #08090a;
-  --bg-panel: #0d0e10;
-  --bg-field: #131417;
-  --bg-raised: #1a1b1f;
-  --bg-overlay: #202126;
-  --bg-hover: rgb(255 255 255 / 0.04);
-  --bg-selected: rgb(255 255 255 / 0.07);
-  --text: #f7f8f8;
-  --text-secondary: #c9ccd3;
-  --text-muted: #8a8f98;
-  --text-faint: #5c6068;
-  --text-disabled: #3a3d44;
-  --border-subtle: rgb(255 255 255 / 0.05);
-  --border: rgb(255 255 255 / 0.08);
-  --border-control: rgb(255 255 255 / 0.12);
-  --border-strong: rgb(255 255 255 / 0.2);
+  --bg-page: var(--gray-950);
+  --bg-panel: var(--gray-925);
+  --bg-field: var(--gray-925);
+  --bg-card: var(--gray-900);
+  --bg-raised: var(--gray-850);
+  --bg-overlay: var(--gray-900);
+  --bg-pressed: var(--gray-800);
+  --bg-hover: rgb(255 255 255 / 0.05);
+  --bg-selected: rgb(255 255 255 / 0.08);
+  --text: var(--gray-50);
+  --text-secondary: var(--gray-300);
+  --text-muted: var(--gray-400);
+  --text-faint: var(--gray-500);
+  --text-disabled: var(--gray-600);
+  --border-subtle: var(--gray-850);
+  --border: var(--gray-750);
+  --border-control: var(--gray-700);
+  --border-strong: var(--gray-600);
   --accent: var(--p400);
-  --accent-fill: oklch(72% 0.1 207);
-  --on-accent-fill: #061518;
+  --accent-hover: var(--p300);
+  --accent-fill: var(--p400);
+  --on-accent-fill: var(--p950);
   --on-success-fill: #04170f;
+  --on-danger-fill: #1a0607;
   --focus-ring: var(--p400);
   --success: var(--s400);
   --warning: var(--w400);
   --danger: var(--d400);
+  --info: var(--i300);
   --agent: var(--a300);
-  --glow-accent: color-mix(in oklch, var(--p400) 22%, transparent);
-  --glow-agent: color-mix(in oklch, var(--a400) 20%, transparent);
-  --rim: rgb(255 255 255 / 0.09);
-  --shadow-overlay: 0 2px 4px rgb(0 0 0 / 0.5), 0 16px 40px rgb(0 0 0 / 0.55);
-  --scrim: rgb(0 0 0 / 0.55);
+  --agent-fill: var(--a400);
+  --glow-accent: transparent;
+  --glow-agent: transparent;
+  --rim: transparent;
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--border-control);
+  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border-control);
+  --scrim: color-mix(in srgb, var(--gray-950) 76%, transparent);
+  --code-fg: #d3d7dd;
+  --code-key: var(--i300);
+  --code-str: #a8d5a2;
   --scope-l: 74%;
-  --t-fast: 120ms;
-  --t-base: 180ms;
-  --t-slow: 260ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-instant: 80ms;
+  --t-fast: 140ms;
+  --t-base: 200ms;
+  --t-slow: 320ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
   color-scheme: dark;
 }
 :root[data-theme="light"],
 [data-theme="light"] {
-  --bg-page: #fcfcfd;
-  --bg-panel: #f6f6f8;
+  --bg-page: #f4f5f7;
+  --bg-panel: #eceef1;
   --bg-field: #fff;
-  --bg-raised: #efeff3;
+  --bg-card: #fff;
+  --bg-raised: #e6e8ec;
   --bg-overlay: #fff;
-  --bg-hover: rgb(15 16 18 / 0.035);
-  --bg-selected: rgb(15 16 18 / 0.06);
-  --text: #0f1012;
-  --text-secondary: #3c3f46;
-  --text-muted: #6b6f76;
-  --text-faint: #a0a3a9;
-  --text-disabled: #cdd0d6;
-  --border-subtle: rgb(15 16 18 / 0.06);
-  --border: rgb(15 16 18 / 0.09);
-  --border-control: rgb(15 16 18 / 0.14);
-  --border-strong: rgb(15 16 18 / 0.24);
+  --bg-pressed: #dcdfe4;
+  --bg-hover: rgb(19 22 25 / 0.04);
+  --bg-selected: rgb(19 22 25 / 0.07);
+  --text: #131619;
+  --text-secondary: #33373e;
+  --text-muted: #5b5f68;
+  --text-faint: #858a95;
+  --text-disabled: #a9aeb7;
+  --border-subtle: rgb(19 22 25 / 0.06);
+  --border: rgb(19 22 25 / 0.1);
+  --border-control: rgb(19 22 25 / 0.16);
+  --border-strong: rgb(19 22 25 / 0.26);
   --accent: var(--p700);
-  --accent-fill: oklch(66% 0.092 208);
+  --accent-hover: var(--p600);
+  --accent-fill: var(--p600);
+  --on-accent-fill: #fff;
   --focus-ring: var(--p600);
   --success: var(--s600);
   --warning: var(--w600);
   --danger: var(--d600);
+  --info: #5563c4;
   --agent: var(--a500);
-  --glow-accent: color-mix(in oklch, var(--p400) 18%, transparent);
-  --glow-agent: color-mix(in oklch, var(--a400) 10%, transparent);
-  --rim: rgb(255 255 255 / 0.9);
-  --shadow-overlay: 0 2px 4px rgb(15 16 18 / 0.08), 0 16px 40px rgb(15 16 18 / 0.14);
-  --scrim: rgb(240 240 245 / 0.6);
+  --agent-fill: var(--a500);
+  --shadow-menu: 0 8px 24px rgb(19 22 25 / 0.12), 0 0 0 1px var(--border-control);
+  --shadow-overlay: 0 24px 64px rgb(19 22 25 / 0.18), 0 0 0 1px var(--border-control);
+  --scrim: rgb(244 245 247 / 0.7);
+  --code-fg: #33373e;
+  --code-key: #5563c4;
+  --code-str: #3f7a37;
   --scope-l: 58%;
   color-scheme: light;
 }
 
 :root {
-  --accent-fill-hover: color-mix(in oklch, var(--accent-fill), white 8%);
-  --agent-surface: color-mix(in oklch, var(--agent) 10%, transparent);
-  /* Fields show focus inside their own box (cyan border plus a 1px inset ring), so a focused
-     control never grows past its neighbours. Buttons keep a 2px offset outline instead. */
-  --focus-inset: inset 0 0 0 1px color-mix(in oklch, var(--focus-ring) 55%, transparent);
-  --accent-surface: color-mix(in oklch, var(--accent) 8%, transparent);
-  --danger-surface: color-mix(in srgb, var(--danger) 8%, transparent);
-  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
-  --success-surface: color-mix(in srgb, var(--success) 8%, transparent);
+  --accent-fill-hover: var(--accent-hover);
+  --accent-border: color-mix(in srgb, var(--accent) 35%, transparent);
+  --agent-surface: color-mix(in srgb, var(--agent-fill) 12%, transparent);
+  --agent-border: color-mix(in srgb, var(--agent-fill) 38%, transparent);
+  --focus-inset: 0 0 0 3px var(--accent-surface);
+  --accent-surface: color-mix(in srgb, var(--accent) 10%, transparent);
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, transparent);
+  --warning-surface: color-mix(in srgb, var(--warning) 12%, transparent);
+  --success-surface: color-mix(in srgb, var(--success) 12%, transparent);
+  --info-surface: color-mix(in srgb, var(--info) 12%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-instant: 0ms;
+    --t-fast: 0ms;
+    --t-base: 0ms;
+    --t-slow: 0ms;
+  }
 }

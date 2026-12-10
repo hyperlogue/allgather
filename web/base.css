@@ -30,8 +30,7 @@
 }
 body {
   margin: 0;
-  font: var(--text-md) / 1.5 var(--ui);
-  font-optical-sizing: auto;
+  font: var(--text-md) / 22px var(--ui);
   color: var(--text);
   background: var(--bg-page);
   -webkit-font-smoothing: antialiased;
@@ -43,14 +42,19 @@ textarea {
   font: inherit;
 }
 button:hover {
-  background: var(--bg-selected);
+  background: var(--bg-pressed);
+  border-color: var(--border-strong);
 }
 button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 a {
   color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
 }
 :focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -89,15 +93,17 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: var(--text-xl);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  font-size: var(--text-2xl);
+  line-height: 32px;
+  letter-spacing: -0.01em;
   font-weight: 600;
+  text-wrap: balance;
 }
 h2 {
   font-size: var(--text-lg);
-  line-height: 1.4;
+  line-height: 24px;
   font-weight: 600;
+  text-wrap: balance;
 }
 h3 {
   font-size: var(--text-md);
@@ -151,13 +157,14 @@ code {
 code,
 pre {
   font-family: var(--mono);
-  font-size: var(--text-sm);
+  font-size: 0.92em;
 }
 pre {
   background: var(--bg-field);
-  border: 1px solid var(--border-subtle);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  color: var(--code-fg);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   line-height: 1.6;
@@ -170,15 +177,21 @@ table {
   text-align: left;
 }
 th {
-  font-size: var(--text-sm);
+  height: 36px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
-  font-weight: 550;
-  padding: var(--space-3);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--border);
+  white-space: nowrap;
 }
 td {
-  padding: var(--space-4) var(--space-3);
+  height: 44px;
+  padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
 }
 summary {
   cursor: pointer;
@@ -194,13 +207,15 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: var(--text-xs) / 1 var(--mono);
+  font: 11px / 1 var(--mono);
   min-width: 18px;
   height: 18px;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--border-control);
-  color: var(--text-muted);
-  background: var(--bg-hover);
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--bg-card);
 }
 button,
 input,
@@ -216,21 +231,30 @@ button {
   min-height: var(--control-md);
   padding: 0 var(--space-3);
   border: 1px solid var(--border-control);
-  background: var(--bg-page);
+  background: var(--bg-raised);
   color: var(--text);
   border-radius: var(--radius-control);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 500;
-  transition: background var(--t-fast);
-  box-shadow: inset 0 1px rgb(255 255 255 / 0.03);
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast),
+    transform var(--t-instant);
 }
-/* Fields sit slightly recessed (darker fill, inner top shadow) while buttons sit on the page,
-   so you can tell typing targets from press targets without reading labels. */
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
 input,
 textarea,
 select {
   background: var(--bg-field);
-  box-shadow: inset 0 1px rgb(0 0 0 / 0.12);
+  font-size: var(--text-sm);
+}
+input:hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--border-strong);
 }
 input:focus-visible,
 textarea:focus-visible,
@@ -239,21 +263,25 @@ select:focus-visible {
   border-color: var(--focus-ring);
   box-shadow: var(--focus-inset);
 }
-/* Dialogs are the only free-floating layer: 12px corners, the overlay surface, a 1px top rim,
-   and the one deep shadow in the system. */
 dialog {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-overlay);
   padding: 0;
   width: min(560px, calc(100% - 32px));
   max-height: min(85dvh, 800px);
   overflow: hidden;
-  box-shadow:
-    inset 0 1px var(--rim),
-    var(--shadow-overlay);
+  box-shadow: var(--shadow-overlay);
   color: var(--text);
   background: var(--bg-overlay);
-  border-color: var(--border-control);
+}
+dialog[open] {
+  animation: pop var(--t-base) var(--ease);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
 }
 dialog[open] {
   display: flex;
@@ -266,7 +294,6 @@ dialog.dialog-lg {
   width: min(720px, calc(100% - 32px));
 }
 dialog::backdrop {
-  backdrop-filter: blur(2px);
   background: var(--scrim);
 }
 label input,
@@ -307,7 +334,6 @@ input[type="radio"] {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--bg-field);
-  box-shadow: inset 0 1px rgb(0 0 0 / 0.12);
   cursor: pointer;
   transition:
     background var(--t-fast),
@@ -347,7 +373,6 @@ input[type="checkbox"]:indeterminate,
 input[type="radio"]:checked {
   border-color: var(--accent-fill);
   background: var(--accent-fill);
-  box-shadow: 0 0 10px color-mix(in oklch, var(--accent-fill) 35%, transparent);
 }
 input[type="checkbox"]:checked::before,
 input[type="checkbox"]:indeterminate::before,

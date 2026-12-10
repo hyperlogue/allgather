@@ -2,20 +2,18 @@
    Everything else is an outlined or quiet button. */
 button.primary {
   color: var(--on-accent-fill);
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklch, var(--accent-fill), white 14%),
-    var(--accent-fill)
-  );
-  border-color: transparent;
-  box-shadow:
-    inset 0 1px rgb(255 255 255 / 0.35),
-    0 0 0 1px color-mix(in oklch, var(--accent-fill) 70%, black),
-    0 3px 10px color-mix(in oklch, var(--accent-fill) 20%, transparent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 .quiet {
   border-color: transparent;
   background: transparent;
+  color: var(--text-secondary);
+}
+button.quiet:hover {
+  border-color: transparent;
+  background: var(--bg-raised);
+  color: var(--text);
 }
 .link-button {
   border: 0;
@@ -73,9 +71,10 @@ button.compact {
 .notice {
   margin: var(--space-4) 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--tone) 7%, var(--bg-panel));
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  font-size: var(--text-sm);
 }
 .error::before,
 .notice::before,
@@ -92,12 +91,8 @@ button.compact {
   align-items: center;
   min-height: 44px;
   padding: var(--space-2) var(--space-6);
-  border-bottom: 1px solid color-mix(in srgb, var(--tone) 30%, transparent);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--tone) 10%, transparent),
-    transparent 70%
-  );
+  border-bottom: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
   font-size: var(--text-sm);
 }
 .banner-strip::before {
@@ -314,8 +309,10 @@ button.compact {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-family: var(--brand);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .brand-mark {
@@ -334,7 +331,6 @@ button.compact {
 .presence.running,
 .presence.idle {
   background: var(--success);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--success) 40%, transparent);
 }
 .presence.waiting,
 .presence.starting {
@@ -351,10 +347,12 @@ button.compact {
   height: 18px;
   display: inline-grid;
   place-items: center;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
   background: var(--accent-fill);
   color: var(--on-accent-fill);
   font: 600 var(--text-xs) var(--ui);
+  font-variant-numeric: tabular-nums;
 }
 .nav-count::before {
   content: attr(data-count);
@@ -371,12 +369,12 @@ button.compact {
   min-width: 0;
 }
 .page-heading h1 {
-  font-size: var(--text-xl);
-  letter-spacing: -0.02em;
+  font-size: var(--text-2xl);
+  line-height: 32px;
 }
 .page-heading p {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  max-width: 68ch;
+  color: var(--text-secondary);
   margin-top: var(--space-1);
 }
 .heading-actions {
@@ -388,14 +386,8 @@ button.compact {
   padding: var(--space-1);
 }
 button.primary:hover {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklch, var(--accent-fill), white 22%),
-    color-mix(in oklch, var(--accent-fill), white 6%)
-  );
-  box-shadow:
-    inset 0 1px rgb(255 255 255 / 0.28),
-    0 4px 14px color-mix(in oklch, var(--accent-fill) 30%, transparent);
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
 }
 button.primary kbd {
   color: var(--on-accent-fill);
@@ -403,51 +395,54 @@ button.primary kbd {
 }
 button.primary.success {
   color: var(--on-success-fill);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--s500), white 12%), var(--s500));
-  box-shadow:
-    inset 0 1px rgb(255 255 255 / 0.25),
-    0 4px 14px color-mix(in oklch, var(--s500) 25%, transparent);
+  background: var(--success);
+  border-color: var(--success);
 }
 button.danger {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: transparent;
+}
+button.danger:hover {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   background: var(--danger-surface);
 }
-/* Segmented controls share the control height and radius with fields so they line up in
-   toolbars. The frame clips the square inner segments. */
+/* Segmented controls share the control height with fields so they line up in toolbars. */
 .filters {
-  overflow: hidden;
   border-radius: var(--radius-control);
   margin: 0;
   min-width: 0;
   display: inline-flex;
   flex-wrap: wrap;
-  padding: 0;
-  gap: 0;
-  border: 1px solid var(--border-control);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
   background: var(--bg-field);
 }
 .filters button {
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   padding: 0 var(--space-3);
   border: 0;
   background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-md);
-  min-height: calc(var(--control-md) - 2px);
-  box-shadow: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  min-height: calc(var(--control-md) - 6px);
+}
+.filters button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .filters button[aria-pressed="true"] {
   color: var(--text);
-  background: var(--bg-overlay);
-  box-shadow: inset 0 1px var(--rim);
+  background: var(--bg-pressed);
 }
 .filters button:focus-visible {
   outline-offset: -2px;
 }
 .count {
-  font: var(--text-md) var(--ui);
+  font: var(--text-sm) var(--ui);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 /* The state dot is the only state marker on a task row, which is why the list has no group
    headers. Its shape changes with the state, so it works without relying on colour. */
@@ -465,35 +460,37 @@ button.danger {
 /* Chip tone carries meaning: neutral labels, magenta for agent activity, cyan (.action) for
    something a human must act on, and amber for blocked or warning states. */
 .status-chip {
-  --chip-tone: var(--agent);
-  padding: 1px var(--space-1-5);
-  border: 1px solid color-mix(in srgb, var(--chip-tone) 30%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--chip-tone) 8%, transparent);
-  color: var(--chip-tone);
-  font: var(--text-xs) / 1.6 var(--ui);
+  --chip-tone: var(--agent-fill);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--chip-tone) 38%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--chip-tone) 12%, transparent);
+  color: var(--agent);
+  font: 500 var(--text-xs) / 1 var(--ui);
   white-space: nowrap;
 }
 .status-chip.action {
   --chip-tone: var(--accent);
-  font-weight: 500;
+  color: var(--accent);
 }
 .status-chip.warning {
   --chip-tone: var(--warning);
+  color: var(--warning);
 }
 .label-chip {
   padding: 1px var(--space-1-5);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-hover);
+  background: var(--bg-raised);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font: var(--text-xs) / 1.5 var(--mono);
 }
 .empty {
-  padding: var(--space-16) var(--space-8);
+  padding: var(--space-12) var(--space-6);
   text-align: center;
   position: relative;
-  background: radial-gradient(ellipse at 50% -100%, var(--glow-accent), transparent 70%);
 }
 .plain-list li {
   display: flex;
@@ -514,6 +511,7 @@ button.danger {
 }
 .feature-placeholder {
   border: 1px dashed var(--border-control);
+  border-radius: var(--radius-card);
   padding: var(--space-4);
   color: var(--text-muted);
   background: var(--bg-hover);
@@ -606,7 +604,6 @@ button.danger {
   width: 100%;
   padding: 0 var(--space-2) 0 var(--space-3);
   background: var(--bg-field);
-  box-shadow: inset 0 1px rgb(0 0 0 / 0.12);
   color: var(--text);
   font-weight: 400;
   text-align: left;
@@ -650,9 +647,7 @@ button.danger {
   border: 1px solid var(--border-control);
   border-radius: var(--radius-menu);
   background: var(--bg-overlay);
-  box-shadow:
-    inset 0 1px var(--rim),
-    var(--shadow-overlay);
+  box-shadow: var(--shadow-menu);
 }
 .select-option {
   display: flex;
@@ -785,12 +780,13 @@ button.danger {
   min-width: 0;
 }
 .page-header h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
+  line-height: 32px;
 }
 .page-header p {
   max-width: 68ch;
-  margin-top: var(--space-1-5);
-  color: var(--text-muted);
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
 }
 .page-section + .page-section {
   margin-top: var(--space-12);
@@ -819,7 +815,9 @@ button.danger {
 }
 .panel {
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  overflow: hidden;
 }
 .panel-body {
   padding: var(--space-4);
@@ -829,7 +827,8 @@ button.danger {
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .list > li,
 .list-row {
@@ -1363,7 +1362,8 @@ button.danger {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .metrics > div {
   padding: var(--space-4) var(--space-5);
@@ -1373,17 +1373,17 @@ button.danger {
 }
 .metrics strong {
   display: block;
-  font-size: var(--text-2xl);
-  font-weight: 600;
+  font: 600 var(--text-2xl) / 32px var(--mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  line-height: 1.2;
 }
 .metrics span {
   display: block;
   margin-top: var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 @media (max-width: 760px) {
   .metrics > div {

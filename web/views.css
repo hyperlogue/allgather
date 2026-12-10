@@ -3,7 +3,8 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .audit-entry {
   position: relative;
@@ -219,7 +220,7 @@
   margin: var(--space-4) 0;
 }
 .workspace-shell {
-  --sidebar-width: 216px;
+  --sidebar-width: 232px;
   height: 100dvh;
   overflow: hidden;
 }
@@ -243,9 +244,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: 44px;
+  height: 48px;
   padding-right: var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
   flex: none;
 }
 .scope-switcher {
@@ -475,7 +476,8 @@
 .app-header nav {
   display: flex;
   flex-direction: column;
-  padding: var(--space-0-5) 0;
+  gap: 2px;
+  padding: var(--space-0-5) var(--space-2);
 }
 .sidebar-label {
   overflow: hidden;
@@ -488,8 +490,10 @@
   align-items: center;
   gap: var(--space-1-5);
   color: var(--text-muted);
-  padding: var(--space-4) var(--space-3) var(--space-1) var(--space-4);
-  font: 500 var(--text-sm) var(--ui);
+  padding: var(--space-4) var(--space-3) var(--space-1) var(--space-5);
+  font: 500 11px var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   min-height: var(--control-md);
 }
 .section-hint {
@@ -533,7 +537,7 @@
   border-radius: 50%;
   font: 600 var(--text-xs) var(--ui);
   color: var(--text);
-  background: linear-gradient(135deg, var(--a400), var(--a600));
+  background: var(--agent-fill);
 }
 .sidebar-status {
   display: flex;
@@ -587,7 +591,7 @@
 }
 .sidebar-collapsed .scope-switcher {
   align-self: stretch;
-  height: 44px;
+  height: 48px;
   flex: none;
 }
 .sidebar-collapsed .scope-switch {
@@ -636,16 +640,6 @@
   min-width: 0;
   transition: margin-left var(--t-slow) var(--ease);
 }
-.workspace-body::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  inset: 0 0 auto;
-  height: 160px;
-  background:
-    radial-gradient(ellipse at 25% -70%, var(--glow-accent), transparent 70%),
-    radial-gradient(ellipse at 80% -80%, var(--glow-agent), transparent 65%);
-}
 .workspace-topbar {
   position: relative;
   z-index: 3;
@@ -653,15 +647,19 @@
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  height: 44px;
-  padding: 0 var(--space-3) 0 var(--space-5);
+  height: 48px;
+  padding: 0 var(--space-3) 0 var(--space-6);
   border-bottom: 1px solid var(--border);
-  font-size: var(--text-md);
+  background: color-mix(in srgb, var(--bg-page) 86%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 .breadcrumb-separator {
   color: var(--text-faint);
 }
 .workspace-view-title {
+  color: var(--text);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -682,7 +680,6 @@
   height: 100dvh;
   overflow: hidden;
 }
-.workspace-body:has(.doc-workspace)::before,
 .workspace-body:has(.doc-workspace) > .workspace-topbar {
   display: none;
 }
@@ -716,36 +713,12 @@
   isolation: isolate;
   background: var(--bg-page);
 }
-.login::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background:
-    radial-gradient(ellipse at 35% 0, var(--glow-accent), transparent 48%),
-    radial-gradient(ellipse at 65% 0, var(--glow-agent), transparent 48%);
-  pointer-events: none;
-}
-.login::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background-image:
-    linear-gradient(var(--border-subtle) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
-  background-size: 40px 40px;
-  mask-image: radial-gradient(ellipse at 50% 35%, #000, transparent 65%);
-  pointer-events: none;
-}
 .login-card {
   width: min(400px, 100%);
   padding: var(--space-8);
-  border: 1px solid var(--border-control);
-  background: var(--bg-overlay);
-  box-shadow:
-    inset 0 1px var(--rim),
-    var(--shadow-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .login-card .brand-mark {
   width: 28px;
@@ -753,11 +726,7 @@
 }
 .login-card h1 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.025em;
   margin: var(--space-5) 0 var(--space-2);
-  background: linear-gradient(var(--text), var(--text-secondary));
-  background-clip: text;
-  color: transparent;
 }
 .login-card > p {
   color: var(--text-muted);
@@ -1053,34 +1022,38 @@
   margin-top: var(--space-1-5);
 }
 .app-header nav button {
-  border-radius: 0;
+  border-radius: var(--radius-control);
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--control-md);
-  min-height: var(--control-md);
+  gap: var(--space-3);
+  height: 34px;
+  min-height: 34px;
   width: 100%;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3);
   border: 0;
   background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-align: left;
   font-size: var(--text-md);
   font-weight: 400;
 }
 .app-header nav button:hover {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
+  border: 0;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+.app-header nav button:active {
+  transform: none;
 }
 .app-header nav button[aria-current="page"],
 .app-header nav button[aria-pressed="true"] {
-  background: var(--bg-selected);
+  background: var(--accent-surface);
   color: var(--text);
-  box-shadow:
-    inset 0 1px var(--border-subtle),
-    inset 0 -1px var(--border-subtle);
+}
+.app-header nav button[aria-current="page"] > svg:first-child,
+.app-header nav button[aria-pressed="true"] > svg:first-child {
+  color: var(--accent);
 }
 .sidebar-collapsed .app-header nav .presence {
   position: absolute;
@@ -1106,8 +1079,16 @@
   button {
     min-height: var(--control-lg);
   }
-  h1 {
-    font-size: var(--text-2xl);
+  h1,
+  .page-heading h1,
+  .page-header h1 {
+    font-size: var(--text-xl);
+    line-height: 28px;
+  }
+  input,
+  select,
+  textarea {
+    font-size: var(--text-lg);
   }
   .form-row {
     grid-template-columns: 1fr;
@@ -1139,7 +1120,7 @@
     display: block;
     position: fixed;
     z-index: 19;
-    inset: 0 0 0 216px;
+    inset: 0 0 0 var(--sidebar-width);
     border: 0;
     background: var(--scrim);
   }
@@ -1558,6 +1539,7 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
+  border-radius: var(--radius-card);
 }
 .child-tasks li + li {
   border-top: 1px solid var(--border-subtle);
@@ -2186,7 +2168,8 @@ details.blocker-row > summary {
   margin: var(--space-5) 0;
   padding: var(--space-4);
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .approval-detail > .banner,
 .approval-detail > .notice,
@@ -2434,7 +2417,8 @@ details.blocker-row > summary {
 .repo-row {
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .repo-row + .repo-row {
   margin-top: var(--space-3);
@@ -2547,7 +2531,8 @@ details.blocker-row > summary {
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
-  background: var(--bg-panel);
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
 }
 .commit-list li + li {
   border-top: 1px solid var(--border-subtle);
@@ -2638,7 +2623,7 @@ details.blocker-row > summary {
 }
 .hot-path meter::-webkit-meter-optimum-value {
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--p500), var(--a400));
+  background: var(--text-secondary);
 }
 .storage-growth {
   margin: var(--space-3) 0 0;

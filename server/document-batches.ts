@@ -1,6 +1,6 @@
-import { buildArtifactPrompt, commentAttachments } from "../shared/artifact-prompt.ts";
 import { AppError, type Principal } from "../shared/contracts.ts";
-import type { Artifacts } from "./artifacts.ts";
+import { buildDocPrompt, commentAttachments } from "../shared/doc-prompt.ts";
+import type { Docs } from "./docs.ts";
 import { isWatcherRecipient } from "./watcher-recipients.ts";
 import { uid, type Workspace } from "./workspace.ts";
 
@@ -15,7 +15,7 @@ type Delivery = {
 export class DocumentBatches {
   constructor(
     private w: Workspace,
-    private docs: Artifacts,
+    private docs: Docs,
   ) {}
   next(id: string, session: string, principal: string) {
     return this.w.one<{ batch_id: string }>(
@@ -52,12 +52,12 @@ export class DocumentBatches {
       const version = publishers.findLast((v) => v.publishedBy.sessionId === session.id),
         ready = registration?.connectionState === "connected";
       const contribution = this.w.one<{ at: string }>(
-        "SELECT max(at) at FROM (SELECT created_at at FROM threads WHERE artifact_id=?1 AND agent_session_id=?2 UNION ALL SELECT created_at FROM comments WHERE artifact_id=?1 AND agent_session_id=?2)",
+        "SELECT max(at) at FROM (SELECT created_at at FROM threads WHERE doc_id=?1 AND agent_session_id=?2 UNION ALL SELECT created_at FROM comments WHERE doc_id=?1 AND agent_session_id=?2)",
         id,
         session.id,
       )?.at;
       const assigned = this.w.one<{ at: string }>(
-        "SELECT max(t.updated_at) at FROM tasks t JOIN relations r ON (t.id=r.source_id OR t.id=r.target_id) JOIN artifact_entities a ON a.entity_id=CASE WHEN t.id=r.source_id THEN r.target_id ELSE r.source_id END WHERE a.artifact_id=? AND json_extract(t.assignee,'$.id')=? AND json_extract(t.assignee,'$.kind')='session' AND t.closed_at IS NULL AND " +
+        "SELECT max(t.updated_at) at FROM tasks t JOIN relations r ON (t.id=r.source_id OR t.id=r.target_id) JOIN doc_entities a ON a.entity_id=CASE WHEN t.id=r.source_id THEN r.target_id ELSE r.source_id END WHERE a.doc_id=? AND json_extract(t.assignee,'$.id')=? AND json_extract(t.assignee,'$.kind')='session' AND t.closed_at IS NULL AND " +
           this.w.access.projectSql("t.project_id").sql,
         id,
         session.id,
@@ -115,7 +115,7 @@ export class DocumentBatches {
         (current) =>
           current.scopes.some((s) => s === "admin" || s === "docs:notify") &&
           current.scopes.some((s) => s === "admin" || s === "docs:read") &&
-          this.w.access.artifact(id) &&
+          this.w.access.doc(id) &&
           (isWatcherRecipient(recipient) || this.w.access.session(recipient)),
       )
       ? watch
@@ -151,7 +151,7 @@ export class DocumentBatches {
       throw new AppError("empty_batch", "There are no unsent comments", 409);
     const batch = uid("batch");
     const content = {
-      text: buildArtifactPrompt(detail, snapshot.threads, true, snapshot.comments),
+      text: buildDocPrompt(detail, snapshot.threads, true, snapshot.comments),
       threads: snapshot.threads,
       comments: snapshot.comments,
       attachments: commentAttachments(snapshot.threads, true),
@@ -229,7 +229,7 @@ export class DocumentBatches {
     this.docs.store.get(id);
     return this.w
       .all<Delivery>(
-        "SELECT r.*,n.state transport FROM doc_deliveries r JOIN doc_batches b ON b.id=r.batch_id LEFT JOIN artifact_notifications n ON n.id=r.notification_id WHERE b.doc_id=? ORDER BY b.created_at DESC,r.session_id",
+        "SELECT r.*,n.state transport FROM doc_deliveries r JOIN doc_batches b ON b.id=r.batch_id LEFT JOIN doc_notifications n ON n.id=r.notification_id WHERE b.doc_id=? ORDER BY b.created_at DESC,r.session_id",
         id,
       )
       .filter((r) => isWatcherRecipient(r.session_id) || this.w.access.session(r.session_id));

@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
+import { restoreArtifactNames } from "./artifact-names.ts";
 
 export function restoreTaskSchema36(db: Database) {
+  restoreArtifactNames(db);
   if (
     !db
       .query<{ name: string }, []>("PRAGMA table_info(tasks)")

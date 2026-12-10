@@ -80,8 +80,8 @@ test("each write names the domains and entities it changed", async () => {
     ]);
 
     const thread = await changed("doc_threads_add", {
-      artifact_id: doc.result.id,
-      input: { body: "Question", target: { kind: "artifact" } },
+      doc_id: doc.result.id,
+      input: { body: "Question", target: { kind: "doc" } },
     });
     expect(thread.topics).toEqual(["activity", `doc:${doc.result.id}`, "docs"]);
     const reply = await changed("doc_comments_add", {

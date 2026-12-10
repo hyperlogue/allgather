@@ -8,7 +8,7 @@ import { openDatabase } from "../server/storage.ts";
 import { UpstreamSync } from "../server/upstream-sync.ts";
 import { Workspace } from "../server/workspace.ts";
 
-test("storage growth uses allocated bytes and counts shared artifact/session content once", async () => {
+test("storage growth uses allocated bytes and counts shared doc/session content once", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-storage-")),
     db = openDatabase(":memory:");
   let now = new Date("2026-01-01T00:00:00Z");

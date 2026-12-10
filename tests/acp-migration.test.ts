@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { openDatabase, SCHEMA_VERSION } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import type { Machine, SessionCommand, SessionRuntime } from "../shared/contracts.ts";
+import { restoreArtifactNames } from "./fixtures/artifact-names.ts";
 import { fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
 
 for (const prior of ["queued", "sent"] as const)
@@ -86,6 +87,7 @@ for (const prior of ["queued", "sent"] as const)
         "0".repeat(64),
         opened.command.id,
       );
+      restoreArtifactNames(db);
       db.exec("DROP TABLE acp_connections; PRAGMA user_version=42;");
       db.close();
       db = openDatabase(path);

@@ -1,9 +1,9 @@
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { PUBLICATION_LIMITS } from "../shared/artifact-limits.ts";
-import { requireArtifactPath } from "../shared/artifact-validation.ts";
-import type { PublicationFile } from "../shared/artifacts.ts";
+import { PUBLICATION_LIMITS } from "../shared/doc-limits.ts";
+import { requireDocPath } from "../shared/doc-validation.ts";
+import type { PublicationFile } from "../shared/docs.ts";
 
 export class CaptureError extends Error {}
 
@@ -30,7 +30,7 @@ export async function captureFiles(
     throw new CaptureError("Capture root must be a directory");
   const selected = [...new Set(paths)].sort();
   if (!selected.length) throw new CaptureError("Select files or a directory to publish");
-  for (const path of selected) if (path !== ".") requireArtifactPath(path);
+  for (const path of selected) if (path !== ".") requireDocPath(path);
 
   async function scan(): Promise<Map<string, Entry>> {
     const entries = new Map<string, Entry>();
@@ -53,7 +53,7 @@ export async function captureFiles(
         entries.set(path, { path, kind: "directory", stamp: stamp(info), size: info.size });
         for (const child of (await readdir(absolute)).sort()) {
           const member = path === "." ? child : `${path}/${child}`;
-          requireArtifactPath(member);
+          requireDocPath(member);
           await visit(member, depth + 1);
         }
       } else if (info.isFile()) {

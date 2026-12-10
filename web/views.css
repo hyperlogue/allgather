@@ -129,7 +129,7 @@
 .pairing textarea {
   margin: var(--space-3) 0;
 }
-.artifact-frame {
+.doc-frame {
   border: 0;
   width: 100%;
   flex: 1;
@@ -678,21 +678,21 @@
 }
 /* The task list is one flat list ordered blocked, open, closed. Each row's state dot carries the
    grouping, so there are no section headers, and selection is a quiet tint with no side rail. */
-.workspace-body:has(.artifact-workspace) {
+.workspace-body:has(.doc-workspace) {
   height: 100dvh;
   overflow: hidden;
 }
-.workspace-body:has(.artifact-workspace)::before,
-.workspace-body:has(.artifact-workspace) > .workspace-topbar {
+.workspace-body:has(.doc-workspace)::before,
+.workspace-body:has(.doc-workspace) > .workspace-topbar {
   display: none;
 }
-.app-main:has(> .artifact-workspace) {
+.app-main:has(> .doc-workspace) {
   display: flex;
   flex-direction: column;
   min-height: 0;
   padding: 0;
 }
-.artifact-workspace {
+.doc-workspace {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -2289,13 +2289,13 @@ details.blocker-row > summary {
   z-index: 3;
   background: var(--bg-page);
 }
-.artifact-list {
+.doc-list {
   padding-bottom: var(--space-8);
 }
-.artifact-list > .pagination {
+.doc-list > .pagination {
   padding: var(--space-3) var(--space-5);
 }
-.artifact-row {
+.doc-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -2311,39 +2311,39 @@ details.blocker-row > summary {
   font-weight: 400;
   text-align: left;
 }
-.artifact-row:hover {
+.doc-row:hover {
   background: var(--bg-hover);
 }
-.artifact-row-main {
+.doc-row-main {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
-.artifact-row-main strong {
+.doc-row-main strong {
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.artifact-row-main small {
+.doc-row-main small {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-.artifact-row-main small > span + span::before {
+.doc-row-main small > span + span::before {
   content: "·";
   margin-right: var(--space-2);
   color: var(--text-faint);
 }
-.artifact-row > time {
+.doc-row > time {
   flex: none;
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-.artifact-kind {
+.doc-kind {
   display: grid;
   flex: none;
   place-items: center;
@@ -2354,24 +2354,24 @@ details.blocker-row > summary {
   background: var(--bg-panel);
   color: var(--text-muted);
 }
-.artifact-kind .icon {
+.doc-kind .icon {
   width: 16px;
   height: 16px;
 }
-.artifact-kind.html {
+.doc-kind.html {
   color: var(--accent);
 }
-.artifact-kind.diff {
+.doc-kind.diff {
   color: var(--success);
 }
-.artifact-kind.files {
+.doc-kind.files {
   color: var(--warning);
 }
 @media (max-width: 760px) {
-  .artifact-row {
+  .doc-row {
     padding: var(--space-2) var(--space-3);
   }
-  .artifact-row > .status-chip {
+  .doc-row > .status-chip {
     display: none;
   }
 }

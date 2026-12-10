@@ -4,21 +4,21 @@ import type { OperatorContext, Principal } from "../shared/contracts.ts";
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const taskTableNames = ["task_comments", "task_blockers"] as const;
-const artifactTableNames = [
-  "artifacts",
-  "artifact_versions",
+const docTableNames = [
+  "docs",
+  "doc_versions",
   "version_files",
   "threads",
   "comments",
-  "artifact_comments",
+  "doc_comments",
   "thread_anchors",
   "thread_anchor_frames",
   "message_attachments",
-  "artifact_events",
+  "doc_events",
   "viewed_marks",
 ] as const;
 const guardedTableNames = [
-  ...artifactTableNames,
+  ...docTableNames,
   "projects",
   "project_icons",
   "tasks",
@@ -48,12 +48,12 @@ export const auditedTables = [
   "commit_references",
   "thread_claims",
   "worker_registrations",
-  "artifact_notifications",
+  "doc_notifications",
   ...observedTableNames,
 ] as const;
 export type AuditedTable = (typeof auditedTables)[number];
 const taskTables = new Set<string>(taskTableNames);
-const artifactTables = new Set<string>(artifactTableNames);
+const docTables = new Set<string>(docTableNames);
 const guarded = new Set<string>(guardedTableNames);
 
 /** Capture domain writes inside the operator transaction. Sync/auth writes are excluded. */
@@ -79,7 +79,7 @@ export class Audit {
           (c) =>
             !(table === "task_comments" && c === "body") &&
             !(table === "project_icons" && c === "bytes") &&
-            !(table === "artifact_versions" && c === "patch_body") &&
+            !(table === "doc_versions" && c === "patch_body") &&
             !(
               [
                 "session_commands",
@@ -171,20 +171,20 @@ export class Audit {
           : columns.includes("project_id")
             ? `${row}.project_id`
             : table === "thread_claims"
-              ? `(SELECT a.project_id FROM threads t JOIN artifacts a ON a.id=t.artifact_id WHERE t.id=${row}.thread_id)`
-              : artifactTables.has(table) || table === "worker_registrations"
-                ? `(SELECT project_id FROM artifacts WHERE id=${columns.includes("artifact_id") ? `${row}.artifact_id` : "NULL"})`
+              ? `(SELECT a.project_id FROM threads t JOIN docs a ON a.id=t.doc_id WHERE t.id=${row}.thread_id)`
+              : docTables.has(table) || table === "worker_registrations"
+                ? `(SELECT project_id FROM docs WHERE id=${columns.includes("doc_id") ? `${row}.doc_id` : "NULL"})`
                 : `(SELECT project_id FROM tasks WHERE id=${task})`;
-      const artifactEntityId: Record<string, string> = {
+      const docEntityId: Record<string, string> = {
         project_icons: `${row}.project_id`,
-        artifact_versions: `${row}.artifact_id||'@'||${row}.seq`,
-        version_files: `${row}.artifact_id||'@'||${row}.version_seq||':'||${row}.path`,
+        doc_versions: `${row}.doc_id||'@'||${row}.seq`,
+        version_files: `${row}.doc_id||'@'||${row}.version_seq||':'||${row}.path`,
         thread_anchors: `${row}.thread_id`,
         thread_claims: `${row}.thread_id`,
-        viewed_marks: `${row}.artifact_id||':'||${row}.key`,
+        viewed_marks: `${row}.doc_id||':'||${row}.key`,
       };
       const entityId =
-        artifactEntityId[table] ??
+        docEntityId[table] ??
         (table === "checkout_observations"
           ? `${row}.checkout_id`
           : table === "project_repositories"

@@ -5,12 +5,12 @@ import { AppError, can, operationName, operations, VERSION } from "../shared/con
 import { documentIdPattern } from "../shared/library.ts";
 import { type LiveChange, type LiveTopic, liveChangeTopicLimit } from "../shared/live-topics.ts";
 import { approvalWait } from "./approvals.ts";
-import { artifactApi } from "./artifact-api.ts";
 import type { Auth } from "./auth.ts";
 import { hashBytes } from "./blobs.ts";
 import { CliLogins } from "./cli-login.ts";
 import { CliPairings } from "./cli-pairing.ts";
 import { ClientAccess } from "./client-access.ts";
+import { docApi } from "./doc-api.ts";
 import { mcpResponse } from "./mcp.ts";
 import { McpPairings, pairingHtml } from "./mcp-pairing.ts";
 import { isPublicRoute, listenerRejection } from "./network.ts";
@@ -34,8 +34,8 @@ export class Updates {
 }
 export const liveChangeDelayMs = 250;
 const liveKeepaliveMs = 15000;
-const applicationPolicy = (ancestors: string, artifacts: string) =>
-  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' ${artifacts}; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
+const applicationPolicy = (ancestors: string, docs: string) =>
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' ${docs}; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
 export function createApp(
   workspace: Workspace,
   auth: Auth,
@@ -49,7 +49,7 @@ export function createApp(
   } = {},
 ) {
   const app = new Hono();
-  const artifactFrames = () => {
+  const docFrames = () => {
     try {
       return (options.docUrl ?? (() => loopbackDocUrl(auth.baseUrl)))();
     } catch {
@@ -60,7 +60,7 @@ export function createApp(
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": applicationPolicy("'none'", artifactFrames()),
+    "Content-Security-Policy": applicationPolicy("'none'", docFrames()),
     "Cache-Control": "no-store",
     "Cross-Origin-Resource-Policy": "same-origin",
     ...(path.startsWith("/oauth/") ? {} : { "Cross-Origin-Opener-Policy": "same-origin" }),
@@ -390,7 +390,7 @@ export function createApp(
   app.post("/api/logout", (c) => {
     browserOwner(c.req.raw);
     c.header("Set-Cookie", auth.browser.signOut(c.req.raw));
-    workspace.artifacts?.previews.close();
+    workspace.docs?.previews.close();
     return c.json({ ok: true });
   });
   app.get("/api/boot", (c) => {
@@ -657,7 +657,7 @@ export function createApp(
     rate(`mcp:${principal.id}`, 300);
     return mcpResponse(c.req.raw, workspace, principal);
   });
-  app.route("/", artifactApi(workspace, auth, updates));
+  app.route("/", docApi(workspace, auth, updates));
   app.get("/doc/:id", (c) => {
     const url = new URL(c.req.url);
     return c.redirect(`/${encodeURIComponent(c.req.param("id"))}${url.search}`, 301);
@@ -668,7 +668,7 @@ export function createApp(
     const page = await (options.assets?.(c.req.raw) ?? c.text("Not found", 404));
     const headers = new Headers(page.headers);
     headers.set("X-Frame-Options", "SAMEORIGIN");
-    headers.set("Content-Security-Policy", applicationPolicy("'self'", artifactFrames()));
+    headers.set("Content-Security-Policy", applicationPolicy("'self'", docFrames()));
     return new Response(page.body, { status: page.status, headers });
   });
   app.all("*", (c) => options.assets?.(c.req.raw) ?? new Response("Not found", { status: 404 }));

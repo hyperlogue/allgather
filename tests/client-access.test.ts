@@ -260,18 +260,18 @@ test("narrowing an administrative grant removes admin immediately and approval c
   }
 });
 
-test("grant reductions also retire artifact notification authority from existing credentials", async () => {
+test("grant reductions also retire doc notification authority from existing credentials", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-client-notifications-")),
     s = setup(root);
   try {
-    const artifact = await (
+    const doc = await (
       await s.send("/api/operations/docs_create", {
         title: "Fixture",
         kind: "page",
-        operation_key: "artifact",
+        operation_key: "doc",
       })
     ).json();
-    expect(artifact.result.id).toBeTruthy();
+    expect(doc.result.id).toBeTruthy();
     expect(
       (
         await s.send("/api/operations/sessions_declare", {
@@ -284,20 +284,12 @@ test("grant reductions also retire artifact notification authority from existing
     for (const scopes of [["admin"], ["docs:read", "docs:notify"]]) {
       const token = await s.pair(scopes);
       expect(
-        s.w.artifacts!.notifications.authorized(
-          token.client_id,
-          artifact.result.id,
-          "fixture-session",
-        ),
+        s.w.docs!.notifications.authorized(token.client_id, doc.result.id, "fixture-session"),
       ).toBe(true);
       const c = (await s.list()).find((c) => c.id === token.client_id)!;
       expect((await s.edit(c, { scopes: ["docs:read"], permission_modes: {} })).status).toBe(200);
       expect(
-        s.w.artifacts!.notifications.authorized(
-          token.client_id,
-          artifact.result.id,
-          "fixture-session",
-        ),
+        s.w.docs!.notifications.authorized(token.client_id, doc.result.id, "fixture-session"),
       ).toBe(false);
     }
   } finally {

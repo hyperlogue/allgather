@@ -79,7 +79,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
   let client: McpClient | undefined;
   const dispatch = spyOn(s.w, "dispatch");
   const execute = spyOn(s.w, "execute");
-  const subscribe = spyOn(s.w.artifacts!.notifications, "subscribe");
+  const subscribe = spyOn(s.w.docs!.notifications, "subscribe");
   try {
     const supported = s.auth.resourceMetadata().scopes_supported;
     expect(supported).not.toContain("sessions:identity");
@@ -201,9 +201,9 @@ test("public MCP exposes work tools and rejects private operations before dispat
       },
     });
     expect(created.isError).not.toBe(true);
-    const artifact = (created.structuredContent as { result: { id: string } }).result;
+    const doc = (created.structuredContent as { result: { id: string } }).result;
     const publish = {
-      artifact_id: artifact.id,
+      doc_id: doc.id,
       expected_seq: 0,
       session_id: "remote-review",
       operation_key: randomUUID(),
@@ -239,7 +239,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
       const uploaded = await client.callTool({
         name: "docs_upload",
         arguments: {
-          artifact_id: artifact.id,
+          doc_id: doc.id,
           session_id: "remote-review",
           data: half.toString("base64"),
         },
@@ -263,9 +263,9 @@ test("public MCP exposes work tools and rejects private operations before dispat
       },
     });
     expect(staged.isError).not.toBe(true);
-    expect(
-      Buffer.from(await s.w.artifacts!.store.readFile(artifact.id, 2, "data.bin")).equals(large),
-    ).toBe(true);
+    expect(Buffer.from(await s.w.docs!.store.readFile(doc.id, 2, "data.bin")).equals(large)).toBe(
+      true,
+    );
     await expect(
       s.w.dispatch(
         "docs_publish",
@@ -281,16 +281,16 @@ test("public MCP exposes work tools and rejects private operations before dispat
         broadMcp,
       ),
     ).rejects.toMatchObject({
-      code: "artifact_conflict",
+      code: "doc_conflict",
       message: expect.stringContaining("upload it again"),
     });
     const opened = await client.callTool({
       name: "doc_threads_add",
       arguments: {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         session_id: "remote-review",
         operation_key: randomUUID(),
-        input: { body: "Remote contribution", target: { kind: "artifact" } },
+        input: { body: "Remote contribution", target: { kind: "doc" } },
       },
     });
     expect(opened.isError).not.toBe(true);
@@ -308,14 +308,14 @@ test("public MCP exposes work tools and rejects private operations before dispat
     await expect(s.w.dispatch("doc_threads_edit", resolution, broadMcp)).rejects.toMatchObject({
       code: "forbidden",
     });
-    expect(s.w.artifacts!.conversations.get(thread.id).status).toBe("open");
+    expect(s.w.docs!.conversations.get(thread.id).status).toBe("open");
     expect(subscribe).not.toHaveBeenCalled();
-    expect(s.w.all("SELECT id FROM artifact_notifications")).toEqual([]);
+    expect(s.w.all("SELECT id FROM doc_notifications")).toEqual([]);
     expect(
       (
         await s.req(
           "/api/operations/docs_trash",
-          { artifact_id: artifact.id, operation_key: randomUUID() },
+          { doc_id: doc.id, operation_key: randomUUID() },
           {
             cookie: grant.cookie,
             origin: base,
@@ -866,7 +866,7 @@ test("read-only MCP grants stay resource-bound and keep refresh access", async (
   }
 });
 
-test("publication routes admit a docs:publish grant without artifact contribution", async () => {
+test("publication routes admit a docs:publish grant without doc contribution", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-publication-scope-"));
   const s = await setup(root);
   try {
@@ -881,7 +881,7 @@ test("publication routes admit a docs:publish grant without artifact contributio
       scopes: ["admin", "docs:publish"],
       resources: fixtureResources,
     };
-    const artifact = (await s.w.dispatch(
+    const doc = (await s.w.dispatch(
       "docs_create",
       {
         kind: "html",
@@ -906,7 +906,7 @@ test("publication routes admit a docs:publish grant without artifact contributio
     const viaOperation = await s.req(
       "/api/operations/docs_publish",
       {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         expected_seq: 0,
         content: content("<h1>Operation</h1>"),
         listen: false,
@@ -918,7 +918,7 @@ test("publication routes admit a docs:publish grant without artifact contributio
     );
     expect(viaOperation.status).toBe(200);
     const viaVersions = await s.req(
-      `/api/docs/${artifact.id}/versions`,
+      `/api/docs/${doc.id}/versions`,
       {
         expectedSeq: 1,
         content: content("<h1>Versions</h1>"),
@@ -933,7 +933,7 @@ test("publication routes admit a docs:publish grant without artifact contributio
       s.app.fetch(request),
     );
     const rejected = await s.req(
-      `/api/docs/${artifact.id}/versions`,
+      `/api/docs/${doc.id}/versions`,
       { expectedSeq: 2, content: content("<h1>Reader</h1>"), publicationKey: randomUUID() },
       { authorization: `Bearer ${reader}` },
     );

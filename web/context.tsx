@@ -29,9 +29,9 @@ function destination(e: Entity) {
   if (e.kind === "project") return `/?view=tasks&project=${encodeURIComponent(e.id)}`;
   if (e.kind === "task") return taskHref(e.id);
   if (e.kind === "session") return sessionHref(e.id);
-  if (e.kind.startsWith("artifact")) {
-    const id = e.kind === "artifact" ? e.id : String(v?.artifactId ?? e.id.split("@")[0]);
-    if (e.kind === "artifact_thread") return `${docHref(id)}?thread=${encodeURIComponent(e.id)}`;
+  if (e.kind.startsWith("doc")) {
+    const id = e.kind === "doc" ? e.id : String(v?.docId ?? e.id.split("@")[0]);
+    if (e.kind === "doc_thread") return `${docHref(id)}?thread=${encodeURIComponent(e.id)}`;
     return `/?view=library&doc=${encodeURIComponent(id)}${v?.seq ? `&version=${v.seq}` : ""}`;
   }
   return null;
@@ -63,7 +63,7 @@ export function LinkTarget({
     setVersions([]);
     if (docId)
       void call<{ versions: { seq: number; label: string | null }[] }>("docs_get", {
-        artifact_id: docId,
+        doc_id: docId,
       })
         .then((detail) => live && setVersions(detail.versions))
         .catch(() => {});

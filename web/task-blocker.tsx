@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Blocker } from "../shared/contracts.ts";
-import { renderMessageHtml } from "./artifact/markdown.ts";
 import { CopyId } from "./copy-id.tsx";
+import { renderMessageHtml } from "./doc/markdown.ts";
 import { taskAnswer, taskQuestions } from "./task-questions.ts";
 import { Button } from "./ui.tsx";
 export function TaskMarkdown({ body }: { body: string }) {

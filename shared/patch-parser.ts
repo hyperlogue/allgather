@@ -1,5 +1,5 @@
 // Pure patch parsing and capture trimming. No repository or filesystem reads.
-import type { DiffFileChange } from "./artifact-presentation.ts";
+import type { DiffFileChange } from "./doc-presentation.ts";
 import { decodeGitPath, gitHeaderPaths } from "./git-path.ts";
 import { rehunk } from "./patch-hunks.ts";
 

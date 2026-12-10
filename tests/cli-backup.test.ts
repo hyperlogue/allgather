@@ -308,8 +308,8 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
         await invoke<Page<Task>>("task", "ready", "--project", project.id, "--assignee", "owner")
       ).items.map((t) => t.id),
     ).toContain(plan.mapping.work);
-    const artifact = await invoke<{ id: string }>(
-      "artifact",
+    const doc = await invoke<{ id: string }>(
+      "doc",
       "create",
       "--kind",
       "html",
@@ -322,26 +322,20 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
     const { mkdirSync } = await import("node:fs");
     mkdirSync(capture);
     writeFileSync(join(capture, "index.html"), "<h1>Retained plan</h1>");
-    await invoke("artifact", "publish", artifact.id, "--root", capture, "--no-listen");
+    await invoke("doc", "publish", doc.id, "--root", capture, "--no-listen");
     await invoke(
-      "artifact",
+      "doc",
       "thread-add",
-      artifact.id,
+      doc.id,
       "--body",
       "Make the title clear",
       "--operator-kind",
       "user",
     );
-    const comments = await invoke<{ text: string; itemCount: number }>(
-      "artifact",
-      "comments",
-      artifact.id,
-    );
+    const comments = await invoke<{ text: string; itemCount: number }>("doc", "comments", doc.id);
     expect(comments.itemCount).toBe(1);
     expect(comments.text).toContain("Make the title clear");
-    expect(
-      (await invoke<{ itemCount: number }>("artifact", "comments", artifact.id)).itemCount,
-    ).toBe(0);
+    expect((await invoke<{ itemCount: number }>("doc", "comments", doc.id)).itemCount).toBe(0);
     const sessionsByProject = await invoke<Page<unknown>>(
       "session",
       "search",
@@ -373,9 +367,7 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
     });
     try {
       expect(
-        (
-          await recovered.workspace.artifacts!.store.readFile(artifact.id, 1, "index.html")
-        ).toString(),
+        (await recovered.workspace.docs!.store.readFile(doc.id, 1, "index.html")).toString(),
       ).toBe("<h1>Retained plan</h1>");
       expect(recovered.workspace.task(task.id).is_done).toBe(true);
       expect(recovered.workspace.project(project.id).name).toBe("CLI example");

@@ -312,7 +312,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       }),
     );
     await until(() => !!w.one("SELECT 1 FROM tower_records WHERE tower_id='tower-terminal'"));
-    const artifact = (await withFixturePublisher(
+    const doc = (await withFixturePublisher(
       w,
       "docs_create",
       { kind: "html", title: "Review", operation_key: randomUUID() },
@@ -321,7 +321,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     await w.dispatch(
       "docs_listen",
       {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         session_id: "terminal-session",
         operator_kind: "agent",
         operation_key: randomUUID(),
@@ -331,8 +331,8 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     await w.dispatch(
       "doc_threads_add",
       {
-        artifact_id: artifact.id,
-        input: { body: "Please revise", target: { kind: "artifact" } },
+        doc_id: doc.id,
+        input: { body: "Please revise", target: { kind: "doc" } },
         operation_key: randomUUID(),
       },
       owner,
@@ -340,7 +340,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     await w.dispatch(
       "docs_submit",
       {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         recipients: ["terminal-session"],
         operation_key: "send-terminal-batch",
       },
@@ -364,19 +364,19 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     await until(
       () =>
         w.one<{ state: string }>(
-          "SELECT state FROM artifact_notifications WHERE id=?",
+          "SELECT state FROM doc_notifications WHERE id=?",
           String(notification.id),
         )?.state === "sent",
     );
-    expect(w.artifacts!.conversations.hasPending(artifact.id)).toBe(false);
-    expect(w.artifacts!.detail(artifact.id).delivery).toMatchObject({
+    expect(w.docs!.conversations.hasPending(doc.id)).toBe(false);
+    expect(w.docs!.detail(doc.id).delivery).toMatchObject({
       acknowledgement: "transport",
       message: expect.stringContaining("may hold or refuse"),
     });
     await w.dispatch(
       "docs_submit",
       {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         recipients: ["terminal-session"],
         operation_key: "send-terminal-batch",
       },
@@ -386,14 +386,14 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     const trashing = w.dispatch(
       "docs_trash",
       {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         comment: "Proceed with implementation",
         operation_key: "trash-with-delivery",
       },
       owner,
     );
     await until(() => received.filter((m) => m.method === "message.send").length === 2);
-    expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
+    expect(w.docs!.store.get(doc.id).state).toBe("trashed");
     const trashNotice = received.filter((m) => m.method === "message.send")[1];
     socket.send(
       JSON.stringify({
@@ -404,7 +404,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     );
     const trashed = (await trashing) as { notification: { state: string } };
     expect(trashed.notification.state).toBe("queued");
-    expect(w.artifacts!.store.get(artifact.id).state).toBe("trashed");
+    expect(w.docs!.store.get(doc.id).state).toBe("trashed");
     socket.send(
       JSON.stringify({
         jsonrpc: "2.0",

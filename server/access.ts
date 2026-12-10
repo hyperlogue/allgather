@@ -76,10 +76,10 @@ export class Access {
       .query(`SELECT 1 FROM agent_sessions s WHERE s.id=? AND (${scope.sql})`)
       .get(resolved, ...scope.args);
   }
-  artifact(id: string) {
+  doc(id: string) {
     if (!documentIdPattern.test(id)) return false;
     const row = this.row<{ project_id: string | null }>(
-      "SELECT project_id FROM artifacts WHERE id=?1 UNION ALL SELECT project_id FROM entities WHERE id=?1 AND kind='artifact' AND deleted_at IS NOT NULL LIMIT 1",
+      "SELECT project_id FROM docs WHERE id=?1 UNION ALL SELECT project_id FROM entities WHERE id=?1 AND kind='doc' AND deleted_at IS NOT NULL LIMIT 1",
       id,
     );
     return !!row && this.project(row.project_id);
@@ -177,18 +177,18 @@ export class Access {
       args: machine.args,
     };
   }
-  private artifactFor(kind: "thread" | "comment", id: string) {
-    const known = this.row<{ artifact_id: string }>(
-      "SELECT artifact_id FROM artifact_entities WHERE entity_id=?",
+  private docFor(kind: "thread" | "comment", id: string) {
+    const known = this.row<{ doc_id: string }>(
+      "SELECT doc_id FROM doc_entities WHERE entity_id=?",
       id,
-    )?.artifact_id;
+    )?.doc_id;
     if (known) return known;
-    return this.row<{ artifact_id: string }>(
+    return this.row<{ doc_id: string }>(
       kind === "thread"
-        ? "SELECT artifact_id FROM threads WHERE id=?"
-        : "SELECT t.artifact_id FROM comments c JOIN threads t ON t.id=c.thread_id WHERE c.id=?",
+        ? "SELECT doc_id FROM threads WHERE id=?"
+        : "SELECT t.doc_id FROM comments c JOIN threads t ON t.id=c.thread_id WHERE c.id=?",
       id,
-    )?.artifact_id;
+    )?.doc_id;
   }
   initialProject(a: Input): string | null {
     if (a.project_id === null) return null;
@@ -205,23 +205,19 @@ export class Access {
         this.row<{ project_id: string }>("SELECT project_id FROM tasks WHERE id=?", a.task_id)
           ?.project_id ?? null
       );
-    if (typeof a.artifact_id === "string")
+    if (typeof a.doc_id === "string")
       return (
-        this.row<{ project_id: string | null }>(
-          "SELECT project_id FROM artifacts WHERE id=?",
-          a.artifact_id,
-        )?.project_id ?? null
+        this.row<{ project_id: string | null }>("SELECT project_id FROM docs WHERE id=?", a.doc_id)
+          ?.project_id ?? null
       );
     if (typeof a.thread_id === "string" || typeof a.comment_id === "string") {
-      const artifact = this.artifactFor(
+      const doc = this.docFor(
         typeof a.thread_id === "string" ? "thread" : "comment",
         String(a.thread_id ?? a.comment_id),
       );
-      return artifact
-        ? (this.row<{ project_id: string | null }>(
-            "SELECT project_id FROM artifacts WHERE id=?",
-            artifact,
-          )?.project_id ?? null)
+      return doc
+        ? (this.row<{ project_id: string | null }>("SELECT project_id FROM docs WHERE id=?", doc)
+            ?.project_id ?? null)
         : null;
     }
     if (typeof a.blocker_id === "string")
@@ -259,19 +255,19 @@ export class Access {
       this.require(this.session(a.target_session_id));
     if (name === "session_launch" || name === "sessions_declare" || name === "docs_create")
       this.require(this.project(this.initialProject(a)));
-    if (typeof a.artifact_id === "string") this.require(this.artifact(a.artifact_id));
+    if (typeof a.doc_id === "string") this.require(this.doc(a.doc_id));
     for (const [field, kind] of [
       ["thread_id", "thread"],
       ["comment_id", "comment"],
     ] as const)
       if (typeof a[field] === "string") {
-        const artifact = this.artifactFor(kind, a[field]);
-        this.require(!!artifact && this.artifact(artifact));
+        const doc = this.docFor(kind, a[field]);
+        this.require(!!doc && this.doc(doc));
       }
     if (Array.isArray(a.thread_ids))
       for (const id of a.thread_ids) {
-        const artifact = this.artifactFor("thread", String(id));
-        this.require(!!artifact && this.artifact(artifact));
+        const doc = this.docFor("thread", String(id));
+        this.require(!!doc && this.doc(doc));
       }
     if (typeof a.entity_id === "string") this.require(this.entity(a.entity_id));
     if (name === "links_add") {

@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
-import type { ArtifactNotificationSource } from "../shared/artifact-delivery.ts";
 import {
   AppError,
   can,
@@ -12,6 +11,7 @@ import {
   type SessionEvent,
   type SessionRuntime,
 } from "../shared/contracts.ts";
+import type { DocNotificationSource } from "../shared/doc-delivery.ts";
 import {
   acceptsPrompt,
   hasManagedProtocol,
@@ -383,7 +383,7 @@ export class Executions {
       throw new AppError("session_not_live", "This session has no live execution", 409);
     return runtime;
   }
-  queueNotification(runtime: SessionRuntime, body: string, source: ArtifactNotificationSource) {
+  queueNotification(runtime: SessionRuntime, body: string, source: DocNotificationSource) {
     if (this.w.principal.permission_modes?.["sessions:prompt"] === "approval")
       throw new AppError(
         "needs_approval",

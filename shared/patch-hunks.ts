@@ -1,5 +1,5 @@
 // Regroup captured patch rows without reconstructing or reading a source tree.
-import type { DiffLine } from "./artifact-presentation.ts";
+import type { DiffLine } from "./doc-presentation.ts";
 
 const row = (
   type: DiffLine["type"],

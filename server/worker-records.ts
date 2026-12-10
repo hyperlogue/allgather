@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
-import type { WorkerSubscription } from "../shared/artifact-subscription.ts";
-import { ArtifactError, canonicalJson } from "../shared/artifact-validation.ts";
-import type { ArtifactActor } from "../shared/artifacts.ts";
+import type { WorkerSubscription } from "../shared/doc-subscription.ts";
+import { canonicalJson, DocError } from "../shared/doc-validation.ts";
+import type { DocActor } from "../shared/docs.ts";
 
 export const WORKER_SCHEMA = `
 CREATE TABLE IF NOT EXISTS worker_registrations (
-  id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, principal TEXT NOT NULL, artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, principal TEXT NOT NULL, doc_id TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE,
   body TEXT NOT NULL CHECK(json_valid(body)), state TEXT NOT NULL CHECK(state IN ('active','disconnected','retired'))
 ) STRICT;
 `;
@@ -44,25 +44,19 @@ export class WorkerRecords {
   }
   save(workerId: string, principal: string, subscription: WorkerSubscription): void {
     const current = this.get(subscription.id);
-    if (current?.state === "retired") throw new ArtifactError("Registration has ended", 409);
+    if (current?.state === "retired") throw new DocError("Registration has ended", 409);
     if (
       current &&
       (current.workerId !== workerId ||
         current.principal !== principal ||
         canonicalJson(current.subscription) !== canonicalJson(subscription))
     )
-      throw new ArtifactError("Registration identity was already used", 409);
+      throw new DocError("Registration identity was already used", 409);
     this.db
       .query(
-        "INSERT INTO worker_registrations(id,worker_id,principal,artifact_id,body,state) VALUES(?,?,?,?,?,'active') ON CONFLICT(id) DO UPDATE SET state='active'",
+        "INSERT INTO worker_registrations(id,worker_id,principal,doc_id,body,state) VALUES(?,?,?,?,?,'active') ON CONFLICT(id) DO UPDATE SET state='active'",
       )
-      .run(
-        subscription.id,
-        workerId,
-        principal,
-        subscription.artifactId,
-        JSON.stringify(subscription),
-      );
+      .run(subscription.id, workerId, principal, subscription.docId, JSON.stringify(subscription));
   }
   state(id: string, state: "active" | "disconnected" | "retired"): void {
     this.db
@@ -70,15 +64,15 @@ export class WorkerRecords {
       .run(state, id);
   }
   retire(
-    artifactId: string,
+    docId: string,
     mode: "fallback" | "explicit" | null = null,
-    actor: ArtifactActor | null = null,
+    actor: DocActor | null = null,
     except = "",
   ): void {
     this.db
-      .query(`UPDATE worker_registrations SET state='retired' WHERE artifact_id=? AND id!=?
+      .query(`UPDATE worker_registrations SET state='retired' WHERE doc_id=? AND id!=?
       AND (? IS NULL OR json_extract(body,'$.mode')=?)
       AND (? IS NULL OR json_extract(body,'$.actor.sessionId')=?)`)
-      .run(artifactId, except, mode, mode, actor?.sessionId ?? null, actor?.sessionId ?? null);
+      .run(docId, except, mode, mode, actor?.sessionId ?? null, actor?.sessionId ?? null);
   }
 }

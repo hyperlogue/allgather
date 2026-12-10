@@ -93,8 +93,8 @@ export function TranscriptStorage({
               </label>
               <p className="hint">
                 Blank keeps history forever. Saving a number applies now and then checks every
-                minute. Assets used by active executions stay until safe to delete. Shared artifact
-                files remain.
+                minute. Assets used by active executions stay until safe to delete. Shared doc files
+                remain.
               </p>
               {days !== "" && (
                 <label className="checkbox">

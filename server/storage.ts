@@ -29,6 +29,7 @@ import {
 import { migrateCatalog } from "./catalog-migration.ts";
 import { migrateCredentials, migratePasskeys } from "./credential-migration.ts";
 import { migrateDesign } from "./design-migration.ts";
+import { migrateDocNames } from "./doc-name-migration.ts";
 import { migrateFallbackProject } from "./fallback-project-migration.ts";
 import { migrateGraphTombstones } from "./graph-migration.ts";
 import { migrateLibraryTrash, migratePages, migrateTaskWatches } from "./library-migration.ts";
@@ -45,7 +46,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 57;
+export const SCHEMA_VERSION = 58;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -428,6 +429,7 @@ function initializeDatabase(db: Database, path: string) {
   `),
     ).immediate();
   if (version < 57) migrateDocScopes(db);
+  if (version < 58) migrateDocNames(db);
   return db;
 }
 export function setting(db: Database, key: string) {

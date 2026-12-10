@@ -16,9 +16,9 @@ export interface AttachmentCapture {
   crop: { x: number; y: number; width: number; height: number };
 }
 
-export interface ArtifactAttachment {
+export interface DocAttachment {
   id: string;
-  artifactId: string;
+  docId: string;
   hash: string;
   mediaType: "image/png" | "image/jpeg";
   byteLength: number;
@@ -31,8 +31,8 @@ export type AttachmentInput =
   | { id: string }
   | { base64: string; mediaType: "image/png" | "image/jpeg"; capture?: AttachmentCapture };
 
-export const attachmentPath = (artifactId: string, id: string) =>
-  `/api/docs/${encodeURIComponent(artifactId)}/attachments/${encodeURIComponent(id)}`;
+export const attachmentPath = (docId: string, id: string) =>
+  `/api/docs/${encodeURIComponent(docId)}/attachments/${encodeURIComponent(id)}`;
 
 export function hasMessageContent(
   message: { body: string; attachments?: readonly unknown[] } | null | undefined,

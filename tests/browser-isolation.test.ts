@@ -162,7 +162,7 @@ test("session renewal reaches the browser on pages and API responses alike", asy
       await app.fetch(new Request(auth.baseUrl + path, { headers: { cookie } }))
     ).headers.getSetCookie();
   try {
-    for (const path of ["/", "/doc/artifact_x", "/api/session"]) {
+    for (const path of ["/", "/doc/doc_x", "/api/session"]) {
       age();
       expect([path, await renewal(path)]).toEqual([
         path,

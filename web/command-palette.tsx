@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Artifact } from "../shared/artifacts.ts";
 import type { AgentSession, Page, Project, Task } from "../shared/contracts.ts";
+import type { Doc } from "../shared/docs.ts";
 import { call } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { type View, views } from "./navigation.tsx";
@@ -72,13 +72,13 @@ export function CommandPalette({
           ...scopeFilter(scope),
           limit: 4,
         }),
-        call<{ artifacts: Artifact[] }>("docs_search", {
+        call<{ docs: Doc[] }>("docs_search", {
           query: text,
           ...scopeFilter(scope),
           limit: 4,
         }),
       ])
-        .then(([tasks, sessions, artifacts]) => {
+        .then(([tasks, sessions, docs]) => {
           if (!active) return;
           setMatches([
             ...tasks.items.map((t) => ({
@@ -97,7 +97,7 @@ export function CommandPalette({
               hint: s.agent_type,
               run: () => go("sessions", { session: s.id }),
             })),
-            ...artifacts.artifacts.map((a) => ({
+            ...docs.docs.map((a) => ({
               id: a.id,
               title: a.title ?? a.id,
               group: "Library",

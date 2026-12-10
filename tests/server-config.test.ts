@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactHostLabel, config, dataDirectory } from "../server/config.ts";
+import { config, dataDirectory, docHostLabel } from "../server/config.ts";
 import { readServerConfig, serverConfigCommand } from "../server/server-config.ts";
 import { migrateClientConfig } from "../shared/local-config.ts";
 
@@ -39,7 +39,7 @@ test("server configuration precedence is flags, environment, saved values, then 
   ).toBe("/fixture/env");
 });
 
-test("artifact previews require a wildcard origin on a second domain", () => {
+test("doc previews require a wildcard origin on a second domain", () => {
   expect(config({}, {}, {}).docUrl).toBe("http://*.doc.localhost:4390");
   expect(config({ ownerUrl: "http://127.0.0.1:4500" }, {}, {}).docUrl).toBe(
     "http://*.doc.localhost:4500",
@@ -77,8 +77,8 @@ test("artifact previews require a wildcard origin on a second domain", () => {
     "https://*.art.example.com",
   );
   const pattern = "https://*.usercontent.example";
-  expect(artifactHostLabel(pattern, "ABC123.usercontent.example")).toBe("abc123");
-  expect(artifactHostLabel(pattern, "abc.usercontent.example:443")).toBe("abc");
+  expect(docHostLabel(pattern, "ABC123.usercontent.example")).toBe("abc123");
+  expect(docHostLabel(pattern, "abc.usercontent.example:443")).toBe("abc");
   for (const host of [
     "usercontent.example",
     "a.b.usercontent.example",
@@ -86,9 +86,9 @@ test("artifact previews require a wildcard origin on a second domain", () => {
     "abc.usercontent.example.evil.invalid",
     "app.example.com",
   ])
-    expect([host, artifactHostLabel(pattern, host)]).toEqual([host, null]);
-  expect(artifactHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost:4390")).toBe("a1");
-  expect(artifactHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost")).toBeNull();
+    expect([host, docHostLabel(pattern, host)]).toEqual([host, null]);
+  expect(docHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost:4390")).toBe("a1");
+  expect(docHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost")).toBeNull();
 });
 
 test("server config writes validate complete changes atomically and never replace invalid files", () => {

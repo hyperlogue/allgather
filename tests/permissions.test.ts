@@ -33,7 +33,7 @@ test("a launch grant cannot prompt, stop, resume or answer native agent permissi
   }
 });
 
-test("artifact contribution, project writes and repository settings do not share broad write grants", () => {
+test("doc contribution, project writes and repository settings do not share broad write grants", () => {
   const db = openDatabase(":memory:"),
     w = new Workspace(db);
   const principal: Principal = {

@@ -21,13 +21,13 @@ export function fullTime(value: string) {
 }
 const nouns: [string, string][] = [
   ["task_comments_", "Task comment"],
-  ["artifact_threads_", "Doc thread"],
-  ["artifact_comments_", "Doc comment"],
+  ["doc_threads_", "Doc thread"],
+  ["doc_comments_", "Doc comment"],
   ["transcript_", "Transcript"],
   ["tasks_", "Task"],
   ["projects_", "Project"],
   ["repositories_", "Repository"],
-  ["artifacts_", "Doc"],
+  ["docs_", "Doc"],
   ["sessions_", "Session"],
   ["session_", "Session"],
   ["machines_", "Machine"],

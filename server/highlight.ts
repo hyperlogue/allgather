@@ -10,7 +10,7 @@ import {
   type ThemeRegistrationResolved,
 } from "shiki";
 import { applyColorReplacements, normalizeTheme } from "shiki/core";
-import type { ThemeOption, ThemeStyle } from "../shared/artifact-presentation.ts";
+import type { ThemeOption, ThemeStyle } from "../shared/doc-presentation.ts";
 import { langForFence } from "./highlight-languages.ts";
 import { renderMermaidSvg } from "./mermaid.ts";
 
@@ -364,7 +364,7 @@ function cacheSet(key: string, v: string[]): void {
 }
 
 // codeToTokens on one reused worker so highlighting does not block SSE / r3
-// watch. Idle-unref so tests and gen-artifact-demo can exit. Worker missing
+// watch. Idle-unref so tests and gen-doc-demo can exit. Worker missing
 // or failing to load → in-process; timeout / tokenizer error → throw (escaped
 // plain lines, same as today's catch).
 //

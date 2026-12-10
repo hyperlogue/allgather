@@ -163,8 +163,8 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const client = new Client(string("url"), undefined, operator);
   if (p[0] === "doc") {
-    const { artifactCommand } = await import("./artifacts.ts");
-    await artifactCommand(client, p, f);
+    const { docCommand } = await import("./docs.ts");
+    await docCommand(client, p, f);
     return;
   }
   let name: Operation,

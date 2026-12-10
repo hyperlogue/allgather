@@ -3,20 +3,20 @@ import type { AuditedTable } from "./audit.ts";
 import type { Workspace } from "./workspace.ts";
 
 const tableDomains: Record<AuditedTable, readonly LiveDomain[]> = {
-  artifacts: ["docs"],
-  artifact_versions: ["docs"],
+  docs: ["docs"],
+  doc_versions: ["docs"],
   version_files: ["docs"],
   threads: ["docs"],
   comments: ["docs"],
-  artifact_comments: ["docs"],
+  doc_comments: ["docs"],
   thread_anchors: ["docs"],
   thread_anchor_frames: ["docs"],
   message_attachments: ["docs"],
-  artifact_events: ["docs"],
+  doc_events: ["docs"],
   viewed_marks: ["docs"],
   thread_claims: ["docs"],
   worker_registrations: ["docs"],
-  artifact_notifications: ["docs"],
+  doc_notifications: ["docs"],
   projects: ["projects"],
   project_icons: ["projects"],
   project_repositories: ["projects", "repositories"],
@@ -42,7 +42,7 @@ const tableDomains: Record<AuditedTable, readonly LiveDomain[]> = {
   session_assets: ["sessions"],
 };
 const operationDomains: readonly (readonly [RegExp, readonly LiveDomain[]])[] = [
-  [/^docs?_|^artifact_/, ["docs"]],
+  [/^docs?_|^doc_/, ["docs"]],
   [/^tasks?_/, ["tasks"]],
   [/^sessions?_|^transcript_/, ["sessions"]],
   [/^roles_/, ["roles"]],
@@ -70,29 +70,29 @@ export function writeTopics(
     if (typeof id !== "string") return;
     const kind = w.one<{ kind: string }>("SELECT kind FROM entities WHERE id=?", id)?.kind;
     if (kind === "task" || kind === "session") add(kind, id);
-    else if (kind === "artifact") add("doc", id);
+    else if (kind === "doc") add("doc", id);
   };
   for (const [pattern, domains] of operationDomains)
     if (pattern.test(operation)) for (const domain of domains) topics.add(domain);
   add("task", input.task_id);
   add("session", input.target_session_id);
-  add("doc", input.artifact_id);
+  add("doc", input.doc_id);
   for (const row of w.all<{
     entity_type: AuditedTable;
     entity_id: string;
     task_id: string | null;
     related_task_id: string | null;
     session_id: unknown;
-    artifact_id: unknown;
+    doc_id: unknown;
     thread_id: unknown;
     source_id: unknown;
     target_id: unknown;
   }>(
     `SELECT DISTINCT entity_type,
-       CASE WHEN entity_type IN ('tasks','agent_sessions','artifacts') THEN entity_id ELSE '' END entity_id,
+       CASE WHEN entity_type IN ('tasks','agent_sessions','docs') THEN entity_id ELSE '' END entity_id,
        task_id,related_task_id,
        json_extract(COALESCE(after_value,before_value),'$.session_id') session_id,
-       json_extract(COALESCE(after_value,before_value),'$.artifact_id') artifact_id,
+       json_extract(COALESCE(after_value,before_value),'$.doc_id') doc_id,
        json_extract(COALESCE(after_value,before_value),'$.thread_id') thread_id,
        json_extract(COALESCE(after_value,before_value),'$.source_id') source_id,
        json_extract(COALESCE(after_value,before_value),'$.target_id') target_id
@@ -104,18 +104,17 @@ export function writeTopics(
     add("task", row.related_task_id);
     if (row.entity_type === "tasks") add("task", row.entity_id);
     else if (row.entity_type === "agent_sessions") add("session", row.entity_id);
-    else if (row.entity_type === "artifacts") add("doc", row.entity_id);
+    else if (row.entity_type === "docs") add("doc", row.entity_id);
     else if (row.entity_type === "relations") {
       entity(row.source_id);
       entity(row.target_id);
     }
     add("session", row.session_id);
-    add("doc", row.artifact_id);
+    add("doc", row.doc_id);
     if (typeof row.thread_id === "string")
       add(
         "doc",
-        w.one<{ artifact_id: string }>("SELECT artifact_id FROM threads WHERE id=?", row.thread_id)
-          ?.artifact_id,
+        w.one<{ doc_id: string }>("SELECT doc_id FROM threads WHERE id=?", row.thread_id)?.doc_id,
       );
   }
   return ["activity", ...topics];
@@ -164,8 +163,5 @@ export const observedSessionTopics = (
 ];
 export const notificationTopics = (w: Workspace, notificationId: string): LiveTopic[] =>
   w
-    .all<{ artifact_id: string }>(
-      "SELECT artifact_id FROM artifact_notifications WHERE id=?",
-      notificationId,
-    )
-    .map((row): LiveTopic => `doc:${row.artifact_id}`);
+    .all<{ doc_id: string }>("SELECT doc_id FROM doc_notifications WHERE id=?", notificationId)
+    .map((row): LiveTopic => `doc:${row.doc_id}`);

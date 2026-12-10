@@ -146,7 +146,7 @@ export class Transcripts {
             transcriptTopic(this.w, row.session_id),
           ]),
         );
-      await this.w.artifacts?.collectBlobs();
+      await this.w.docs?.collectBlobs();
     })().finally(() => {
       this.sweeping = null;
     });

@@ -6,8 +6,8 @@ import type { Block } from "@blocknote/core";
 import * as Y from "yjs";
 import { openDatabase, writeDatabaseSnapshot } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { ArtifactThread } from "../shared/artifacts.ts";
 import type { Operation, Principal } from "../shared/contracts.ts";
+import type { DocThread } from "../shared/docs.ts";
 
 test("independent Page edits merge; stale or invalid batches roll back; snapshots survive edits, restore and copy", async () => {
   const root = mkdtempSync(join(tmpdir(), "pages-")),
@@ -22,7 +22,7 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
     ) as Promise<T>;
   try {
     const { id } = await call<{ id: string }>("docs_create", { kind: "page", title: "Rollout" });
-    const args = { artifact_id: id };
+    const args = { doc_id: id };
     const read = (seq?: number) =>
       call<{ revision: number; blocks: Block[]; state: string }>("docs_page_get", {
         ...args,
@@ -77,11 +77,11 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
           })
         ).seq,
       ).toBe(1);
-    const thread = await call<ArtifactThread>("doc_threads_add", {
+    const thread = await call<DocThread>("doc_threads_add", {
       ...args,
       input: {
         body: "Clarify this paragraph",
-        target: { kind: "artifact", pageBlock: { blockId: "notes", snapshot: 1 } },
+        target: { kind: "doc", pageBlock: { blockId: "notes", snapshot: 1 } },
       },
     });
     const lookup = (history: "latest" | "all") =>
@@ -92,7 +92,7 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
       ) as Promise<{ matches: { versionSeq: number | null }[] }>;
     expect((await lookup("latest")).matches.map((m) => m.versionSeq)).toEqual([null]);
     expect(thread.target).toEqual({
-      kind: "artifact",
+      kind: "doc",
       pageBlock: { blockId: "notes", revision: current.revision, snapshot: 1 },
     });
     await call("docs_page_edit", {
@@ -105,10 +105,10 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
     await expect(
       call("doc_threads_add", {
         ...args,
-        input: { body: "Gone", target: { kind: "artifact", pageBlock: { blockId: "notes" } } },
+        input: { body: "Gone", target: { kind: "doc", pageBlock: { blockId: "notes" } } },
       }),
     ).rejects.toThrow("Unknown block");
-    expect(w.artifacts?.conversations.get(thread.id).comments[0].context.versionSeq).toBe(1);
+    expect(w.docs?.conversations.get(thread.id).comments[0].context.versionSeq).toBe(1);
     expect((await read(1)).blocks).toEqual(current.blocks);
     await call("docs_restore_snapshot", {
       ...args,
@@ -124,19 +124,18 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
         snapshot_current: true,
       }),
     ).rejects.toMatchObject({ code: "revision_conflict" });
-    expect(w.artifacts?.store.get(id).state).toBe("active");
+    expect(w.docs?.store.get(id).state).toBe("active");
     const copy = await call<{ replacementId: string }>("docs_keep_latest", {
       ...args,
       expected_seq: 1,
       expected_revision: (await read()).revision,
     });
     expect(
-      (await call<{ blocks: Block[] }>("docs_page_get", { artifact_id: copy.replacementId }))
-        .blocks,
+      (await call<{ blocks: Block[] }>("docs_page_get", { doc_id: copy.replacementId })).blocks,
     ).toEqual(current.blocks);
     const fresh = await call<{ id: string }>("docs_create", { kind: "page" });
     const req = {
-      artifact_id: fresh.id,
+      doc_id: fresh.id,
       expected_seq: 0,
       expected_revision: 0,
       snapshot_current: true,
@@ -144,11 +143,11 @@ test("independent Page edits merge; stale or invalid batches roll back; snapshot
     };
     const captured = await call<{ replacementId: string }>("docs_keep_latest", req);
     expect(await call<typeof captured>("docs_keep_latest", req)).toEqual(captured);
-    expect(w.artifacts?.store.version(fresh.id, 1).contentHash).toEqual(
-      w.artifacts?.store.version(captured.replacementId, 1).contentHash,
+    expect(w.docs?.store.version(fresh.id, 1).contentHash).toEqual(
+      w.docs?.store.version(captured.replacementId, 1).contentHash,
     );
     await call("docs_delete", args);
-    expect(w.artifacts!.store.version(copy.replacementId, 1).kind).toBe("page");
+    expect(w.docs!.store.version(copy.replacementId, 1).kind).toBe("page");
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });
@@ -166,9 +165,9 @@ test("restart and backup preserve the working Page independently of an older sna
     w.dispatch(name, { operation_key: crypto.randomUUID(), ...args }, owner);
   try {
     const { id } = (await write("docs_create", { kind: "page" })) as { id: string };
-    const args = { artifact_id: id };
+    const args = { doc_id: id };
     await write("docs_snapshot", { ...args, expected_revision: 0 });
-    const v1 = w.artifacts!.store.pages.read(id, 1);
+    const v1 = w.docs!.store.pages.read(id, 1);
     const restored = (await write("docs_restore_snapshot", {
       ...args,
       expected_revision: 0,
@@ -180,16 +179,16 @@ test("restart and backup preserve the working Page independently of an older sna
       expected_revision: 1,
       edits: [{ op: "update", id: v1.blocks[0].id, block: { content: "After snapshot" } }],
     });
-    const current = w.artifacts!.store.pages.read(id);
+    const current = w.docs!.store.pages.read(id);
     writeDatabaseSnapshot(db, snapshot);
     for (const path of [file, snapshot]) {
       db.close();
       db = openDatabase(path);
       w = open();
-      expect(w.artifacts!.store.pages.read(id)).toEqual(current);
-      expect(w.artifacts!.store.pages.read(id, 1)).toEqual(v1);
+      expect(w.docs!.store.pages.read(id)).toEqual(current);
+      expect(w.docs!.store.pages.read(id, 1)).toEqual(v1);
       await expect(
-        w.dispatch("docs_get", { artifact_id: id.replace("doc_", "artifact_") }, owner),
+        w.dispatch("docs_get", { doc_id: id.replace("doc_", "missing_") }, owner),
       ).rejects.toThrow("Document not found");
     }
   } finally {

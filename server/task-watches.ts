@@ -53,20 +53,20 @@ export class TaskWatches {
       throw new AppError("forbidden", "This session's watch belongs to another connection", 403);
     if (name === "tasks_unwatch") {
       if (existing) {
-        this.w.artifacts?.workers.state(existing.registration_id, "retired");
+        this.w.docs?.workers.state(existing.registration_id, "retired");
         this.w.run("DELETE FROM task_watchers WHERE task_id=? AND session_id=?", task, session);
       }
       return { subscribed: false };
     }
     if (!a.comments && !a.status)
       throw new AppError("invalid_filter", "Select comments, status changes, or both");
-    const artifacts = this.w.artifacts;
-    if (!artifacts)
+    const docs = this.w.docs;
+    if (!docs)
       throw new AppError("storage_unavailable", "Notification transport is unavailable", 503);
     const registration = existing?.registration_id ?? uid("subscription");
-    artifacts.workers.save(`session:${session}`, p.id, {
+    docs.workers.save(`session:${session}`, p.id, {
       id: registration,
-      artifactId: task,
+      docId: task,
       listenerId: session,
       ...(p.grant_id && { grantId: p.grant_id }),
       mode: "explicit",
@@ -157,24 +157,19 @@ export class TaskWatches {
             operation,
             JSON.stringify(payload),
           );
-          const artifacts = this.w.artifacts;
-          const reg = artifacts?.workers.get(watch.registration_id);
+          const docs = this.w.docs;
+          const reg = docs?.workers.get(watch.registration_id);
           if (
-            !artifacts ||
+            !docs ||
             !reg ||
-            !artifacts.notifications.authorized(
-              p.id,
-              watch.task_id,
-              watch.session_id,
-              p.grant_id,
-            ) ||
-            !artifacts.notifications.target(watch.session_id)
+            !docs.notifications.authorized(p.id, watch.task_id, watch.session_id, p.grant_id) ||
+            !docs.notifications.target(watch.session_id)
           )
             return;
           const body = `[allgather] Task ${watch.task_id}${payload.status ? ` · ${payload.status}` : ""}${comments.length ? ` · ${comments.length} new comment(s)` : ""}\nRun: allgather task updates ${watch.task_id}`;
           const sent = this.w.db
             .transaction(() =>
-              artifacts.notifications.push(
+              docs.notifications.push(
                 reg.subscription,
                 uid("notification"),
                 "task_update",

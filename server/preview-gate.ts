@@ -1,4 +1,4 @@
-import type { ArtifactPreviewNetwork } from "../shared/artifacts.ts";
+import type { DocPreviewNetwork } from "../shared/docs.ts";
 import type { PreviewScope } from "./preview-contexts.ts";
 
 // Serialized as r3-owned code, never combined with publisher-provided strings.
@@ -10,7 +10,7 @@ function checkPreviewBrowser({
 }: {
   applicationOrigin: string;
   root: string;
-  network: ArtifactPreviewNetwork;
+  network: DocPreviewNetwork;
 }) {
   const contextId = window.name;
   const report = (

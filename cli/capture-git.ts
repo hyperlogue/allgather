@@ -1,6 +1,6 @@
-import { PUBLICATION_LIMITS } from "../shared/artifact-limits.ts";
-import { requireArtifactPath } from "../shared/artifact-validation.ts";
-import type { PublicationFile } from "../shared/artifacts.ts";
+import { PUBLICATION_LIMITS } from "../shared/doc-limits.ts";
+import { requireDocPath } from "../shared/doc-validation.ts";
+import type { PublicationFile } from "../shared/docs.ts";
 import { trimOversizedFiles } from "../shared/patch-parser.ts";
 import { CaptureError, mediaTypeForPath } from "./capture.ts";
 
@@ -143,7 +143,7 @@ export async function captureGitFiles(
   ref: string,
   paths: string[],
 ): Promise<PublicationFile[]> {
-  for (const path of paths) requireArtifactPath(path);
+  for (const path of paths) requireDocPath(path);
   if (!paths.length) throw new CaptureError("Select git files to publish");
   const revision = await tree(root, ref);
   const listing = await git(root, ["ls-tree", "-r", "-z", revision]);
@@ -165,7 +165,7 @@ export async function captureGitFiles(
   const files: PublicationFile[] = [];
   let total = 0;
   for (const entry of entries) {
-    requireArtifactPath(entry.path);
+    requireDocPath(entry.path);
     if (!["100644", "100755"].includes(entry.mode))
       throw new CaptureError("Materialize symlinks/submodules before publishing");
     const size = Number((await git(root, ["cat-file", "-s", entry.oid])).toString());
@@ -225,7 +225,7 @@ export async function captureGitDiff(root: string, base: string, head: string): 
         .split("\0")
         .filter(Boolean);
       for (const path of untracked) {
-        requireArtifactPath(path);
+        requireDocPath(path);
         const file = await publisherGit(root, [
           "diff",
           "--no-index",

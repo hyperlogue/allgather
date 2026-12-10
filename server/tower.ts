@@ -193,7 +193,7 @@ export class Tower {
       this.w.now(),
     );
     this.w.run(
-      "UPDATE artifact_notifications SET state='unknown',error='Connection was lost before acknowledgment' WHERE state='sending' AND command_id IS NULL",
+      "UPDATE doc_notifications SET state='unknown',error='Connection was lost before acknowledgment' WHERE state='sending' AND command_id IS NULL",
     );
     this.timer = setInterval(() => this.wake(), 1000);
   }
@@ -228,7 +228,7 @@ export class Tower {
           socket.data.machineId,
         );
         this.w.run(
-          "UPDATE artifact_notifications SET state='unknown',error='Connection was lost before acknowledgment' WHERE machine_id=? AND state='sending' AND command_id IS NULL",
+          "UPDATE doc_notifications SET state='unknown',error='Connection was lost before acknowledgment' WHERE machine_id=? AND state='sending' AND command_id IS NULL",
           socket.data.machineId,
         );
         this.w.run(
@@ -941,7 +941,7 @@ export class Tower {
     }
     if (id.startsWith("notification-")) {
       const current = this.w.one<{ state: string; machine_id: string }>(
-        "SELECT state,machine_id FROM artifact_notifications WHERE id=? AND command_id IS NULL",
+        "SELECT state,machine_id FROM doc_notifications WHERE id=? AND command_id IS NULL",
         id,
       );
       if (
@@ -959,7 +959,7 @@ export class Tower {
             ? "unknown"
             : "failed";
       this.w.run(
-        "UPDATE artifact_notifications SET state=?,receipt=?,error=?,updated_at=? WHERE id=?",
+        "UPDATE doc_notifications SET state=?,receipt=?,error=?,updated_at=? WHERE id=?",
         state,
         JSON.stringify(result ?? error ?? null),
         error?.message ?? (state === "unknown" ? "Delivery acceptance is unknown" : null),
@@ -1018,11 +1018,11 @@ export class Tower {
       cutoff,
     );
     const notices = this.w.run(
-      "UPDATE artifact_notifications SET state='unknown',error='Delivery acknowledgment timed out',updated_at=? WHERE state='sending' AND command_id IS NULL AND updated_at<?",
+      "UPDATE doc_notifications SET state='unknown',error='Delivery acknowledgment timed out',updated_at=? WHERE state='sending' AND command_id IS NULL AND updated_at<?",
       this.w.now(),
       cutoff,
     );
-    const notificationChanges = this.w.artifacts?.notifications.refresh();
+    const notificationChanges = this.w.docs?.notifications.refresh();
     if (expired.changes || notices.changes || notificationChanges)
       this.w.onChange("sessions", "docs");
     for (const socket of this.sockets.values()) {
@@ -1099,20 +1099,20 @@ export class Tower {
         registration_id: string;
         event: string;
       }>(
-        "SELECT id,session_id,registration_id,event FROM artifact_notifications WHERE state='queued' AND command_id IS NULL AND route='message' ORDER BY created_at,id LIMIT 32",
+        "SELECT id,session_id,registration_id,event FROM doc_notifications WHERE state='queued' AND command_id IS NULL AND route='message' ORDER BY created_at,id LIMIT 32",
       )) {
-        const record = this.w.artifacts?.workers.get(notification.registration_id);
+        const record = this.w.docs?.workers.get(notification.registration_id);
         if (
           !record ||
-          !this.w.artifacts?.notifications.authorized(
+          !this.w.docs?.notifications.authorized(
             record.principal,
-            record.subscription.artifactId,
+            record.subscription.docId,
             record.subscription.listenerId,
             record.subscription.grantId,
           )
         ) {
           this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='Notification authorization expired' WHERE id=?",
+            "UPDATE doc_notifications SET state='failed',error='Notification authorization expired' WHERE id=?",
             notification.id,
           );
           continue;
@@ -1120,39 +1120,39 @@ export class Tower {
         if (
           notification.event !== "trashed" &&
           (record.state === "retired" ||
-            this.w.artifacts.notifications.selected(
-              record.subscription.artifactId,
+            this.w.docs.notifications.selected(
+              record.subscription.docId,
               record.subscription.listenerId,
             )?.subscription.id !== notification.registration_id)
         ) {
           this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='Subscription retired' WHERE id=?",
+            "UPDATE doc_notifications SET state='failed',error='Subscription retired' WHERE id=?",
             notification.id,
           );
           continue;
         }
-        const target = this.w.artifacts.notifications.target(notification.session_id);
+        const target = this.w.docs.notifications.target(notification.session_id);
         if (!target || target.machine_id !== machine.id) continue;
         if (target.kind !== "message") {
           this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='This destination requires a tracked managed prompt' WHERE id=?",
+            "UPDATE doc_notifications SET state='failed',error='This destination requires a tracked managed prompt' WHERE id=?",
             notification.id,
           );
           continue;
         }
         if (!socket.data.inboundPermissions.includes("send")) {
           this.w.run(
-            "UPDATE artifact_notifications SET state='failed',error='Tower has not enabled send' WHERE id=?",
+            "UPDATE doc_notifications SET state='failed',error='Tower has not enabled send' WHERE id=?",
             notification.id,
           );
           continue;
         }
         const body = this.w.one<{ body: string }>(
-          "SELECT body FROM artifact_notifications WHERE id=?",
+          "SELECT body FROM doc_notifications WHERE id=?",
           notification.id,
         )!.body;
         this.w.run(
-          "UPDATE artifact_notifications SET state='sending',machine_id=?,tower_id=?,updated_at=? WHERE id=? AND state='queued'",
+          "UPDATE doc_notifications SET state='sending',machine_id=?,tower_id=?,updated_at=? WHERE id=? AND state='queued'",
           machine.id,
           target.tower_id,
           this.w.now(),
@@ -1166,7 +1166,7 @@ export class Tower {
         });
         if (sent === 0)
           this.w.run(
-            "UPDATE artifact_notifications SET state='unknown',error='Delivery acceptance is unknown' WHERE id=?",
+            "UPDATE doc_notifications SET state='unknown',error='Delivery acceptance is unknown' WHERE id=?",
             notification.id,
           );
       }
@@ -1186,7 +1186,7 @@ export class Tower {
         });
       }
       if (!socket.data.inboundPermissions.includes("acp:control"))
-        this.w.artifacts?.notifications.rejectConsent(machine.id);
+        this.w.docs?.notifications.rejectConsent(machine.id);
       const rows = this.w.all<{ id: string }>(
         "SELECT c.id FROM session_commands c JOIN session_runtimes r ON r.id=c.runtime_id WHERE r.machine_id=? AND c.state='queued' ORDER BY CASE c.kind WHEN 'reply' THEN 0 WHEN 'cancel' THEN 0 ELSE 1 END,c.created_at,c.rowid LIMIT 32",
         machine.id,
@@ -1203,9 +1203,9 @@ export class Tower {
           continue;
         if (!socket.data.inboundPermissions.includes(executionScope(runtime.protocol))) continue;
         const expires = this.w.executions.managed.authority(command.id);
-        const notificationError = this.w.artifacts?.notifications.dispatchError(command);
+        const notificationError = this.w.docs?.notifications.dispatchError(command);
         if (notificationError) {
-          this.w.artifacts!.notifications.failQueued(command.id, notificationError);
+          this.w.docs!.notifications.failQueued(command.id, notificationError);
           continue;
         }
         const replacementError = this.w.executions.replacementError(command, runtime);
@@ -1309,7 +1309,7 @@ export class Tower {
           );
       }
     }
-    if (this.w.artifacts?.notifications.refresh()) this.w.onChange("docs");
+    if (this.w.docs?.notifications.refresh()) this.w.onChange("docs");
   }
   stop() {
     this.acp.stop();

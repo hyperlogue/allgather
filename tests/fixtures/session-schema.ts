@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { restoreArtifactNames } from "./artifact-names.ts";
 import { restoreTaskSchema36 } from "./task-schema.ts";
 
 export function restoreBrowserSchema34(db: Database) {
@@ -14,6 +15,7 @@ export function restoreClientSchema33(db: Database) {
   );
 }
 export function restoreSessionSchema31(db: Database) {
+  restoreArtifactNames(db);
   restoreClientSchema33(db);
   db.exec(`
     ALTER TABLE agent_sessions ADD COLUMN project_id TEXT REFERENCES projects(id);

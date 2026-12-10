@@ -16,11 +16,11 @@ import { mcpOperations } from "../shared/mcp-surface.ts";
 import type { ProjectIconUpload } from "../shared/project-icon.ts";
 import { Access } from "./access.ts";
 import { Approvals } from "./approvals.ts";
-import { Artifacts } from "./artifacts.ts";
 import { Audit } from "./audit.ts";
 import { BlobStore, hashBytes } from "./blobs.ts";
 import { writeTopics } from "./change-topics.ts";
 import { connectionIdentity } from "./client-access.ts";
+import { Docs } from "./docs.ts";
 import { Executions } from "./executions.ts";
 import { Graph } from "./graph.ts";
 import { History } from "./history.ts";
@@ -58,7 +58,7 @@ export class Workspace {
   readonly sessions: Sessions;
   readonly executions: Executions;
   readonly blobs?: BlobStore;
-  readonly artifacts?: Artifacts;
+  readonly docs?: Docs;
   private writingOperation?: string;
   private writingSessionAlias?: string;
   private audit: Audit;
@@ -83,7 +83,7 @@ export class Workspace {
     this.executions = new Executions(this);
     if (options.dataDir) this.blobs = new BlobStore(join(options.dataDir, "blobs"));
     this.audit = new Audit(db);
-    if (this.blobs) this.artifacts = new Artifacts(this, this.blobs);
+    if (this.blobs) this.docs = new Docs(this, this.blobs);
     this.approvals = new Approvals(this);
     this.transcripts = new Transcripts(this);
   }
@@ -246,13 +246,13 @@ export class Workspace {
     if (this.approvals.requires(name, principal))
       return this.approvals.request(name, input, principal, options);
     if (/^docs?_/.test(name)) {
-      if (!this.artifacts)
+      if (!this.docs)
         throw new AppError("storage_unavailable", "Doc storage is not configured", 503);
-      return this.artifacts.run(name, input, principal);
+      return this.docs.run(name, input, principal);
     }
     if (name.startsWith("transcript_")) {
       const result = this.execute(name, input, principal);
-      if (name === "transcript_delete") await this.artifacts?.collectBlobs();
+      if (name === "transcript_delete") await this.docs?.collectBlobs();
       if (name === "transcript_retention_update") await this.transcripts.sweep();
       return result;
     }
@@ -355,10 +355,10 @@ export class Workspace {
       }
     });
   }
-  recordArtifactWatch(input: Input, principal: Principal, work: () => unknown) {
+  recordDocWatch(input: Input, principal: Principal, work: () => unknown) {
     if (!can(principal, "docs:read") || !can(principal, "docs:notify"))
       throw new AppError("forbidden", "Watch requires doc read and notification access", 403);
-    return this.recordWrite("artifact_watch", input, principal, work);
+    return this.recordWrite("doc_watch", input, principal, work);
   }
   recordSessionObservation(machineId: string, work: () => unknown) {
     if (!this.one("SELECT 1 FROM machines WHERE id=?", machineId))
@@ -420,7 +420,7 @@ export class Workspace {
               "reason",
               "runtime_id",
               "expected_loss_revision",
-              "artifact_id",
+              "doc_id",
               "registration_id",
               "event",
             ]

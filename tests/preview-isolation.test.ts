@@ -8,8 +8,8 @@ import { PreviewHost } from "../server/preview-host.ts";
 import { previewSupport } from "../server/preview-support.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { Artifact, ArtifactPreviewContext } from "../shared/artifacts.ts";
 import { operations, type Principal } from "../shared/contracts.ts";
+import type { Doc, DocPreviewContext } from "../shared/docs.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
@@ -32,10 +32,10 @@ async function fixture() {
       { ...(operations[name].write ? { operation_key: randomUUID() } : {}), ...input },
       owner,
     ) as Promise<T>;
-  const html = await call<Artifact>("docs_create", { kind: "html", title: "Isolation" });
+  const html = await call<Doc>("docs_create", { kind: "html", title: "Isolation" });
   for (const expected_seq of [0, 1])
     await call("docs_publish", {
-      artifact_id: html.id,
+      doc_id: html.id,
       expected_seq,
       listen: false,
       content: {
@@ -47,9 +47,9 @@ async function fixture() {
         ],
       },
     });
-  const files = await call<Artifact>("docs_create", { kind: "files", title: "Media" });
+  const files = await call<Doc>("docs_create", { kind: "files", title: "Media" });
   await call("docs_publish", {
-    artifact_id: files.id,
+    doc_id: files.id,
     expected_seq: 0,
     listen: false,
     content: {
@@ -61,7 +61,7 @@ async function fixture() {
     },
   });
   let now = Date.parse("2026-12-03T00:00:00Z");
-  const previews = new PreviewHost(w.artifacts!.store, previewSupport, () => now);
+  const previews = new PreviewHost(w.docs!.store, previewSupport, () => now);
   previews.configure({ docUrl: "https://*.usercontent.example", applicationOrigin: app });
   const send = (url: string, init: RequestInit & { dest?: string; cookie?: string } = {}) => {
     const headers = new Headers(init.headers);
@@ -73,7 +73,7 @@ async function fixture() {
       new Request(`http://127.0.0.1:4390${target.pathname}${target.search}`, { ...init, headers }),
     );
   };
-  const enter = async (context: ArtifactPreviewContext, next = context.documentUrl) => {
+  const enter = async (context: DocPreviewContext, next = context.documentUrl) => {
     const target = new URL(next);
     const response = await send(
       context.enterUrl + encodeURIComponent(target.pathname + target.search),
@@ -100,7 +100,7 @@ async function fixture() {
   };
 }
 
-test("a one-use ticket becomes a partitioned cookie for one artifact origin", async () => {
+test("a one-use ticket becomes a partitioned cookie for one doc origin", async () => {
   const f = await fixture();
   try {
     const context = f.previews.create(f.html.id, 1, "index.html", app);
@@ -154,7 +154,7 @@ test("a one-use ticket becomes a partitioned cookie for one artifact origin", as
   }
 });
 
-test("a grant reads only its own artifact, from its own origin, inside a frame", async () => {
+test("a grant reads only its own doc, from its own origin, inside a frame", async () => {
   const f = await fixture();
   try {
     const context = f.previews.create(f.html.id, 1, "index.html", app);
@@ -171,9 +171,9 @@ test("a grant reads only its own artifact, from its own origin, inside a frame",
 
     const denied: [string, Promise<Response>, number][] = [
       ["no cookie", f.send(style), 401],
-      ["another artifact's cookie", f.send(style, { cookie: otherCookie }), 401],
+      ["another doc's cookie", f.send(style, { cookie: otherCookie }), 401],
       [
-        "cookie replayed on another artifact's host",
+        "cookie replayed on another doc's host",
         f.send(`${other.origin}/v/1/style.css`, { cookie }),
         401,
       ],
@@ -212,7 +212,7 @@ test("a grant reads only its own artifact, from its own origin, inside a frame",
     );
     expect(await framed.text()).toContain("r3-preview-unauthorized");
 
-    f.previews.revokeArtifact(f.html.id);
+    f.previews.revokeDoc(f.html.id);
     expect((await f.send(style, { cookie })).status).toBe(401);
     expect((await f.send(`${other.origin}/v/1/notes.md`, { cookie: otherCookie })).status).toBe(
       200,
@@ -232,7 +232,7 @@ test("a grant reads only its own artifact, from its own origin, inside a frame",
   }
 });
 
-test("published documents keep a real origin under the artifact policy", async () => {
+test("published documents keep a real origin under the doc policy", async () => {
   const f = await fixture();
   try {
     const context = f.previews.create(f.html.id, 1, "index.html", app);
@@ -254,7 +254,7 @@ test("published documents keep a real origin under the artifact policy", async (
       );
     expect(JSON.parse(runtime![2]!.replaceAll("&quot;", '"'))).toEqual({
       applicationOrigin: app,
-      artifactId: f.html.id,
+      docId: f.html.id,
       versionSeq: 1,
       entryPath: "index.html",
       resourceRoot: `${context.origin}/v/1/`,
@@ -362,7 +362,7 @@ test("external connections apply to one version and end with the next protected 
   const f = await fixture();
   try {
     expect(() => f.previews.create(f.files.id, 1, "notes.md", app, "external")).toThrow(
-      "Only HTML artifacts",
+      "Only HTML docs",
     );
     expect(() => f.previews.create(f.html.id, 1, "index.html", app, "everything")).toThrow(
       "Preview network",

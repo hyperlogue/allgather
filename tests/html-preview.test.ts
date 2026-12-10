@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { HtmlTemplates, prepareHtmlTemplate } from "../server/html-preview.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { Artifact } from "../shared/artifacts.ts";
 import { operations, type Principal } from "../shared/contracts.ts";
+import type { Doc } from "../shared/docs.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
@@ -81,19 +81,19 @@ test("every version of unchanged bytes reuses one prepared template", async () =
   };
   const transform = spyOn(HTMLRewriter.prototype, "transform");
   try {
-    const artifact = await call<Artifact>("docs_create", { kind: "files", title: "Nested" });
+    const doc = await call<Doc>("docs_create", { kind: "files", title: "Nested" });
     for (const expected_seq of [0, 1])
       await call("docs_publish", {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         expected_seq,
         listen: false,
         content,
       });
-    const previews = w.artifacts!.previews;
+    const previews = w.docs!.previews;
     transform.mockClear();
     let cookie = "";
     for (const seq of [1, 2, 2]) {
-      const context = previews.create(artifact.id, seq, "nested/é.html", app, "blocked");
+      const context = previews.create(doc.id, seq, "nested/é.html", app, "blocked");
       expect(context.documentUrl).toBe(`${context.origin}/v/${seq}/nested/%C3%A9.html`);
       const host = new URL(context.origin).host;
       const entered = await previews.fetch(

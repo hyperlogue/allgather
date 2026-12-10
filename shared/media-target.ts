@@ -1,4 +1,4 @@
-import type { MediaBox } from "./artifacts.ts";
+import type { MediaBox } from "./docs.ts";
 
 export const FULL_MEDIA_BOX: MediaBox = { x: 0, y: 0, width: 1, height: 1 };
 export const wholeMediaBox = (box: MediaBox) =>

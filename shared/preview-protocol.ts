@@ -1,4 +1,4 @@
-import type { ArtifactNotification, ArtifactThread, RenderedLocator } from "./artifacts.ts";
+import type { DocNotification, DocThread, RenderedLocator } from "./docs.ts";
 
 export interface PreviewDevicePermissions {
   camera: boolean;
@@ -15,7 +15,7 @@ export interface PreviewCaptureState {
 export interface PreviewBootstrap {
   contextId: string;
   applicationOrigin: string;
-  artifactId: string;
+  docId: string;
   versionSeq: number;
   entryPath: string;
   resourceRoot: string;
@@ -24,7 +24,7 @@ export interface PreviewBootstrap {
 }
 
 export interface PreviewPageContext {
-  artifactId: string;
+  docId: string;
   versionSeq: number;
   path: string;
   resourceRoot: string;
@@ -48,7 +48,7 @@ export interface PreviewDisplay {
   theme?: PreviewTheme;
   // Markdown and video file previews grow with their natural content height.
   fitContent?: boolean;
-  // File-stack document links scroll to another published card. HTML artifacts
+  // File-stack document links scroll to another published card. HTML docs
   // omit these fields and retain their native document navigation.
   filePaths?: string[];
   navigation?: { route: string; nonce: number } | null;
@@ -74,7 +74,7 @@ export type PreviewTheme = "light" | "dark";
 // Transient Locate outcome, independent of historical persisted placements.
 export type PreviewLocateState = "anchored" | "ancestor" | "ambiguous" | "unplaced";
 
-export interface ArtifactUtility {
+export interface DocUtility {
   readAsset(path: string): Promise<Blob>;
   bindImage(image: HTMLImageElement, path: string): () => void;
   bindMedia(media: HTMLMediaElement, path: string): () => void;
@@ -82,10 +82,10 @@ export interface ArtifactUtility {
   setTheme(theme: PreviewTheme): Promise<void>;
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
   getContext(): Promise<PreviewPageContext>;
-  getThreads(): Promise<ArtifactThread[]>;
-  createThread(input: { body: string; locator?: RenderedLocator | null }): Promise<ArtifactThread>;
+  getThreads(): Promise<DocThread[]>;
+  createThread(input: { body: string; locator?: RenderedLocator | null }): Promise<DocThread>;
   comment(input: { threadId: string; body: string }): Promise<unknown>;
-  submit(): Promise<{ notification: ArtifactNotification }>;
+  submit(): Promise<{ notification: DocNotification }>;
   subscribe(listener: () => void): () => void;
   isCommentMode(): boolean;
   onCommentModeChange(listener: (commentMode: boolean) => void): () => void;

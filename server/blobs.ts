@@ -104,7 +104,7 @@ export class BlobStore {
           this.drained = resolve;
         });
       // Take the mark set after earlier publications have committed, with new
-      // publications held until cleanup finishes. Whole-artifact deletion may
+      // publications held until cleanup finishes. Whole-doc deletion may
       // make this set conservative, which is safe until the next collection.
       const live = references();
       const directories = await readdir(this.root, { withFileTypes: true }).catch((error) => {

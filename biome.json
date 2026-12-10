@@ -42,9 +42,9 @@
   "overrides": [
     {
       "includes": [
-        "web/artifact/components/DiffView.tsx",
-        "web/artifact/components/SourceCode.tsx",
-        "web/artifact/components/Message.tsx"
+        "web/doc/components/DiffView.tsx",
+        "web/doc/components/SourceCode.tsx",
+        "web/doc/components/Message.tsx"
       ],
       "linter": {
         "rules": {
@@ -56,12 +56,12 @@
     },
     {
       "includes": [
-        "web/artifact/artifact-page.tsx",
-        "web/artifact/components/DiffView.tsx",
-        "web/artifact/components/SourceCode.tsx",
-        "web/artifact/components/FilePath.tsx",
-        "web/artifact/components/Message.tsx",
-        "web/artifact/components/Notifications.tsx"
+        "web/doc/doc-page.tsx",
+        "web/doc/components/DiffView.tsx",
+        "web/doc/components/SourceCode.tsx",
+        "web/doc/components/FilePath.tsx",
+        "web/doc/components/Message.tsx",
+        "web/doc/components/Notifications.tsx"
       ],
       "linter": {
         "rules": {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UPLOAD_LIMITS } from "./artifact-limits.ts";
+import { UPLOAD_LIMITS } from "./doc-limits.ts";
 import {
   PROJECT_ICON_MAX_BYTES,
   type ProjectIconInfo,
@@ -482,7 +482,7 @@ export const operations = {
   ),
   docs_page_get: spec(
     z.object({
-      artifact_id: id,
+      doc_id: id,
       version_seq: z.number().int().positive().optional(),
       vector: z.string().max(100000).optional(),
     }),
@@ -490,7 +490,7 @@ export const operations = {
     "Read the Page blocks, working revision and collaborative state, or one immutable snapshot.",
   ),
   docs_page_sync: spec(
-    z.object({ ...key, artifact_id: id, update: z.string().min(1).max(5600000) }),
+    z.object({ ...key, doc_id: id, update: z.string().min(1).max(5600000) }),
     "docs:contribute",
     "Synchronize incremental browser Page edits.",
     true,
@@ -498,7 +498,7 @@ export const operations = {
   docs_page_edit: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       expected_revision: z.number().int().nonnegative(),
       edits: z
         .array(
@@ -524,7 +524,7 @@ export const operations = {
   docs_snapshot: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       expected_revision: z.number().int().nonnegative(),
       label: text.optional(),
     }),
@@ -535,7 +535,7 @@ export const operations = {
   docs_restore_snapshot: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       version_seq: z.number().int().positive(),
       expected_revision: z.number().int().nonnegative(),
     }),
@@ -549,13 +549,13 @@ export const operations = {
     "Browse immediate tag branches and their visible document counts.",
   ),
   docs_tag: spec(
-    z.object({ ...key, artifact_id: id, tag: tagName, assigned: z.boolean() }),
+    z.object({ ...key, doc_id: id, tag: tagName, assigned: z.boolean() }),
     "docs:contribute",
     "Assign or remove one document tag.",
     true,
   ),
   docs_get: spec(
-    z.object({ artifact_id: id }),
+    z.object({ doc_id: id }),
     "docs:read",
     "Read doc versions, discussion, and lifecycle history.",
   ),
@@ -577,7 +577,7 @@ export const operations = {
   docs_publish: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       expected_seq: z.number().int().nonnegative(),
       content: z.record(z.string(), z.unknown()),
       label: text.optional(),
@@ -592,7 +592,7 @@ export const operations = {
   ),
   docs_upload: spec(
     z.object({
-      artifact_id: id,
+      doc_id: id,
       data: z
         .string()
         .min(1)
@@ -603,19 +603,19 @@ export const operations = {
     true,
   ),
   docs_edit: spec(
-    z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
+    z.object({ ...key, doc_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
     "Edit doc metadata.",
     true,
   ),
   docs_delete: spec(
-    z.object({ ...key, artifact_id: id }),
+    z.object({ ...key, doc_id: id }),
     "docs:purge",
     "Delete doc content. Deleted identity, context links, and usage history remain.",
     true,
   ),
   docs_trash: spec(
-    z.object({ ...key, artifact_id: id, comment: note.optional() }),
+    z.object({ ...key, doc_id: id, comment: note.optional() }),
     "docs:purge",
     "Move a document to Trash and schedule its permanent deletion, optionally attaching a comment.",
     true,
@@ -623,7 +623,7 @@ export const operations = {
   docs_keep_latest: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       expected_seq: z.number().int().nonnegative(),
       expected_revision: z.number().int().nonnegative().optional(),
       snapshot_current: z.boolean().default(false),
@@ -634,19 +634,19 @@ export const operations = {
     true,
   ),
   docs_restore: spec(
-    z.object({ ...key, artifact_id: id }),
+    z.object({ ...key, doc_id: id }),
     "docs:manage",
     "Recover a document from Trash.",
     true,
   ),
   docs_files: spec(
-    z.object({ artifact_id: id, version_seq: z.number().int().positive() }),
+    z.object({ doc_id: id, version_seq: z.number().int().positive() }),
     "docs:read",
     "List exact captured file membership.",
   ),
   docs_read_file: spec(
     z.object({
-      artifact_id: id,
+      doc_id: id,
       version_seq: z.number().int().positive(),
       path: z.string().min(1).max(4096),
       start_line: z.number().int().positive().default(1),
@@ -671,9 +671,9 @@ export const operations = {
     "Search retained doc content and conversations.",
   ),
   doc_threads_add: spec(
-    z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
+    z.object({ ...key, doc_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
-    "Create a native artifact/source/rendered/diff/media review thread.",
+    "Create a native doc/source/rendered/diff/media review thread.",
     true,
   ),
   doc_threads_edit: spec(
@@ -706,7 +706,7 @@ export const operations = {
     "Read an opening, follow-up, or trash comment.",
   ),
   doc_comments_fetch: spec(
-    z.object({ artifact_id: id, threads: z.array(id).max(100).optional() }),
+    z.object({ doc_id: id, threads: z.array(id).max(100).optional() }),
     "docs:read",
     "Fetch undelivered discussion and its exact acknowledgment fingerprint. Does not mark it delivered.",
   ),
@@ -723,7 +723,7 @@ export const operations = {
     true,
   ),
   doc_threads_reanchor: spec(
-    z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
+    z.object({ ...key, doc_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
     "Move current thread anchors in an atomic guarded batch. Original evidence remains immutable.",
     true,
@@ -731,7 +731,7 @@ export const operations = {
   docs_listen: spec(
     z.object({
       ...key,
-      artifact_id: id,
+      doc_id: id,
       mode: z.enum(["explicit", "fallback"]).default("explicit"),
     }),
     "docs:notify",
@@ -739,46 +739,46 @@ export const operations = {
     true,
   ),
   docs_unlisten: spec(
-    z.object({ ...key, artifact_id: id }),
+    z.object({ ...key, doc_id: id }),
     "docs:notify",
     "End this session’s doc notification subscription.",
     true,
   ),
   docs_recipients: spec(
-    z.object({ artifact_id: id, version_seq: z.number().int().positive().optional() }),
+    z.object({ doc_id: id, version_seq: z.number().int().positive().optional() }),
     "docs:read",
     "List visible sessions and readiness for sending discussion.",
   ),
   docs_deliveries: spec(
-    z.object({ artifact_id: id }),
+    z.object({ doc_id: id }),
     "docs:read",
     "Inspect per-recipient delivery status.",
   ),
   docs_batch_fetch: spec(
-    z.object({ artifact_id: id, batch_id: id.optional(), ...watcherIdentity }),
+    z.object({ doc_id: id, batch_id: id.optional(), ...watcherIdentity }),
     "docs:read",
     "Fetch this session's selected immutable discussion batch.",
   ),
   docs_batch_ack: spec(
-    z.object({ ...key, artifact_id: id, batch_id: id, ...watcherIdentity }),
+    z.object({ ...key, doc_id: id, batch_id: id, ...watcherIdentity }),
     "docs:notify",
     "Acknowledge this session's own fetched discussion batch.",
     true,
   ),
   docs_retry_delivery: spec(
-    z.object({ ...key, artifact_id: id, batch_id: id, recipient: id }),
+    z.object({ ...key, doc_id: id, batch_id: id, recipient: id }),
     "docs:contribute",
     "Retry one failed recipient.",
     true,
   ),
   docs_submit: spec(
-    z.object({ ...key, artifact_id: id, recipients: z.array(id).min(1).max(100) }),
+    z.object({ ...key, doc_id: id, recipients: z.array(id).min(1).max(100) }),
     "docs:contribute",
     "Send posted discussion to the selected agent sessions. Managed recipients also require session control and explicit machine consent.",
     true,
   ),
   docs_watchers: spec(
-    z.object({ artifact_id: id }),
+    z.object({ doc_id: id }),
     "docs:read",
     "Read the selected review notification destination and connection state.",
   ),
@@ -793,9 +793,9 @@ export const operations = {
     "Clean expired trashed docs and unreferenced blobs. Shared session assets remain.",
     true,
   ),
-  docs_viewed: spec(z.object({ artifact_id: id }), "docs:read", "Read viewed marks."),
+  docs_viewed: spec(z.object({ doc_id: id }), "docs:read", "Read viewed marks."),
   docs_mark_viewed: spec(
-    z.object({ ...key, artifact_id: id, input: z.record(z.string(), z.unknown()) }),
+    z.object({ ...key, doc_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
     "Set a viewed mark.",
     true,

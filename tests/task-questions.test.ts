@@ -11,7 +11,7 @@ import {
   type TaskComment,
   type TaskContext,
 } from "../shared/contracts.ts";
-import { renderMessageHtml } from "../web/artifact/markdown.ts";
+import { renderMessageHtml } from "../web/doc/markdown.ts";
 import { taskAnswer, taskQuestions } from "../web/task-questions.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", scopes: ["admin"], inlet: "browser" };

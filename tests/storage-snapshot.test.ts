@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openDatabase, SCHEMA_VERSION, writeDatabaseSnapshot } from "../server/storage.ts";
+import { restoreArtifactNames } from "./fixtures/artifact-names.ts";
 
 test("snapshot gives SQLite a nonexistent private path and publishes complete WAL data", () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-snapshot-test-"));
@@ -100,6 +101,7 @@ for (const repair of [false, true]) {
     const path = join(root, "source.sqlite");
     const db = openDatabase(path);
     db.exec("INSERT INTO settings VALUES('evidence','retained')");
+    if (!repair) restoreArtifactNames(db);
     db.exec(
       repair ? "DROP TABLE client_activity" : "DROP TABLE project_icons; PRAGMA user_version=37",
     );
@@ -152,6 +154,7 @@ for (const repair of [false, true]) {
     let db = openDatabase(path);
     try {
       db.exec("INSERT INTO settings VALUES('evidence','retained')");
+      if (!repair) restoreArtifactNames(db);
       db.exec(
         repair ? "DROP TABLE client_activity" : "DROP TABLE project_icons; PRAGMA user_version=37",
       );

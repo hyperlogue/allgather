@@ -6,7 +6,7 @@ import "@blocknote/react/style.css";
 import { useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import * as Y from "yjs";
-import type { ArtifactDetail, ArtifactVersion } from "../shared/artifacts.ts";
+import type { DocDetail, DocVersion } from "../shared/docs.ts";
 import { documentIdPattern } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { LinkTarget } from "./context.tsx";
@@ -90,7 +90,7 @@ export function LibraryPage({
     const persistence = seq === null ? new IndexeddbPersistence(cacheKey, doc) : null;
     async function exchange() {
       const remote = await call<PageState>("docs_page_get", {
-        artifact_id: id,
+        doc_id: id,
         version_seq: seq ?? undefined,
         vector: encode(Y.encodeStateVector(doc)),
       });
@@ -112,7 +112,7 @@ export function LibraryPage({
         ).join("");
         if (update.length > 2 && sharedHash !== remote.hash) {
           const saved = await call<{ revision: number }>("docs_page_sync", {
-            artifact_id: id,
+            doc_id: id,
             update: encode(update),
             operation_key: crypto.randomUUID(),
           });
@@ -197,9 +197,9 @@ export function LibraryPage({
     setBusy(true);
     try {
       if (mode === "restore") {
-        const current = await call<PageState>("docs_page_get", { artifact_id: id });
+        const current = await call<PageState>("docs_page_get", { doc_id: id });
         await call("docs_restore_snapshot", {
-          artifact_id: id,
+          doc_id: id,
           version_seq: seq,
           expected_revision: current.revision,
           operation_key: crypto.randomUUID(),
@@ -208,9 +208,9 @@ export function LibraryPage({
       } else {
         await synchronize.current();
         const revision = await synchronize.current();
-        const version = await call<ArtifactVersion>("docs_snapshot", {
+        const version = await call<DocVersion>("docs_snapshot", {
           label: label.trim() || undefined,
-          artifact_id: id,
+          doc_id: id,
           expected_revision: revision,
           operation_key: crypto.randomUUID(),
         });
@@ -311,7 +311,7 @@ export function LibraryPage({
               return;
             }
             try {
-              const ref = await call<ArtifactDetail>("docs_get", { artifact_id: target });
+              const ref = await call<DocDetail>("docs_get", { doc_id: target });
               if (version && !ref.versions.some((v) => String(v.seq) === version))
                 throw new Error("Choose a saved version");
               const title = (ref.title || "Untitled document") + (version ? ` · v${version}` : "");

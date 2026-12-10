@@ -1,14 +1,14 @@
 import { inflateSync } from "node:zlib";
-import { ArtifactError } from "../shared/artifact-validation.ts";
 import { ATTACHMENT_LIMITS } from "../shared/attachments.ts";
+import { DocError } from "../shared/doc-validation.ts";
 
 function invalid(): never {
-  throw new ArtifactError("Expected a valid static PNG or JPEG image");
+  throw new DocError("Expected a valid static PNG or JPEG image");
 }
 
 function dimensions(width: number, height: number) {
   if (!width || !height || width * height > ATTACHMENT_LIMITS.pixels)
-    throw new ArtifactError("Image exceeds the 20 megapixel limit", 413);
+    throw new DocError("Image exceeds the 20 megapixel limit", 413);
   return { width, height };
 }
 
@@ -26,7 +26,7 @@ function crc(bytes: Uint8Array): number {
 // intentionally not a general image decoder: browsers perform pixel decoding.
 export function prepareAttachmentImage(bytes: Buffer, mediaType: unknown) {
   if (!bytes.length || bytes.length > ATTACHMENT_LIMITS.bytes)
-    throw new ArtifactError("Images must be at most 5 MiB", 413);
+    throw new DocError("Images must be at most 5 MiB", 413);
   if (mediaType === "image/png") {
     if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) invalid();
     const parts = [bytes.subarray(0, 8)];

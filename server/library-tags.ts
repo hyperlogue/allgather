@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { ArtifactError } from "../shared/artifact-validation.ts";
+import { DocError } from "../shared/doc-validation.ts";
 import type { LibraryFilter } from "../shared/library.ts";
 
 function tagName(input: string) {
@@ -8,7 +8,7 @@ function tagName(input: string) {
     .split("/")
     .map((part) => part.trim());
   if (segments.some((part) => !part || part === "." || part === "..") || input.length > 256)
-    throw new ArtifactError(
+    throw new DocError(
       "Tag names need nonempty slash-separated segments of at most 256 characters in total",
     );
   return segments.join("/");
@@ -56,7 +56,7 @@ export class LibraryTags {
     const branches = new Map<string, { name: string; documents: Set<string> }>();
     const rows = this.db
       .query<{ id: string; project_id: string | null; name: string }, [string | null, string]>(
-        `SELECT a.id,a.project_id,t.name FROM artifacts a JOIN document_tags d ON d.document_id=a.id JOIN library_tags t ON t.id=d.tag_id
+        `SELECT a.id,a.project_id,t.name FROM docs a JOIN document_tags d ON d.document_id=a.id JOIN library_tags t ON t.id=d.tag_id
       WHERE a.state='active' AND (?1 IS NULL OR a.project_id IN (SELECT value FROM json_each(?1))) AND instr(t.normalized_name,?2)=1 ORDER BY t.normalized_name`,
       )
       .all(projects ? JSON.stringify(projects) : null, prefix);
@@ -72,11 +72,10 @@ export class LibraryTags {
   }
 }
 export function tagClause(filter: LibraryFilter, args: string[]) {
-  if (filter.untagged)
-    return "NOT EXISTS (SELECT 1 FROM document_tags WHERE document_id=artifacts.id)";
+  if (filter.untagged) return "NOT EXISTS (SELECT 1 FROM document_tags WHERE document_id=docs.id)";
   if (filter.tag === undefined && filter.tag_prefix === undefined) return null;
   const branch = filter.tag === undefined ? null : tagName(filter.tag).toLowerCase();
-  const conditions = ["d.document_id=artifacts.id"];
+  const conditions = ["d.document_id=docs.id"];
   if (branch !== null) {
     conditions.push("(t.normalized_name=? OR instr(t.normalized_name,?)=1)");
     args.push(branch, branch + "/");

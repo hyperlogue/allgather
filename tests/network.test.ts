@@ -74,22 +74,21 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       403,
     );
     expect((await request("private", "/api/session")).status).toBe(200);
-    const artifactHost = { host: "abc.docs.example" };
+    const docHost = { host: "abc.docs.example" };
     for (const path of ["/", "/api/session", "/v/1/index.html", "/doc/item"]) {
-      const content = await request("private", path, { headers: artifactHost });
+      const content = await request("private", path, { headers: docHost });
       expect([path, content.status]).toEqual([path, 401]);
       expect(await content.text()).toBe("Preview session expired or unavailable");
     }
     expect(
-      (await request("private", "/v/1/index.html", { headers: artifactHost }, "198.51.100.2"))
-        .status,
+      (await request("private", "/v/1/index.html", { headers: docHost }, "198.51.100.2")).status,
     ).toBe(403);
     expect(
-      (await request("private", "/v/1/x", { headers: { ...artifactHost, "cf-ray": "" } })).status,
+      (await request("private", "/v/1/x", { headers: { ...docHost, "cf-ray": "" } })).status,
     ).toBe(403);
     for (const host of ["docs.example", "a.b.docs.example", "abc.docs.example:81"])
       expect((await request("private", "/v/1/x", { headers: { host } })).status).toBe(403);
-    expect((await request("public", "/v/1/x", { headers: artifactHost })).status).toBe(403);
+    expect((await request("public", "/v/1/x", { headers: docHost })).status).toBe(403);
     expect((await request("private", "/")).headers.get("content-security-policy")).toContain(
       "frame-src 'self' https://*.docs.example;",
     );

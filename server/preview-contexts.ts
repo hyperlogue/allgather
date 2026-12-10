@@ -1,25 +1,21 @@
 import { createHash, randomBytes } from "node:crypto";
-import { ArtifactError, requireArtifactPath } from "../shared/artifact-validation.ts";
-import {
-  type ArtifactPreviewContext,
-  type ArtifactPreviewNetwork,
-  artifactMediaKind,
-} from "../shared/artifacts.ts";
-import type { ArtifactStore } from "./artifact-store.ts";
-import { artifactHostPattern } from "./config.ts";
+import { DocError, requireDocPath } from "../shared/doc-validation.ts";
+import { type DocPreviewContext, type DocPreviewNetwork, docMediaKind } from "../shared/docs.ts";
+import { docHostPattern } from "./config.ts";
+import type { DocStore } from "./doc-store.ts";
 
 const TICKET_TTL = 60 * 1000;
 const GRANT_TTL = 12 * 60 * 60 * 1000;
 const MAX_TICKETS = 512;
 const MAX_GRANTS = 512;
-export const PREVIEW_COOKIE = "__Host-allgather_artifact";
+export const PREVIEW_COOKIE = "__Host-allgather_doc";
 
 export interface PreviewOrigins {
   docUrl: string;
   applicationOrigin: string;
 }
 export interface PreviewScope {
-  readonly artifactId: string;
+  readonly docId: string;
   readonly versionSeq: number;
   readonly origin: string;
   readonly applicationOrigin: string;
@@ -28,7 +24,7 @@ export interface PreviewScope {
   readonly network: "blocked" | "external";
 }
 interface Ticket {
-  artifactId: string;
+  docId: string;
   versionSeq: number;
   external: boolean;
   origin: string;
@@ -37,7 +33,7 @@ interface Ticket {
 }
 export interface PreviewGrant {
   readonly token: string;
-  readonly artifactId: string;
+  readonly docId: string;
   readonly origin: string;
   readonly applicationOrigin: string;
   externalVersion: number | null;
@@ -47,20 +43,20 @@ export interface PreviewGrant {
 const token = () => randomBytes(32).toString("base64url");
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
-export const artifactLabel = (artifactId: string) =>
-  createHash("sha256").update(artifactId).digest("hex").slice(0, 32);
-export function artifactOrigin(docUrl: string, artifactId: string): string {
-  const { scheme, base, port } = artifactHostPattern(docUrl);
-  return `${scheme}://${artifactLabel(artifactId)}.${base}${port ? `:${port}` : ""}`;
+export const docLabel = (docId: string) =>
+  createHash("sha256").update(docId).digest("hex").slice(0, 32);
+export function docOrigin(docUrl: string, docId: string): string {
+  const { scheme, base, port } = docHostPattern(docUrl);
+  return `${scheme}://${docLabel(docId)}.${base}${port ? `:${port}` : ""}`;
 }
 export function loopbackDocUrl(applicationOrigin: string): string {
   const url = new URL(applicationOrigin);
   if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-    throw new ArtifactError("Doc previews need a configured doc URL");
+    throw new DocError("Doc previews need a configured doc URL");
   return `http://*.doc.localhost${url.port ? `:${url.port}` : ""}`;
 }
 export const previewFileUrl = (scope: Pick<PreviewScope, "origin" | "versionSeq">, path: string) =>
-  `${scope.origin}/v/${scope.versionSeq}/${encodePath(requireArtifactPath(path))}`;
+  `${scope.origin}/v/${scope.versionSeq}/${encodePath(requireDocPath(path))}`;
 
 function cookieToken(request: Request): string | null {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
@@ -71,7 +67,7 @@ function cookieToken(request: Request): string | null {
 }
 function requestHost(request: Request): string {
   const host = request.headers.get("host") ?? new URL(request.url).host;
-  if (/[\s\\/@?#]/.test(host)) throw new ArtifactError("Preview unavailable", 404);
+  if (/[\s\\/@?#]/.test(host)) throw new DocError("Preview unavailable", 404);
   return host.toLowerCase();
 }
 
@@ -80,47 +76,46 @@ export class PreviewContexts {
   private readonly grants = new Map<string, PreviewGrant>();
   private origins: PreviewOrigins | null = null;
   constructor(
-    private readonly artifacts: ArtifactStore,
+    private readonly docs: DocStore,
     private readonly now: () => number = Date.now,
   ) {}
 
   configure(origins: PreviewOrigins): void {
-    artifactHostPattern(origins.docUrl);
+    docHostPattern(origins.docUrl);
     this.origins = origins;
     this.close();
   }
 
   create(
-    artifactId: string,
+    docId: string,
     versionSeq: number,
     path: string,
     applicationOrigin: string,
     network: unknown = "blocked",
-  ): ArtifactPreviewContext {
+  ): DocPreviewContext {
     if (network !== "blocked" && network !== "compatible" && network !== "external")
-      throw new ArtifactError("Preview network must be blocked, compatible, or external");
+      throw new DocError("Preview network must be blocked, compatible, or external");
     const origins = this.origins ?? {
       docUrl: loopbackDocUrl(applicationOrigin),
       applicationOrigin,
     };
     if (origins.applicationOrigin !== applicationOrigin)
-      throw new ArtifactError("Previews open only from the configured application origin", 403);
-    const version = this.artifacts.version(artifactId, versionSeq);
+      throw new DocError("Previews open only from the configured application origin", 403);
+    const version = this.docs.version(docId, versionSeq);
     if (network === "external" && version.kind !== "html")
-      throw new ArtifactError("Only HTML docs can allow external connections");
-    if (version.kind === "diff")
-      throw new ArtifactError("Diff publications have no rendered preview");
-    const file = this.artifacts.file(artifactId, versionSeq, requireArtifactPath(path));
-    const media = version.kind === "files" && artifactMediaKind(file.mediaType);
+      throw new DocError("Only HTML docs can allow external connections");
+    if (version.kind === "diff") throw new DocError("Diff publications have no rendered preview");
+    const file = this.docs.file(docId, versionSeq, requireDocPath(path));
+    const media = version.kind === "files" && docMediaKind(file.mediaType);
     if (!media && !file.renderedHash && file.mediaType.split(";")[0] !== "text/html")
-      throw new ArtifactError("This publication has no rendered document at that path");
+      throw new DocError("This publication has no rendered document at that path");
     this.expire();
     if (this.tickets.size >= MAX_TICKETS)
-      throw new ArtifactError("Too many pending preview requests", 429);
-    const origin = artifactOrigin(origins.docUrl, artifactId);
+      throw new DocError("Too many pending preview requests", 429);
+    const origin = docOrigin(origins.docUrl, docId);
     const ticket = token();
     this.tickets.set(ticket, {
-      artifactId,
+      docId,
       versionSeq,
       external: network === "external",
       origin,
@@ -130,7 +125,7 @@ export class PreviewContexts {
     const scope = { origin, versionSeq };
     return {
       id: randomBytes(16).toString("hex"),
-      artifactId,
+      docId,
       versionSeq,
       origin,
       resourceRoot: `${origin}/v/${versionSeq}/`,
@@ -140,7 +135,7 @@ export class PreviewContexts {
       gateUrl: `${origin}/r3/gate/${versionSeq}`,
       enterUrl: `${origin}/r3/enter?ticket=${ticket}&next=`,
       presentation: media ? "media" : "document",
-      network: network as ArtifactPreviewNetwork,
+      network: network as DocPreviewNetwork,
     };
   }
 
@@ -149,27 +144,26 @@ export class PreviewContexts {
     const ticket = this.tickets.get(url.searchParams.get("ticket") ?? "");
     this.tickets.delete(url.searchParams.get("ticket") ?? "");
     if (!ticket || ticket.expiresAt <= this.now())
-      throw new ArtifactError("Preview ticket expired or already used", 401);
+      throw new DocError("Preview ticket expired or already used", 401);
     if (requestHost(request) !== new URL(ticket.origin).host)
-      throw new ArtifactError("Preview unavailable", 404);
+      throw new DocError("Preview unavailable", 404);
     const next = url.searchParams.get("next") ?? "";
     let target: URL;
     try {
       target = new URL(next, `${ticket.origin}/`);
     } catch {
-      throw new ArtifactError("Invalid preview destination");
+      throw new DocError("Invalid preview destination");
     }
     if (
       !next.startsWith("/") ||
       target.origin !== ticket.origin ||
       !/^\/(?:v|r3\/gate|r3\/media)\//.test(target.pathname)
     )
-      throw new ArtifactError("Invalid preview destination");
-    this.artifacts.version(ticket.artifactId, ticket.versionSeq);
+      throw new DocError("Invalid preview destination");
+    this.docs.version(ticket.docId, ticket.versionSeq);
     this.expire();
     const held = this.grants.get(cookieToken(request) ?? "");
-    let grant =
-      held && held.artifactId === ticket.artifactId && held.origin === ticket.origin ? held : null;
+    let grant = held && held.docId === ticket.docId && held.origin === ticket.origin ? held : null;
     if (!grant) {
       if (this.grants.size >= MAX_GRANTS) {
         const oldest = [...this.grants.values()].sort((a, b) => a.expiresAt - b.expiresAt)[0];
@@ -177,7 +171,7 @@ export class PreviewContexts {
       }
       grant = {
         token: token(),
-        artifactId: ticket.artifactId,
+        docId: ticket.docId,
         origin: ticket.origin,
         applicationOrigin: ticket.applicationOrigin,
         externalVersion: null,
@@ -198,17 +192,17 @@ export class PreviewContexts {
     const grant = this.grants.get(cookieToken(request) ?? "");
     if (!grant || grant.expiresAt <= this.now()) {
       if (grant) this.grants.delete(grant.token);
-      throw new ArtifactError("Preview session expired or unavailable", 401);
+      throw new DocError("Preview session expired or unavailable", 401);
     }
     if (requestHost(request) !== new URL(grant.origin).host)
-      throw new ArtifactError("Preview session expired or unavailable", 401);
+      throw new DocError("Preview session expired or unavailable", 401);
     grant.expiresAt = this.now() + GRANT_TTL;
     return grant;
   }
 
   scope(grant: PreviewGrant, versionSeq: number, entryPath: string, media = false): PreviewScope {
     return {
-      artifactId: grant.artifactId,
+      docId: grant.docId,
       versionSeq,
       origin: grant.origin,
       applicationOrigin: grant.applicationOrigin,
@@ -224,11 +218,10 @@ export class PreviewContexts {
     for (const grant of this.grants.values())
       if (grant.expiresAt <= now) this.grants.delete(grant.token);
   }
-  revokeArtifact(id: string): void {
-    for (const [key, ticket] of this.tickets)
-      if (ticket.artifactId === id) this.tickets.delete(key);
+  revokeDoc(id: string): void {
+    for (const [key, ticket] of this.tickets) if (ticket.docId === id) this.tickets.delete(key);
     for (const grant of this.grants.values())
-      if (grant.artifactId === id) this.grants.delete(grant.token);
+      if (grant.docId === id) this.grants.delete(grant.token);
   }
   close(): void {
     this.tickets.clear();

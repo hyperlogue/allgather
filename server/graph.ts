@@ -22,7 +22,7 @@ export class Graph {
     const e = this.w.one<Entity>("SELECT * FROM entities WHERE id=?", id);
     if (e) {
       if (
-        (e.kind === "artifact" || e.kind === "artifact_version") &&
+        (e.kind === "doc" || e.kind === "doc_version") &&
         !documentIdPattern.test(id.split("@")[0])
       )
         throw new AppError("not_found", "Document not found", 404);
@@ -35,9 +35,9 @@ export class Graph {
           return { ...e, deleted_at: body.deleted_at, label: "Captured session event" };
       }
       if (
-        e.kind.startsWith("artifact") &&
+        e.kind.startsWith("doc") &&
         this.w.one(
-          "SELECT 1 FROM artifact_entities e JOIN artifacts a ON a.id=e.artifact_id WHERE e.entity_id=? AND a.state='trashed'",
+          "SELECT 1 FROM doc_entities e JOIN docs a ON a.id=e.doc_id WHERE e.entity_id=? AND a.state='trashed'",
           id,
         )
       )
@@ -95,9 +95,7 @@ export class Graph {
               ? "projects:read"
               : e.kind === "session" || e.kind === "runtime"
                 ? "sessions:read"
-                : ["artifact", "artifact_version", "artifact_thread", "artifact_comment"].includes(
-                      e.kind,
-                    )
+                : ["doc", "doc_version", "doc_thread", "doc_comment"].includes(e.kind)
                   ? "docs:read"
                   : e.kind === "session_event"
                     ? "transcripts:read"
@@ -161,12 +159,12 @@ export class Graph {
     else if (e.kind === "repository") value = this.w.history.repository(e.id);
     else if (e.kind === "session") value = this.w.sessions.get(e.id);
     else if (e.kind === "role") value = this.w.sessions.role(e.id);
-    else if (e.kind === "artifact") value = this.w.artifacts?.detail(e.id);
-    else if (e.kind === "artifact_version") {
+    else if (e.kind === "doc") value = this.w.docs?.detail(e.id);
+    else if (e.kind === "doc_version") {
       const at = e.id.lastIndexOf("@");
-      value = this.w.artifacts?.store.version(e.id.slice(0, at), Number(e.id.slice(at + 1)));
-    } else if (e.kind === "artifact_thread") value = this.w.artifacts?.conversations.get(e.id);
-    else if (e.kind === "artifact_comment") value = this.w.artifacts?.conversations.comment(e.id);
+      value = this.w.docs?.store.version(e.id.slice(0, at), Number(e.id.slice(at + 1)));
+    } else if (e.kind === "doc_thread") value = this.w.docs?.conversations.get(e.id);
+    else if (e.kind === "doc_comment") value = this.w.docs?.conversations.comment(e.id);
     else if (e.kind === "comment")
       value = this.w.one("SELECT * FROM task_comments WHERE id=?", e.id);
     else if (e.kind === "commit") {

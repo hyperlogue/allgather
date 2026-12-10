@@ -3,21 +3,21 @@ import {
   type DiffFileChange,
   type DiffLine,
   MAX_CONTEXT_ROWS,
-} from "../shared/artifact-presentation.ts";
-import { ArtifactError, requireArtifactPath } from "../shared/artifact-validation.ts";
+} from "../shared/doc-presentation.ts";
+import { DocError, requireDocPath } from "../shared/doc-validation.ts";
 import { rehunk } from "../shared/patch-hunks.ts";
 import { blobSha, parseUnifiedDiff } from "../shared/patch-parser.ts";
 import { escapeHtml, highlightToLines, langForPath } from "./highlight.ts";
 
 export function validateStoredPatch(raw: string): DiffFileChange[] {
   const files = parseUnifiedDiff(raw);
-  if (!files.length) throw new ArtifactError("Publication must contain a unified diff");
+  if (!files.length) throw new DocError("Publication must contain a unified diff");
   const paths = new Set<string>();
   for (const file of files) {
-    requireArtifactPath(file.path);
-    if (file.oldPath) requireArtifactPath(file.oldPath);
-    if (file.newPath) requireArtifactPath(file.newPath);
-    if (paths.has(file.path)) throw new ArtifactError("Patch repeats a file");
+    requireDocPath(file.path);
+    if (file.oldPath) requireDocPath(file.oldPath);
+    if (file.newPath) requireDocPath(file.newPath);
+    if (paths.has(file.path)) throw new DocError("Patch repeats a file");
     paths.add(file.path);
     let remainingOld = 0;
     let remainingNew = 0;
@@ -25,8 +25,7 @@ export function validateStoredPatch(raw: string): DiffFileChange[] {
     let newEnd = 0;
     for (const row of file.lines) {
       if (row.type === "hunk") {
-        if (remainingOld || remainingNew)
-          throw new ArtifactError("Patch contains a truncated hunk");
+        if (remainingOld || remainingNew) throw new DocError("Patch contains a truncated hunk");
         const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row.text)!;
         const [oldStart, oldCount, newStart, newCount] = [
           header[1],
@@ -43,7 +42,7 @@ export function validateStoredPatch(raw: string): DiffFileChange[] {
           (oldCount > 0 && oldStart < 1) ||
           (newCount > 0 && newStart < 1)
         ) {
-          throw new ArtifactError("Patch contains invalid or overlapping hunk ranges");
+          throw new DocError("Patch contains invalid or overlapping hunk ranges");
         }
         oldEnd = oldStart + oldCount;
         newEnd = newStart + newCount;
@@ -53,10 +52,10 @@ export function validateStoredPatch(raw: string): DiffFileChange[] {
         if (row.oldLine !== null) remainingOld--;
         if (row.newLine !== null) remainingNew--;
         if (remainingOld < 0 || remainingNew < 0)
-          throw new ArtifactError("Patch hunk exceeds its declared range");
+          throw new DocError("Patch hunk exceeds its declared range");
       }
     }
-    if (remainingOld || remainingNew) throw new ArtifactError("Patch contains a truncated hunk");
+    if (remainingOld || remainingNew) throw new DocError("Patch contains a truncated hunk");
   }
   // The display parser tolerates legacy input. New publications cannot quietly
   // lose malformed hunk lines that parser would skip.
@@ -70,7 +69,7 @@ export function validateStoredPatch(raw: string): DiffFileChange[] {
     }
     if (line.startsWith("@@")) {
       if (!/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(line))
-        throw new ArtifactError("Invalid patch hunk header");
+        throw new DocError("Invalid patch hunk header");
       inHunk = true;
     } else if (
       inHunk &&
@@ -78,14 +77,14 @@ export function validateStoredPatch(raw: string): DiffFileChange[] {
       !/^[ +-]/.test(line) &&
       line !== "\\ No newline at end of file"
     ) {
-      throw new ArtifactError("Invalid patch hunk row");
+      throw new DocError("Invalid patch hunk row");
     }
   }
   if (
     !files.some((file) => file.lines.length || file.binary || file.status !== "modified") &&
     !/^old mode \d+\nnew mode \d+$/m.test(raw)
   ) {
-    throw new ArtifactError("Patch contains no changes");
+    throw new DocError("Patch contains no changes");
   }
   return files;
 }

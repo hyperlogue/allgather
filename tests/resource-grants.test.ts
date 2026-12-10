@@ -206,18 +206,18 @@ test("machine grants alone gate sessions and are rechecked before command dispat
   }
 });
 
-test("artifact search and raw HTTP reads cannot escape resource grants or concurrent request contexts", async () => {
+test("doc search and raw HTTP reads cannot escape resource grants or concurrent request contexts", async () => {
   const f = await setup();
   try {
-    const artifacts = [];
+    const docs = [];
     for (const project of [f.a.id, f.b.id, null]) {
-      const artifact = await f.write("docs_create", {
+      const doc = await f.write("docs_create", {
         kind: "html",
         title: project === f.a.id ? "Shared visible" : "Shared private",
         project_id: project,
       });
       await f.write("docs_publish", {
-        artifact_id: artifact.id,
+        doc_id: doc.id,
         expected_seq: 0,
         content: {
           kind: "html",
@@ -230,7 +230,7 @@ test("artifact search and raw HTTP reads cannot escape resource grants or concur
           ],
         },
       });
-      artifacts.push(artifact);
+      docs.push(doc);
     }
     const first = await f.agent({ project_ids: [f.a.id], machine_ids: [], unassigned: false });
     const second = await f.agent({ project_ids: [f.b.id], machine_ids: [], unassigned: false });
@@ -238,17 +238,16 @@ test("artifact search and raw HTTP reads cannot escape resource grants or concur
       f.call("docs_search", { query: "Shared", limit: 1 }, first.p),
       f.call("docs_search", { query: "Shared", limit: 1 }, second.p),
     ]);
-    expect(JSON.stringify(left)).not.toContain(artifacts[1].id);
-    expect(JSON.stringify(right)).not.toContain(artifacts[0].id);
+    expect(JSON.stringify(left)).not.toContain(docs[1].id);
+    expect(JSON.stringify(right)).not.toContain(docs[0].id);
     const list = await f.call("docs_list", { limit: 1 }, first.p);
     expect(list.total).toBe(1);
-    expect(list.items[0].id).toBe(artifacts[0].id);
-    expect((await first.request(`/api/docs/${artifacts[1].id}`)).status).toBe(403);
+    expect(list.items[0].id).toBe(docs[0].id);
+    expect((await first.request(`/api/docs/${docs[1].id}`)).status).toBe(403);
     expect(
-      (await first.request(`/api/docs/${artifacts[1].id}/versions/1/source?path=index.html`))
-        .status,
+      (await first.request(`/api/docs/${docs[1].id}/versions/1/source?path=index.html`)).status,
     ).toBe(403);
-    expect((await first.request(`/api/docs/${artifacts[0].id}`)).status).toBe(200);
+    expect((await first.request(`/api/docs/${docs[0].id}`)).status).toBe(200);
     expect((await first.request("/api/backup")).status).toBe(403);
     expect((await first.request("/api/clients")).status).toBe(403);
     expect((await first.request("/api/tower/credentials")).status).toBe(403);
@@ -256,7 +255,7 @@ test("artifact search and raw HTTP reads cannot escape resource grants or concur
     expect((await first.request("/api/library-summary")).status).toBe(403);
     const reader = { ...first.p, scopes: ["docs:read"] } as Principal;
     await expect(
-      f.write("docs_edit", { artifact_id: artifacts[0].id, input: { title: "No" } }, reader),
+      f.write("docs_edit", { doc_id: docs[0].id, input: { title: "No" } }, reader),
     ).rejects.toMatchObject({ code: "forbidden" });
   } finally {
     f.close();
@@ -371,7 +370,7 @@ test("agent contributions inherit their task project without an Unassigned grant
       "docs:publish",
       "sessions:read",
     ]);
-    const artifact = await f.write(
+    const doc = await f.write(
       "docs_create",
       {
         kind: "html",
@@ -382,7 +381,7 @@ test("agent contributions inherit their task project without an Unassigned grant
       },
       p,
     );
-    expect(artifact.projectId).toBe(f.a.id);
+    expect(doc.projectId).toBe(f.a.id);
     expect(f.w.sessions.get("project-agent").project_ids).toEqual([f.a.id]);
     await f.write("sessions_declare", { target_session_id: "other-agent", project_id: f.b.id });
     await f.write(

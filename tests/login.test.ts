@@ -215,7 +215,7 @@ test("CLI administrative access requires browser-selected scopes and re-pairing 
       ["machine", "create", "--name", "Denied machine"],
       ["storage", "get"],
       ["audit", "list"],
-      ["artifact", "gc"],
+      ["doc", "gc"],
       repository,
     ]) {
       const denied = await invoke(...args);

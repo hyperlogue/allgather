@@ -1,14 +1,10 @@
 import { createHash } from "node:crypto";
-import {
-  ArtifactError,
-  requireArtifactPath,
-  requireSequence,
-} from "../shared/artifact-validation.ts";
-import { type ArtifactPreviewContext, artifactMediaKind } from "../shared/artifacts.ts";
-import { matchesEntityTag } from "./artifact-http.ts";
-import { artifactResourceResponse } from "./artifact-resources.ts";
-import type { ArtifactStore } from "./artifact-store.ts";
+import { DocError, requireDocPath, requireSequence } from "../shared/doc-validation.ts";
+import { type DocPreviewContext, docMediaKind } from "../shared/docs.ts";
 import { acceptsGzip, gzipBody } from "./compress.ts";
+import { matchesEntityTag } from "./doc-http.ts";
+import { docResourceResponse } from "./doc-resources.ts";
+import type { DocStore } from "./doc-store.ts";
 import { HTML_TEMPLATE_REVISION, HtmlTemplates } from "./html-preview.ts";
 import {
   PreviewContexts,
@@ -38,7 +34,7 @@ const closedHeaders = {
 const frameRequest = (request: Request) =>
   ["iframe", "frame"].includes(request.headers.get("sec-fetch-dest") ?? "");
 
-// Each artifact has its own origin. This host serves that origin's published
+// Each doc has its own origin. This host serves that origin's published
 // bytes and review support, authorized by a cookie the application granted.
 // It has no application routes, upstream fetch, repo, filesystem path, or shell.
 export class PreviewHost {
@@ -46,34 +42,34 @@ export class PreviewHost {
   private readonly templates = new HtmlTemplates();
   private script: { source: string; path: string } | null = null;
   constructor(
-    private readonly artifacts: ArtifactStore,
+    private readonly docs: DocStore,
     private readonly support: PreviewSupport,
     now?: () => number,
   ) {
-    this.contexts = new PreviewContexts(artifacts, now);
+    this.contexts = new PreviewContexts(docs, now);
   }
   configure(origins: PreviewOrigins): void {
     this.contexts.configure(origins);
   }
   create(
-    artifactId: string,
+    docId: string,
     seq: number,
     path: string,
     applicationOrigin: string,
     network?: unknown,
-  ): ArtifactPreviewContext {
-    return this.contexts.create(artifactId, seq, path, applicationOrigin, network);
+  ): DocPreviewContext {
+    return this.contexts.create(docId, seq, path, applicationOrigin, network);
   }
-  revokeArtifact(id: string): void {
-    this.contexts.revokeArtifact(id);
+  revokeDoc(id: string): void {
+    this.contexts.revokeDoc(id);
   }
   close(): void {
     this.contexts.close();
   }
 
   private denied(request: Request, error: unknown): Response {
-    const status = error instanceof ArtifactError ? error.status : 500;
-    const message = error instanceof ArtifactError ? error.message : "Preview request failed";
+    const status = error instanceof DocError ? error.status : 500;
+    const message = error instanceof DocError ? error.message : "Preview request failed";
     if (status === 401 && frameRequest(request))
       return new Response(
         `<!doctype html><meta charset="utf-8"><title>AllGather preview</title><p>${message}</p><script>${UNAUTHORIZED_SCRIPT}</script>`,
@@ -101,20 +97,17 @@ export class PreviewHost {
       return new Response(null, { status: 405, headers: { ...closedHeaders, allow: "GET, HEAD" } });
     const destination = request.headers.get("sec-fetch-dest");
     if (destination === "document")
-      return this.denied(
-        request,
-        new ArtifactError("Open this doc from AllGather to render it.", 403),
-      );
+      return this.denied(request, new DocError("Open this doc from AllGather to render it.", 403));
     if (request.headers.get("service-worker") === "script" || destination === "serviceworker")
       return this.denied(
         request,
-        new ArtifactError("Service workers are unavailable in doc previews", 403),
+        new DocError("Service workers are unavailable in doc previews", 403),
       );
     const url = new URL(request.url);
     if (url.pathname === "/r3/enter") {
       try {
         if (!frameRequest(request) && destination !== null)
-          throw new ArtifactError("Preview sessions start in the workspace frame", 403);
+          throw new DocError("Preview sessions start in the workspace frame", 403);
         const { next, cookie } = this.contexts.enter(request);
         return new Response(null, {
           status: 302,
@@ -129,7 +122,7 @@ export class PreviewHost {
       grant = this.contexts.forRequest(request);
       const site = request.headers.get("sec-fetch-site");
       if (site && site !== "same-origin" && !frameRequest(request))
-        throw new ArtifactError("Published files are readable only from their own origin", 403);
+        throw new DocError("Published files are readable only from their own origin", 403);
     } catch (error) {
       return this.denied(request, error);
     }
@@ -157,10 +150,10 @@ export class PreviewHost {
       const headers = previewPolicy(base);
       headers.set("content-type", "text/plain; charset=utf-8");
       headers.set("cache-control", "no-store");
-      return new Response(
-        error instanceof ArtifactError ? error.message : "Preview request failed",
-        { status: error instanceof ArtifactError ? error.status : 500, headers },
-      );
+      return new Response(error instanceof DocError ? error.message : "Preview request failed", {
+        status: error instanceof DocError ? error.status : 500,
+        headers,
+      });
     }
   }
 
@@ -206,7 +199,7 @@ export class PreviewHost {
       try {
         filePath = decodeURIComponent(match[2] ?? "");
       } catch {
-        throw new ArtifactError("Published resource not found", 404);
+        throw new DocError("Published resource not found", 404);
       }
       return { seq: requireSequence(Number(match[1])), filePath };
     };
@@ -237,7 +230,7 @@ export class PreviewHost {
     }
     const gate = versioned("/r3/gate");
     if (gate) {
-      this.artifacts.version(grant.artifactId, gate.seq);
+      this.docs.version(grant.docId, gate.seq);
       const scope = this.contexts.scope(grant, gate.seq, "");
       return {
         scope,
@@ -248,13 +241,13 @@ export class PreviewHost {
     }
     const mediaDocument = versioned("/r3/media");
     if (mediaDocument) {
-      const filePath = requireArtifactPath(mediaDocument.filePath);
-      const file = this.artifacts.file(grant.artifactId, mediaDocument.seq, filePath);
-      const kind = artifactMediaKind(file.mediaType);
+      const filePath = requireDocPath(mediaDocument.filePath);
+      const file = this.docs.file(grant.docId, mediaDocument.seq, filePath);
+      const kind = docMediaKind(file.mediaType);
       if (!kind) return { response: plain("Media resource not found", 404) };
       const scope = this.contexts.scope(grant, mediaDocument.seq, filePath, true);
       const tag = kind === "image" ? "img" : kind;
-      // SVG bytes are an image resource on the artifact origin, never inline
+      // SVG bytes are an image resource on the doc origin, never inline
       // markup or an application-origin blob document.
       const src = previewFileUrl(scope, filePath)
         .replaceAll("&", "&amp;")
@@ -276,20 +269,20 @@ export class PreviewHost {
     if (!published) return { response: plain("Published resource not found", 404) };
     let filePath: string;
     try {
-      filePath = requireArtifactPath(published.filePath);
+      filePath = requireDocPath(published.filePath);
     } catch {
       return { response: plain("Published resource not found", 404) };
     }
-    const file = this.artifacts.file(grant.artifactId, published.seq, filePath);
+    const file = this.docs.file(grant.docId, published.seq, filePath);
     const scope = this.contexts.scope(grant, published.seq, filePath);
     const html =
       frameRequest(request) &&
       (!!file.renderedHash || file.mediaType.split(";")[0] === "text/html");
     if (!html) {
-      const response = await artifactResourceResponse(
-        this.artifacts,
+      const response = await docResourceResponse(
+        this.docs,
         request,
-        grant.artifactId,
+        grant.docId,
         published.seq,
         filePath,
         { inline: true },
@@ -320,7 +313,7 @@ export class PreviewHost {
     if (request.method === "HEAD") return { scope, response: new Response(null, { headers }) };
     const template = await this.templates.get(
       `${rendered ? "rendered" : "html"}:${file.renderedHash ?? file.hash}`,
-      () => this.artifacts.resource(grant.artifactId, published.seq, filePath, rendered).read(),
+      () => this.docs.resource(grant.docId, published.seq, filePath, rendered).read(),
       rendered ? "last" : "first",
     );
     return {

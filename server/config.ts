@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { trashTtlDays } from "./artifact-usage.ts";
+import { trashTtlDays } from "./doc-usage.ts";
 import { type GatewayConfig, gatewayListSchema } from "./gateway-config.ts";
 import { defaultPrivateNetworks, networks } from "./network.ts";
 
@@ -44,7 +44,7 @@ function origin(value: string, name: string) {
 const localName = (host: string) => host === "localhost" || host.endsWith(".localhost");
 const related = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 
-export function artifactHostPattern(value: string) {
+export function docHostPattern(value: string) {
   const match = /^(https?):\/\/\*\.([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?\/?$/.exec(value);
   if (!match)
     throw new Error("Doc URL must be a wildcard origin such as https://*.docs.example.com");
@@ -56,8 +56,8 @@ export function artifactHostPattern(value: string) {
   if (port !== undefined) portNumber(Number(port), "Doc URL port");
   return { scheme, base, port, origin: `${scheme}://*.${base}${port ? `:${port}` : ""}` };
 }
-export function artifactHostLabel(pattern: string, host: string): string | null {
-  const { base, port, scheme } = artifactHostPattern(pattern);
+export function docHostLabel(pattern: string, host: string): string | null {
+  const { base, port, scheme } = docHostPattern(pattern);
   const standard = scheme === "https" ? "443" : "80";
   const match = /^([a-z0-9-]+)\.(.+?)(?::(\d+))?$/.exec(host.toLowerCase());
   if (!match || match[2] !== base) return null;
@@ -75,7 +75,7 @@ function docUrl(value: string | undefined, owner: string, mcp: string | null) {
       );
     return `http://*.doc.localhost${ownerUrl.port ? `:${ownerUrl.port}` : ""}`;
   }
-  const pattern = artifactHostPattern(value);
+  const pattern = docHostPattern(value);
   for (const [name, url] of [
     ["owner", owner],
     ["MCP", mcp],
@@ -147,11 +147,7 @@ export function config(
     overrides.mcpHostname ?? env.ALLGATHER_MCP_BIND ?? saved.mcpHostname ?? "127.0.0.1";
   if (mcpUrl && mcpUrl === ownerUrl && new URL(mcpUrl).port !== "0")
     throw new Error("Owner and public MCP origins must differ");
-  const artifacts = docUrl(
-    overrides.docUrl ?? env.ALLGATHER_DOC_URL ?? saved.docUrl,
-    ownerUrl,
-    mcpUrl,
-  );
+  const docs = docUrl(overrides.docUrl ?? env.ALLGATHER_DOC_URL ?? saved.docUrl, ownerUrl, mcpUrl);
   if (
     mcpUrl &&
     !["localhost", "127.0.0.1", "::1"].includes(mcpHostname) &&
@@ -211,7 +207,7 @@ export function config(
     hostname,
     port,
     ownerUrl,
-    docUrl: artifacts,
+    docUrl: docs,
     mcpUrl,
     mcpPort,
     mcpHostname,

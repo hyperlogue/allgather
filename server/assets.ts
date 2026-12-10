@@ -21,7 +21,7 @@ async function buildAssets(bundle: HTMLBundle) {
       target: "browser",
       minify: true,
       define: { "process.env.NODE_ENV": '"production"' },
-      plugins: bundle.index.endsWith("artifact.html")
+      plugins: bundle.index.endsWith("doc.html")
         ? [(await import("bun-plugin-tailwind")).default]
         : [],
     });

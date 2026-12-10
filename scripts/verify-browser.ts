@@ -146,8 +146,8 @@ try {
     const op=async(name,input)=>{const r=await fetch('/api/operations/'+name,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operation_key:crypto.randomUUID(),...input})});const data=await r.json();if(!r.ok)throw new Error(JSON.stringify(data));return data.result;};
     const a=await op('docs_create',{kind:'page',title:'Deleted fixture review'});
     await op('links_add',{source_id:${JSON.stringify(taskForContext.id)},target_id:a.id,type:'relates_to'});
-    await op('docs_trash',{artifact_id:a.id});
-    await op('docs_delete',{artifact_id:a.id});
+    await op('docs_trash',{doc_id:a.id});
+    await op('docs_delete',{doc_id:a.id});
   })()`);
   await b.until(`!!document.querySelector('.context-row button')`);
   await b.evaluate(`document.querySelector('.context-row button').click()`);
@@ -157,7 +157,7 @@ try {
   await b.until(`document.querySelector('dialog')?.textContent.includes('content is unavailable')`);
   if (
     await b.evaluate<boolean>(
-      `[...document.querySelectorAll('dialog a')].some(a=>a.textContent.includes('Open artifact'))`,
+      `[...document.querySelectorAll('dialog a')].some(a=>a.textContent.includes('Open doc'))`,
     )
   )
     throw new Error("Deleted graph node still has a live content link");
@@ -525,7 +525,7 @@ try {
   await field("Connection name", "Approved browser agent", ".mcp-pairing");
   const defaults = await b.evaluate(`(() => {
     const selected = text => Array.from(document.querySelectorAll('.mcp-pairing .permission-choice')).find(e => e.textContent.includes(text))?.querySelector('input')?.checked;
-    return selected('Read machines') && selected('Read retained') && selected('Read artifacts') && document.querySelector('.mcp-pairing [aria-label="Launch a coding agent on a machine"]')?.value==='approval' && document.querySelector('.mcp-pairing [aria-label="Send work to a running coding agent"]')?.value==='approval';
+    return selected('Read machines') && selected('Read retained') && selected('Read docs') && document.querySelector('.mcp-pairing [aria-label="Launch a coding agent on a machine"]')?.value==='approval' && document.querySelector('.mcp-pairing [aria-label="Send work to a running coding agent"]')?.value==='approval';
   })()`);
   if (!defaults) throw new Error("Pairing defaults grant unexpected permissions");
   await b.evaluate(`(() => {

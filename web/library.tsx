@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Artifact, ArtifactDetail } from "../shared/artifacts.ts";
 import type { Page } from "../shared/contracts.ts";
+import type { Doc, DocDetail } from "../shared/docs.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog, ContextLink } from "./context.tsx";
@@ -41,7 +41,7 @@ function NewPage({
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            const doc = await call<Artifact>("docs_create", {
+            const doc = await call<Doc>("docs_create", {
               kind: "page",
               project_id: project || undefined,
               tags: branch ? [branch] : [],
@@ -65,14 +65,14 @@ function NewPage({
     </Dialog>
   );
 }
-function TagEditor({ doc, update }: { doc: Artifact; update: (doc: Artifact) => void }) {
+function TagEditor({ doc, update }: { doc: Doc; update: (doc: Doc) => void }) {
   const [tag, setTag] = useState("");
   const { busy, error, run } = useAction();
   const assign = (name: string, assigned: boolean) =>
     run(async () => {
       update(
-        await call<Artifact>("docs_tag", {
-          artifact_id: doc.id,
+        await call<Doc>("docs_tag", {
+          doc_id: doc.id,
           tag: name,
           assigned,
           operation_key: crypto.randomUUID(),
@@ -124,14 +124,14 @@ function TagEditor({ doc, update }: { doc: Artifact; update: (doc: Artifact) => 
     </details>
   );
 }
-const artifactStates: readonly (readonly [string, string])[] = [
+const docStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
 ];
 export function LibraryView({ scope, changed }: { scope: string[]; changed: () => void }) {
   const refresh = useLive({ normal: ["docs"] });
   const project = singleProject(scope);
-  const [page, setPage] = useState<Page<Artifact>>({ items: [], total: 0, next_cursor: null }),
+  const [page, setPage] = useState<Page<Doc>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),
     [branch, setBranch] = useState(() => routeParams().get("tag") ?? ""),
     [untagged, setUntagged] = useState(() => routeParams().has("untagged")),
@@ -139,7 +139,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     [branches, setBranches] = useState<TagBranch[]>([]),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(() => routeParams().get("doc") ?? ""),
-    [detail, setDetail] = useState<ArtifactDetail | null>(null),
+    [detail, setDetail] = useState<DocDetail | null>(null),
     [create, setCreate] = useState(false),
     [context, setContext] = useState(false),
     [cursor, setCursor] = useState(0),
@@ -198,14 +198,14 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     let live = true;
     const filters = { tag: branch || undefined, untagged, tag_prefix: prefix || undefined };
     const request = query
-      ? call<{ artifacts: Artifact[]; total: number; nextOffset: number | null }>("docs_search", {
+      ? call<{ docs: Doc[]; total: number; nextOffset: number | null }>("docs_search", {
           query,
           ...filters,
           ...scopeFilter(scope),
           state,
           cursor,
-        }).then((r) => ({ items: r.artifacts, total: r.total, next_cursor: r.nextOffset }))
-      : call<Page<Artifact>>("docs_list", { ...scopeFilter(scope), ...filters, state, cursor });
+        }).then((r) => ({ items: r.docs, total: r.total, next_cursor: r.nextOffset }))
+      : call<Page<Doc>>("docs_list", { ...scopeFilter(scope), ...filters, state, cursor });
     void request
       .then((p) => {
         if (live) {
@@ -222,7 +222,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   useEffect(() => {
     let live = true;
     if (selected)
-      void call<ArtifactDetail>("docs_get", { artifact_id: selected })
+      void call<DocDetail>("docs_get", { doc_id: selected })
         .then((a) => live && setDetail(a))
         .catch((e) => live && setError(e.message));
     else setDetail(null);
@@ -233,7 +233,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   useEffect(() => {
     const listener = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === "allgather-artifact-open" && typeof e.data.id === "string") {
+      if (e.data?.type === "allgather-doc-open" && typeof e.data.id === "string") {
         const { id, version } = e.data;
         updateRoute((route) => {
           route.set("view", "library");
@@ -244,11 +244,11 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
         setSelected(e.data.id);
         changed();
       } else if (e.data?.id === selected) {
-        if (e.data.type === "allgather-artifact-deleted") {
+        if (e.data.type === "allgather-doc-deleted") {
           back();
           changed();
-        } else if (e.data.type === "allgather-artifact-library") back();
-        else if (e.data.type === "allgather-artifact-context") setContext(true);
+        } else if (e.data.type === "allgather-doc-library") back();
+        else if (e.data.type === "allgather-doc-context") setContext(true);
       }
     };
     window.addEventListener("message", listener);
@@ -266,7 +266,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   };
   if (selected)
     return (
-      <div className="artifact-workspace">
+      <div className="doc-workspace">
         <ErrorText>{error}</ErrorText>
         {detail?.id === selected && (
           <TagEditor
@@ -281,7 +281,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
           ref={frame}
           title="Document workspace"
           src={`${docHref(selected)}${routeParams().has("version") ? `?version=${encodeURIComponent(routeParams().get("version") ?? "")}` : ""}`}
-          className="artifact-frame"
+          className="doc-frame"
         />
         {context && <ContextDialog id={selected} close={() => setContext(false)} />}
       </div>
@@ -301,7 +301,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
       <div className="task-toolbar library-toolbar">
         <Segmented
           label="Document state"
-          options={artifactStates}
+          options={docStates}
           value={state}
           change={(v) => {
             setState(v);
@@ -357,13 +357,13 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
           </>
         )}
       </nav>
-      <section className="artifact-list" aria-label="Documents">
+      <section className="doc-list" aria-label="Documents">
         {page.items.map((a) => (
-          <button type="button" className="artifact-row" key={a.id} onClick={() => opened(a.id)}>
-            <span className={`artifact-kind ${a.kind}`} aria-hidden="true">
+          <button type="button" className="doc-row" key={a.id} onClick={() => opened(a.id)}>
+            <span className={`doc-kind ${a.kind}`} aria-hidden="true">
               <Icon name={a.kind === "page" ? "edit" : a.kind} />
             </span>
-            <span className="artifact-row-main">
+            <span className="doc-row-main">
               <strong>{a.title ?? a.id}</strong>
               <small>
                 {a.tags?.map((t) => (

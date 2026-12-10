@@ -1,17 +1,17 @@
-import { PUBLICATION_LIMITS, UPLOAD_LIMITS } from "../shared/artifact-limits.ts";
+import { PUBLICATION_LIMITS, UPLOAD_LIMITS } from "../shared/doc-limits.ts";
 import {
-  ArtifactError,
   canonicalJson,
+  DocError,
   jsonObject,
   optionalText,
   requireActor,
-  requireArtifactPath,
+  requireDocPath,
   requireMediaType,
   requireObject,
   requireSequence,
   requireString,
-} from "../shared/artifact-validation.ts";
-import type { ArtifactActor, ArtifactKind } from "../shared/artifacts.ts";
+} from "../shared/doc-validation.ts";
+import type { DocActor, DocKind } from "../shared/docs.ts";
 import { type BlobStore, hashBytes, type StoredBlob } from "./blobs.ts";
 import { validateStoredPatch } from "./patch-content.ts";
 
@@ -35,11 +35,11 @@ export type PartResolver = (parts: string[]) => Promise<StoredBlob>;
 interface PublicationMetadata {
   expectedSeq: number;
   publicationKey: string;
-  actor: ArtifactActor;
+  actor: DocActor;
   label: string | null;
   summary: string | null;
   provenance: Record<string, unknown>;
-  kind: ArtifactKind;
+  kind: DocKind;
   entrypoint: "index.html" | null;
   patch: string | null;
 }
@@ -68,12 +68,12 @@ export type DocumentRenderer = {
 
 function decodeMarkdown(bytes: Buffer): string {
   if (bytes.byteLength > PUBLICATION_LIMITS.markdownBytes) {
-    throw new ArtifactError("Markdown exceeds the rendering size limit", 413);
+    throw new DocError("Markdown exceeds the rendering size limit", 413);
   }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new ArtifactError("Markdown must contain valid UTF-8");
+    throw new DocError("Markdown must contain valid UTF-8");
   }
 }
 
@@ -84,45 +84,41 @@ function requireParts(value: unknown): string[] {
     value.length > UPLOAD_LIMITS.parts ||
     value.some((part) => typeof part !== "string" || !/^[0-9a-f]{64}$/.test(part))
   )
-    throw new ArtifactError(
-      `File parts must list 1 to ${UPLOAD_LIMITS.parts} uploaded SHA-256 hashes`,
-    );
+    throw new DocError(`File parts must list 1 to ${UPLOAD_LIMITS.parts} uploaded SHA-256 hashes`);
   if (new Set(value).size !== value.length)
-    throw new ArtifactError("A file cannot list the same part twice");
+    throw new DocError("A file cannot list the same part twice");
   return value;
 }
 
 function planFile(value: unknown, stagedSizes?: StagedSizes): PlannedFile {
   const file = requireObject(value, "File");
-  const path = requireArtifactPath(file.path);
+  const path = requireDocPath(file.path);
   const mediaType = requireMediaType(file.mediaType);
   if (file.parts !== undefined) {
-    if (file.base64 !== undefined)
-      throw new ArtifactError("A file takes base64 or parts, not both");
+    if (file.base64 !== undefined) throw new DocError("A file takes base64 or parts, not both");
     const parts = requireParts(file.parts);
-    if (!stagedSizes) throw new ArtifactError("Uploaded parts are not available here");
+    if (!stagedSizes) throw new DocError("Uploaded parts are not available here");
     const sizes = stagedSizes(parts);
     if (sizes.slice(0, -1).some((size) => size < UPLOAD_LIMITS.minPartBytes))
-      throw new ArtifactError(
+      throw new DocError(
         `Every part except the last must hold at least ${UPLOAD_LIMITS.minPartBytes} bytes`,
       );
     const byteLength = sizes.reduce((sum, size) => sum + size, 0);
     if (byteLength > PUBLICATION_LIMITS.fileBytes)
-      throw new ArtifactError("File exceeds the publication size limit", 413);
+      throw new DocError("File exceeds the publication size limit", 413);
     return { path, mediaType, byteLength, bytes: null, parts };
   }
   if (typeof file.base64 !== "string")
-    throw new ArtifactError("File bytes must be base64 text or uploaded parts");
+    throw new DocError("File bytes must be base64 text or uploaded parts");
   if (file.base64.length > Math.ceil(PUBLICATION_LIMITS.fileBytes / 3) * 4) {
-    throw new ArtifactError("File exceeds the publication size limit", 413);
+    throw new DocError("File exceeds the publication size limit", 413);
   }
   // Buffer's decoder is deliberately forgiving. The wire contract is not:
   // reject truncation, skipped garbage and noncanonical padding bits.
   const bytes = Buffer.from(file.base64, "base64");
-  if (bytes.toString("base64") !== file.base64)
-    throw new ArtifactError("Invalid base64 file bytes");
+  if (bytes.toString("base64") !== file.base64) throw new DocError("Invalid base64 file bytes");
   if (bytes.byteLength > PUBLICATION_LIMITS.fileBytes) {
-    throw new ArtifactError("File exceeds the publication size limit", 413);
+    throw new DocError("File exceeds the publication size limit", 413);
   }
   return { path, mediaType, byteLength: bytes.byteLength, bytes, parts: null };
 }
@@ -145,19 +141,19 @@ export function planPublication(
   if (content.kind === "diff") {
     const patch = requireString(content.patch, "Patch", PUBLICATION_LIMITS.patchBytes);
     if (Buffer.byteLength(patch) > PUBLICATION_LIMITS.patchBytes) {
-      throw new ArtifactError("Patch exceeds the publication size limit", 413);
+      throw new DocError("Patch exceeds the publication size limit", 413);
     }
     validateStoredPatch(patch);
     return { ...metadata, kind: "diff", patch, entrypoint: null, files: [] };
   }
   if (content.kind !== "files" && content.kind !== "html") {
-    throw new ArtifactError("Publication kind must be files, html, or diff");
+    throw new DocError("Publication kind must be files, html, or diff");
   }
   if (!Array.isArray(content.files) || !content.files.length) {
-    throw new ArtifactError("A directory publication must contain at least one file");
+    throw new DocError("A directory publication must contain at least one file");
   }
   if (content.files.length > directoryLimits.files) {
-    throw new ArtifactError("Publication contains too many files", 413);
+    throw new DocError("Publication contains too many files", 413);
   }
   let total = 0;
   const files: PlannedFile[] = [];
@@ -165,11 +161,11 @@ export function planPublication(
     const file = planFile(input, stagedSizes);
     total += file.byteLength;
     if (total > directoryLimits.totalBytes) {
-      throw new ArtifactError("Publication exceeds the total size limit", 413);
+      throw new DocError("Publication exceeds the total size limit", 413);
     }
     if (/\.(md|markdown)$/i.test(file.path)) {
       if (file.byteLength > PUBLICATION_LIMITS.markdownBytes)
-        throw new ArtifactError("Markdown exceeds the rendering size limit", 413);
+        throw new DocError("Markdown exceeds the rendering size limit", 413);
       if (file.bytes) decodeMarkdown(file.bytes);
     }
     files.push(file);
@@ -177,27 +173,27 @@ export function planPublication(
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const paths = new Set<string>();
   for (const file of files) {
-    if (paths.has(file.path)) throw new ArtifactError("Duplicate file path in publication");
+    if (paths.has(file.path)) throw new DocError("Duplicate file path in publication");
     const parts = file.path.split("/");
     for (let i = 1; i < parts.length; i++) {
       if (paths.has(parts.slice(0, i).join("/"))) {
-        throw new ArtifactError("A publication path cannot be both a file and a directory");
+        throw new DocError("A publication path cannot be both a file and a directory");
       }
     }
     paths.add(file.path);
   }
   let entrypoint: "index.html" | null = null;
   if (content.kind === "files") {
-    if (content.entrypoint !== undefined) throw new ArtifactError("Files docs have no entrypoint");
+    if (content.entrypoint !== undefined) throw new DocError("Files docs have no entrypoint");
   } else {
     if (!paths.has("index.html"))
-      throw new ArtifactError("HTML requires a root index.html; publish Markdown as a files doc");
+      throw new DocError("HTML requires a root index.html; publish Markdown as a files doc");
     if (content.entrypoint !== undefined)
-      throw new ArtifactError("HTML entrypoint is selected automatically; omit entrypoint");
+      throw new DocError("HTML entrypoint is selected automatically; omit entrypoint");
     entrypoint = "index.html";
     const index = files.find((file) => file.path === entrypoint)!;
     if (index.mediaType.split(";")[0] !== "text/html") {
-      throw new ArtifactError("index.html must have the text/html media type");
+      throw new DocError("index.html must have the text/html media type");
     }
   }
   return { ...metadata, kind: content.kind, entrypoint, patch: null, files };
@@ -244,7 +240,7 @@ export async function validatePublication(
   directoryLimits: { files: number; totalBytes: number } = PUBLICATION_LIMITS,
 ): Promise<ValidatedPublication> {
   return completePublication(planPublication(value, directoryLimits), () => {
-    throw new ArtifactError("Uploaded parts are not available here");
+    throw new DocError("Uploaded parts are not available here");
   });
 }
 

@@ -1,0 +1,26 @@
+import { DocClient } from "../../shared/doc-client.ts";
+import type { ThemeStyle } from "../../shared/doc-presentation.ts";
+import { applicationFetch } from "./application-fetch.ts";
+import { draftImages } from "./attachment-drafts.ts";
+
+// The doc workspace uses Allgather's owner session. Preserve cache epochs
+// across the request so a concurrent logout cannot reactivate private content.
+export async function loadBoot(): Promise<{ needsAuth: boolean }> {
+  const imageEpoch = await draftImages.epoch();
+  const response = await applicationFetch("/api/boot");
+  if (response.status === 401) {
+    await draftImages.clear();
+    return { needsAuth: true };
+  }
+  if (!response.ok) throw new Error(`GET /api/boot → ${response.status}`);
+  await draftImages.resume(imageEpoch);
+  return { needsAuth: false };
+}
+
+export const api = {
+  themeStyle: (theme?: string) =>
+    new DocClient({ url: location.origin, fetch: applicationFetch }).json<ThemeStyle>(
+      "GET",
+      `/api/theme-style${theme ? `?${new URLSearchParams({ theme })}` : ""}`,
+    ),
+};

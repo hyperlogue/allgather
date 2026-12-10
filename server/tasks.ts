@@ -175,7 +175,7 @@ export class Tasks {
     if (a.review_version_id) {
       const version = this.w.graph.entity(String(a.review_version_id));
       this.w.access.require(this.w.graph.canRead(version, this.w.principal));
-      if (version.kind !== "artifact_version")
+      if (version.kind !== "doc_version")
         throw new AppError("invalid_review_version", "Choose a saved document version");
       projectId ??= version.project_id ?? undefined;
       labels = [...new Set([...(labels ?? []), "review"])].sort();

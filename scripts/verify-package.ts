@@ -127,7 +127,7 @@ try {
   const completed = await invoke("task", "resolve", task.id);
   if (completed.status !== "closed" || !completed.is_done)
     throw new Error("Packaged CLI did not complete the task");
-  const artifact = await invoke(
+  const doc = await invoke(
     "doc",
     "create",
     "--kind",
@@ -143,11 +143,11 @@ try {
   );
   const capture = join(directory, "capture");
   mkdirSync(capture);
-  writeFileSync(join(capture, "index.html"), "<h1>Packaged artifact</h1><p>Retained evidence.</p>");
+  writeFileSync(join(capture, "index.html"), "<h1>Packaged doc</h1><p>Retained evidence.</p>");
   await invoke(
     "doc",
     "publish",
-    artifact.id,
+    doc.id,
     "--root",
     capture,
     "--no-listen",
@@ -167,19 +167,18 @@ try {
     project.id,
   );
   await invoke("doc", "snapshot", page.id, "--revision", "0");
-  const source = await fetch(
-    `${origin}/api/docs/${artifact.id}/versions/1/source?path=index.html`,
-    { headers: { authorization: `Bearer ${key}` } },
-  );
+  const source = await fetch(`${origin}/api/docs/${doc.id}/versions/1/source?path=index.html`, {
+    headers: { authorization: `Bearer ${key}` },
+  });
   if (!source.ok) throw new Error(`Packaged source rendering failed: ${await source.text()}`);
   await source.arrayBuffer();
   if (process.env.ALLGATHER_TEST_BROWSER) {
-    const { verifyArtifactBrowser } = await import("./artifact-browser.ts");
-    await verifyArtifactBrowser(
+    const { verifyDocBrowser } = await import("./doc-browser.ts");
+    await verifyDocBrowser(
       process.env.ALLGATHER_TEST_BROWSER,
       origin,
       await fixtureLoginLink(join(directory, "state")),
-      artifact.id,
+      doc.id,
     );
   }
   server.kill("SIGTERM");
@@ -270,7 +269,7 @@ try {
   if ((await daemonCommand("stop")).state !== "stopped") throw new Error("Packaged stop failed");
   assertStopped(replacementGateway);
   console.log(
-    "Standalone packages passed: HTTP client, offline guide, foreground/background lifecycle, restart, local backup, embedded browser assets, sign-in document, task workflow, artifact capture, and source rendering.",
+    "Standalone packages passed: HTTP client, offline guide, foreground/background lifecycle, restart, local backup, embedded browser assets, sign-in document, task workflow, doc capture, and source rendering.",
   );
 } finally {
   if (server.exitCode === null) server.kill("SIGTERM");

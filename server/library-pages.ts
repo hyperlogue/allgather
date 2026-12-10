@@ -2,10 +2,10 @@ import type { Database } from "bun:sqlite";
 import type { Block, PartialBlock } from "@blocknote/core";
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
 import * as Y from "yjs";
-import type { ArtifactActor } from "../shared/artifacts.ts";
 import { AppError } from "../shared/contracts.ts";
-import type { ArtifactStore } from "./artifact-store.ts";
+import type { DocActor } from "../shared/docs.ts";
 import { hashBytes } from "./blobs.ts";
+import type { DocStore } from "./doc-store.ts";
 
 export type PageEdit =
   | { op: "insert"; block: PartialBlock; after: string | null; parent?: string }
@@ -76,7 +76,7 @@ type Row = { state: Uint8Array; revision: number };
 export class LibraryPages {
   constructor(
     private db: Database,
-    private store: ArtifactStore,
+    private store: DocStore,
     private clock: () => string,
   ) {}
   create(id: string) {
@@ -172,7 +172,7 @@ export class LibraryPages {
       this.db
         .query("UPDATE document_pages SET revision=revision+1,state=? WHERE document_id=?")
         .run(bytes, id);
-      this.db.query("UPDATE artifacts SET updated_at=? WHERE id=?").run(this.clock(), id);
+      this.db.query("UPDATE docs SET updated_at=? WHERE id=?").run(this.clock(), id);
     }
     return {
       revision: row.revision + Number(changed),
@@ -222,7 +222,7 @@ export class LibraryPages {
     this.replace(doc, blocks);
     return this.save(id, row, doc);
   }
-  snapshot(id: string, expected: number, actor: ArtifactActor, key: string, label?: string) {
+  snapshot(id: string, expected: number, actor: DocActor, key: string, label?: string) {
     const row = this.working(id, expected),
       now = this.clock();
     const previous = this.db
@@ -233,19 +233,19 @@ export class LibraryPages {
     if (previous) return this.store.version(id, previous.seq);
     const { seq } = this.db
       .query<{ seq: number }, [string, string]>(
-        "UPDATE artifacts SET next_seq=next_seq+1,updated_at=? WHERE id=? RETURNING next_seq-1 AS seq",
+        "UPDATE docs SET next_seq=next_seq+1,updated_at=? WHERE id=? RETURNING next_seq-1 AS seq",
       )
       .get(now, id)!;
     this.db
       .query(
-        "INSERT INTO artifact_versions(artifact_id,seq,kind,publication_key,content_hash,label,published_by,publisher_session_id,created_at) VALUES(?,?,'page',?,?,?,?,?,?)",
+        "INSERT INTO doc_versions(doc_id,seq,kind,publication_key,content_hash,label,published_by,publisher_session_id,created_at) VALUES(?,?,'page',?,?,?,?,?,?)",
       )
       .run(id, seq, key, hashBytes(row.state), label ?? null, actor.role, actor.sessionId, now);
     this.db
       .query("INSERT INTO page_snapshots VALUES(?,?,?,?)")
       .run(id, seq, row.revision, row.state);
     this.db
-      .query("UPDATE artifact_versions SET published_at=? WHERE artifact_id=? AND seq=?")
+      .query("UPDATE doc_versions SET published_at=? WHERE doc_id=? AND seq=?")
       .run(now, id, seq);
     return this.store.version(id, seq);
   }

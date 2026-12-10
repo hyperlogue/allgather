@@ -1,5 +1,5 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { copyText } from "./artifact/clipboard.ts";
+import { copyText } from "./doc/clipboard.ts";
 
 export function CopyId({ value, children }: { value: string; children?: ReactNode }) {
   const [tip, setTip] = useState<{ left: number; top: number; ok: boolean } | null>(null);

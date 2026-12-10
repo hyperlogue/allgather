@@ -15,7 +15,7 @@ import {
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
-test("deleted threads and artifacts retain both link directions and project access without retaining comment contents", async () => {
+test("deleted threads and docs retain both link directions and project access without retaining comment contents", async () => {
   const dir = mkdtempSync(join(tmpdir(), "allgather-tombstones-")),
     path = join(dir, "db.sqlite");
   let db = openDatabase(path),
@@ -37,8 +37,8 @@ test("deleted threads and artifacts retain both link directions and project acce
       project_id: p.id,
     });
     const thread = await call<{ id: string }>("doc_threads_add", {
-      artifact_id: a.id,
-      input: { body: "private thread body", target: { kind: "artifact" } },
+      doc_id: a.id,
+      input: { body: "private thread body", target: { kind: "doc" } },
     });
     const comment = await call<{ id: string }>("doc_comments_add", {
       thread_id: thread.id,
@@ -71,13 +71,13 @@ test("deleted threads and artifacts retain both link directions and project acce
         { ...reader, resources: { project_ids: [other.id], machine_ids: [], unassigned: false } },
       ),
     ).rejects.toThrow("not granted");
-    await call("docs_trash", { artifact_id: a.id });
-    await call("docs_delete", { artifact_id: a.id });
+    await call("docs_trash", { doc_id: a.id });
+    await call("docs_delete", { doc_id: a.id });
     expect(w.graph.describe(w.graph.entity(a.id))).toMatchObject({
       label: "Review title",
       value: null,
     });
-    await expect(call("docs_get", { artifact_id: a.id })).rejects.toThrow();
+    await expect(call("docs_get", { doc_id: a.id })).rejects.toThrow();
     db.close();
     db = openDatabase(path);
     w = new Workspace(db, undefined, undefined, { dataDir: dir });

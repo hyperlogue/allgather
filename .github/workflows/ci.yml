@@ -65,7 +65,7 @@ jobs:
           bun --no-env-file scripts/verify-design.ts
           bun --no-env-file scripts/verify-project-icons.ts
           bun --no-env-file scripts/verify-cli-pairing.ts dist/allgather
-          bun --no-env-file scripts/verify-artifacts.ts
+          bun --no-env-file scripts/verify-docs.ts
           bun --no-env-file scripts/verify-tower-enrollment.ts
           bun --no-env-file scripts/verify-session-controls.ts
           bun --no-env-file scripts/verify-session-identity.ts

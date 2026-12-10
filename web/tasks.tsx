@@ -531,7 +531,7 @@ function TaskDetail({
             </div>
           </div>
           {!c.related.length && !c.commits.length && (
-            <p className="detail-empty">No linked commits, artifacts, or tasks.</p>
+            <p className="detail-empty">No linked commits, docs, or tasks.</p>
           )}
           {c.related.map((r) => (
             <div className="context-row" key={r.id}>

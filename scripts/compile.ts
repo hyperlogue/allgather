@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { artifactCssPlugin } from "./artifact-css.ts";
+import { docCssPlugin } from "./doc-css.ts";
 
 const root = join(import.meta.dir, "..");
 mkdirSync(join(root, "dist"), { recursive: true });
@@ -10,7 +10,7 @@ for (const server of [false, true]) {
     entrypoints: server
       ? [join(root, "server/cli.ts"), join(root, "server/highlight-worker.ts")]
       : [join(root, "cli/index.ts")],
-    plugins: server ? [await artifactCssPlugin()] : [],
+    plugins: server ? [await docCssPlugin()] : [],
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
     compile: { outfile: join(root, "dist", name) },

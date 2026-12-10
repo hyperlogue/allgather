@@ -10,13 +10,13 @@ import {
 import { join } from "node:path";
 import { documentIdPattern } from "../shared/library.ts";
 import { ACP_ENVELOPE_MAX_BYTES } from "../shared/tower-acp.ts";
-import artifactPage from "../web/artifact.html";
+import docPage from "../web/doc.html";
 import page from "../web/index.html";
 import { createApp, Updates } from "./app.ts";
 import { loadAssets, watchAssets } from "./assets.ts";
 import { Auth } from "./auth.ts";
 import { backupWorkspace } from "./backup.ts";
-import { artifactHostLabel, type Config, config } from "./config.ts";
+import { type Config, config, docHostLabel } from "./config.ts";
 import { startLocalControl } from "./control.ts";
 import { Gateways } from "./gateways.ts";
 import { NativeGit } from "./native-git.ts";
@@ -91,16 +91,16 @@ export async function startServer(overrides: Partial<Config> = {}) {
       new NativeGit(join(settings.dataDir, "git-cache")),
       settings.gitSyncSeconds,
     );
-    const [mainAssets, artifactAssets] = await Promise.all([
+    const [mainAssets, docAssets] = await Promise.all([
       loadAssets(page),
-      loadAssets(artifactPage, (path) => documentIdPattern.test(path.slice(1))),
+      loadAssets(docPage, (path) => documentIdPattern.test(path.slice(1))),
     ]);
     const assets = async (request: Request) => {
       const response = await mainAssets(request);
-      return response.status === 404 ? artifactAssets(request) : response;
+      return response.status === 404 ? docAssets(request) : response;
     };
     if (process.env.ALLGATHER_DEV === "1" && !page.files)
-      unwatchAssets = watchAssets(join(import.meta.dir, "..", "web"), [page, artifactPage]);
+      unwatchAssets = watchAssets(join(import.meta.dir, "..", "web"), [page, docPage]);
     const peers = new WeakMap<Request, string>();
     let app: ReturnType<typeof createApp> | undefined;
     let publicApp: ReturnType<typeof createApp> | undefined;
@@ -112,10 +112,10 @@ export async function startServer(overrides: Partial<Config> = {}) {
       maxRequestBodySize: 200 * 1024 * 1024,
       fetch(request, server) {
         const host = request.headers.get("host") ?? new URL(request.url).host;
-        const artifactHost = artifactHostLabel(settings.docUrl, host) !== null;
+        const docHost = docHostLabel(settings.docUrl, host) !== null;
         const rejected = listenerRejection(
           request,
-          artifactHost ? `http://${host}` : settings.ownerUrl,
+          docHost ? `http://${host}` : settings.ownerUrl,
           "private",
         );
         if (rejected) return rejected;
@@ -123,7 +123,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         if (!ownerNetwork.allowsPrivate(peer))
           return new Response("Private network required", { status: 403 });
         peers.set(request, peer!);
-        if (artifactHost) return workspace.artifacts!.previews.fetch(request);
+        if (docHost) return workspace.docs!.previews.fetch(request);
         if (new URL(request.url).pathname === "/tower") {
           const data = tower?.authenticate(request);
           if (!data) return new Response("Machine authentication required", { status: 401 });
@@ -155,7 +155,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
       settings.ownerUrl = url.origin;
       settings.docUrl = settings.docUrl.replace(/:0$/, `:${settings.port}`);
     }
-    workspace.artifacts?.previews.configure({
+    workspace.docs?.previews.configure({
       docUrl: settings.docUrl,
       applicationOrigin: settings.ownerUrl,
     });
@@ -206,7 +206,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     workspace.approvals.recover();
     upstream.start();
     workspace.transcripts.start();
-    workspace.artifacts?.start();
+    workspace.docs?.start();
     let closing: Promise<void> | undefined;
     const stop = () =>
       (closing ??= (async () => {
@@ -215,11 +215,11 @@ export async function startServer(overrides: Partial<Config> = {}) {
         workspace.approvals.close();
         await gateways?.stop();
         await workspace.transcripts.stop();
-        workspace.artifacts?.stop();
+        workspace.docs?.stop();
         await upstream?.stop();
-        workspace.artifacts?.watches.close();
+        workspace.docs?.watches.close();
         tower?.stop();
-        workspace.artifacts?.previews.close();
+        workspace.docs?.previews.close();
         await stopHttp!();
         workspace.db.close();
         await control?.close();

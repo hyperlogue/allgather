@@ -7,7 +7,6 @@ import { Workspace } from "../server/workspace.ts";
 import type {
   Machine,
   Operation,
-  Principal,
   Project,
   Repository,
   SessionRuntime,
@@ -628,7 +627,7 @@ test("catalog rejection needs recovery and oversized catalogs fail without a par
   ).toBe(true);
 });
 
-test("observed sessions take their checkout's project and leave the unassigned scope", () => {
+test("observed sessions take their checkout's project once it is known", () => {
   const f = fixture(),
     m = f.machine(),
     c = f.connect(m);
@@ -657,25 +656,12 @@ test("observed sessions take their checkout's project and leave the unassigned s
         session(),
       )
       .map((r) => r.project_id);
-  const grantedWithoutUnassigned = () =>
-    f.w.access.run(
-      {
-        id: "client",
-        kind: "client",
-        inlet: "api",
-        scopes: [],
-        resources: { project_ids: "*", machine_ids: "*", unassigned: false },
-      } as unknown as Principal,
-      () => f.w.access.session(session()),
-    );
   push(0);
   expect(scopes()).toEqual([null]);
-  expect(grantedWithoutUnassigned()).toBe(false);
   c.send({
     method: "checkout.snapshot",
     params: { seq: 0, full: true, records: [f.record("co")] },
   });
   push(1);
   expect(scopes()).toEqual([f.project.id]);
-  expect(grantedWithoutUnassigned()).toBe(true);
 });

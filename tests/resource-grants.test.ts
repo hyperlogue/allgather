@@ -151,7 +151,7 @@ test("project restrictions apply before pagination, labels, graph context and wr
   }
 });
 
-test("project and machine grants intersect for sessions and are rechecked before command dispatch", async () => {
+test("machine grants alone gate sessions and are rechecked before command dispatch", async () => {
   const f = await setup();
   try {
     const permitted = await f.write("session_launch", {
@@ -176,12 +176,12 @@ test("project and machine grants intersect for sessions and are rechecked before
     const grant = { project_ids: [f.a.id], machine_ids: [f.machines[0].id], unassigned: false };
     const { p } = await f.agent(grant);
     const list = await f.call("sessions_search", {}, p);
-    expect(list.total).toBe(1);
-    expect(list.items[0].id).toBe(permitted.session.id);
-    for (const session of [otherMachine.session.id, otherProject.session.id, unassigned.id])
-      await expect(f.call("sessions_get", { target_session_id: session }, p)).rejects.toMatchObject(
-        { code: "resource_not_granted" },
-      );
+    expect(list.items.map((s: any) => s.id).sort()).toEqual(
+      [permitted.session.id, otherProject.session.id, unassigned.id].sort(),
+    );
+    await expect(
+      f.call("sessions_get", { target_session_id: otherMachine.session.id }, p),
+    ).rejects.toMatchObject({ code: "resource_not_granted" });
     expect((await f.call("machines_list", {}, p)).map((m: any) => m.id)).toEqual([
       f.machines[0].id,
     ]);
@@ -192,10 +192,6 @@ test("project and machine grants intersect for sessions and are rechecked before
         p,
       ),
     ).rejects.toMatchObject({ code: "resource_not_granted" });
-    await f.write("links_add", { source_id: unassigned.id, target_id: f.ta.id, type: "works_on" });
-    await expect(
-      f.call("sessions_get", { target_session_id: unassigned.id }, p),
-    ).rejects.toMatchObject({ code: "resource_not_granted" });
     const launched = await f.write(
       "session_launch",
       { task_id: f.ta.id, machine_id: f.machines[0].id, harness: "fixture", cwd: "/work/a" },
@@ -205,10 +201,6 @@ test("project and machine grants intersect for sessions and are rechecked before
     expect(f.w.executions.managed.authority(launched.command.id)).not.toBeNull();
     f.w.run("UPDATE oauth_grants SET revoked=1 WHERE id=?", p.grant_id!);
     expect(f.w.executions.managed.authority(launched.command.id)).toBeNull();
-    const { p: withUnassigned } = await f.agent({ ...grant, unassigned: true });
-    expect(
-      (await f.call("sessions_get", { target_session_id: unassigned.id }, withUnassigned)).id,
-    ).toBe(unassigned.id);
   } finally {
     f.close();
   }
@@ -368,7 +360,7 @@ test("refresh retains the exact grant and explicit token revocation retires pend
   }
 });
 
-test("agent artifact contributions inherit their task project without an Unassigned grant or a hidden-session identity", async () => {
+test("agent contributions inherit their task project without an Unassigned grant, whatever the session's projects", async () => {
   const f = await setup();
   try {
     const { p } = await f.agent({ project_ids: [f.a.id], machine_ids: [], unassigned: false }, [
@@ -392,24 +384,15 @@ test("agent artifact contributions inherit their task project without an Unassig
     );
     expect(artifact.projectId).toBe(f.a.id);
     expect(f.w.sessions.get("project-agent").project_id).toBe(f.a.id);
-    await f.write("sessions_declare", {
-      target_session_id: "hidden-agent",
-      project_id: f.b.id,
-      label: "Hidden label",
-    });
-    await expect(
-      f.write(
-        "task_comments_add",
-        {
-          task_id: f.ta.id,
-          body: "Impersonated",
-          session_id: "hidden-agent",
-          operator_kind: "agent",
-        },
-        p,
-      ),
-    ).rejects.toMatchObject({ code: "resource_not_granted" });
-    expect(f.w.all("SELECT id FROM task_comments WHERE body='Impersonated'")).toHaveLength(0);
+    await f.write("sessions_declare", { target_session_id: "other-agent", project_id: f.b.id });
+    await f.write(
+      "task_comments_add",
+      { task_id: f.ta.id, body: "Cross-project", session_id: "other-agent", operator_kind: "agent" },
+      p,
+    );
+    expect(
+      f.w.all("SELECT id FROM task_comments WHERE body='Cross-project' AND session_id IS NOT NULL"),
+    ).toHaveLength(1);
   } finally {
     f.close();
   }

@@ -170,12 +170,11 @@ export class Access {
     };
   }
   sessionSql(alias: string) {
-    const project = this.projectSql("sp.project_id"),
-      machine = this.machineSql("gr.machine_id"),
+    const machine = this.machineSql("gr.machine_id"),
       canonical = `COALESCE(${alias}.merged_into,${alias}.id)`;
     return {
-      sql: `NOT EXISTS(SELECT 1 FROM session_project_scopes sp JOIN session_members sm ON sm.member_id=sp.session_id WHERE sm.session_id=${canonical} AND NOT (${project.sql})) AND NOT EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links) gr JOIN session_members sm ON sm.member_id=gr.session_id WHERE sm.session_id=${canonical} AND NOT (${machine.sql}))`,
-      args: [...project.args, ...machine.args],
+      sql: `NOT EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links) gr JOIN session_members sm ON sm.member_id=gr.session_id WHERE sm.session_id=${canonical} AND NOT (${machine.sql}))`,
+      args: machine.args,
     };
   }
   private artifactFor(kind: "thread" | "comment", id: string) {

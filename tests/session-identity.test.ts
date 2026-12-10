@@ -230,7 +230,7 @@ test("existing records merge histories and relationships while retaining source 
   }
 });
 
-test("reconciliation never broadens project or machine access", () => {
+test("reconciliation never broadens machine access", () => {
   const { db, w, call, project } = fixture();
   try {
     const other = call("projects_create", { name: "Other" });
@@ -255,30 +255,21 @@ test("reconciliation never broadens project or machine access", () => {
       kind: "client",
       inlet: "mcp",
       scopes: ["sessions:read"],
-      resources: { project_ids: [project.id], machine_ids: "*", unassigned: false },
+      resources: { project_ids: "*", machine_ids: [], unassigned: true },
     };
     expect(call<Page<AgentSession>>("sessions_list", {}, limited).items).toHaveLength(0);
     expect(() => call("sessions_get", { target_session_id: "b" }, limited)).toThrow("not granted");
     for (const alias of ["a", "b", "codex:native"]) {
       expect(w.access.run(limited, () => w.access.entity(alias))).toBe(false);
     }
-    const unassignedOnly = {
+    expect(w.access.run(limited, () => w.access.towerRecord(machine.id, { id: "tower" }))).toBe(
+      false,
+    );
+    const projectLimited = {
       ...limited,
-      resources: { project_ids: [], machine_ids: "*" as const, unassigned: true },
+      resources: { project_ids: [project.id], machine_ids: "*" as const, unassigned: false },
     };
-    expect(
-      w.access.run(unassignedOnly, () => w.access.towerRecord(machine.id, { id: "tower" })),
-    ).toBe(false);
-    const noMachine = {
-      ...limited,
-      resources: { project_ids: "*" as const, machine_ids: [], unassigned: true },
-    };
-    expect(call<Page<AgentSession>>("sessions_list", {}, noMachine).items).toHaveLength(0);
-    const full = {
-      ...limited,
-      resources: { project_ids: "*" as const, machine_ids: "*" as const, unassigned: true },
-    };
-    expect(call<Page<AgentSession>>("sessions_list", {}, full).items).toHaveLength(1);
+    expect(call<Page<AgentSession>>("sessions_list", {}, projectLimited).items).toHaveLength(1);
     expect(() =>
       call(
         "tasks_create",

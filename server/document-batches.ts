@@ -113,8 +113,8 @@ export class DocumentBatches {
       this.w.access.run(
         watch.principal,
         (current) =>
-          current.scopes.some((s) => s === "admin" || s === "artifacts:notify") &&
-          current.scopes.some((s) => s === "admin" || s === "artifacts:read") &&
+          current.scopes.some((s) => s === "admin" || s === "docs:notify") &&
+          current.scopes.some((s) => s === "admin" || s === "docs:read") &&
           this.w.access.artifact(id) &&
           (isWatcherRecipient(recipient) || this.w.access.session(recipient)),
       )

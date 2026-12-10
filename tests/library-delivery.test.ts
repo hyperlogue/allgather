@@ -86,7 +86,7 @@ test("background watchers receive batches addressed to their own client identity
     kind: "client",
     inlet: "api",
     operator_name,
-    scopes: ["artifacts:read", "artifacts:notify"],
+    scopes: ["docs:read", "docs:notify"],
     resources: fixtureResources,
   });
   const laptop = client("client-laptop", "Laptop CLI"),

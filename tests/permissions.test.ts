@@ -41,7 +41,7 @@ test("artifact contribution, project writes and repository settings do not share
     kind: "client",
     resources: fixtureResources,
     inlet: "api",
-    scopes: ["artifacts:contribute", "tasks:write", "commits:read"],
+    scopes: ["docs:contribute", "tasks:write", "commits:read"],
   };
   try {
     for (const name of [
@@ -57,7 +57,7 @@ test("artifact contribution, project writes and repository settings do not share
       expect(() => w.execute(name, {}, principal)).toThrow("Scope ");
     for (const scope of [
       "admin",
-      "artifacts:notify",
+      "docs:notify",
       "sessions:reply",
       "sessions:configure",
       "sessions:reconcile",
@@ -78,7 +78,7 @@ test("artifact contribution, project writes and repository settings do not share
     );
     expect(permissions["sessions:read"].defaultAllowed).toBe(true);
     expect(permissions["transcripts:read"].defaultAllowed).toBe(true);
-    expect(permissions["artifacts:read"].defaultAllowed).toBe(true);
+    expect(permissions["docs:read"].defaultAllowed).toBe(true);
     expect(permissions["sessions:launch"].defaultAllowed).toBe(false);
   } finally {
     db.close();

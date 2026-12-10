@@ -67,10 +67,10 @@ export function artifactApi(
     if (
       !(write
         ? can(p, "docs:publish") ||
-          can(p, "artifacts:contribute") ||
+          can(p, "docs:contribute") ||
           can(p, "docs:manage") ||
           can(p, "docs:purge")
-        : can(p, "artifacts:read"))
+        : can(p, "docs:read"))
     )
       throw new AppError("forbidden", "Doc access is not granted", 403);
     return p;
@@ -125,7 +125,7 @@ export function artifactApi(
       .safeParse(await artifactJson(c.req.raw, 8192));
     if (!parsed.success) throw new AppError("invalid_input", "Invalid watch request", 400);
     const input = parsed.data;
-    if (!can(p, "artifacts:notify"))
+    if (!can(p, "docs:notify"))
       throw new AppError("forbidden", "Watch requires notification access", 403);
     if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
     const { timeout_ms, ...metadata } = input;
@@ -139,8 +139,8 @@ export function artifactApi(
           const current = auth.principal(c.req.raw);
           allowed = !!(
             current &&
-            can(current, "artifacts:read") &&
-            can(current, "artifacts:notify") &&
+            can(current, "docs:read") &&
+            can(current, "docs:notify") &&
             w.access.run(
               current,
               () =>

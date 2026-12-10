@@ -24,7 +24,7 @@ export class ArtifactNotifications {
   ) {
     if (actor.role !== "agent")
       throw new AppError("agent_required", "Notification subscriptions require an agent session");
-    if (!can(p, "artifacts:notify") || !can(p, "artifacts:read"))
+    if (!can(p, "docs:notify") || !can(p, "docs:read"))
       throw new AppError(
         "forbidden",
         "Subscriptions need doc read and session control access",
@@ -76,9 +76,9 @@ export class ArtifactNotifications {
   }
   authorized(principal: string, artifactId: string, sessionId: string, grantId?: string) {
     const task = !!this.w.one("SELECT 1 FROM tasks WHERE id=?", artifactId);
-    const scope = task ? "tasks:read" : "artifacts:read";
+    const scope = task ? "tasks:read" : "docs:read";
     const credentials = this.w.all<{ resources: string; scopes: string; granted_scopes: string }>(
-      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND (? IS NULL OR g.id=?) AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='artifacts:notify')))",
+      "SELECT g.resources,t.scopes,g.scopes granted_scopes FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_id JOIN oauth_grants g ON g.id=t.grant_id AND g.client_id=t.client_id AND g.resource=t.resource WHERE c.id=? AND (? IS NULL OR g.id=?) AND c.revoked=0 AND t.revoked=0 AND g.revoked=0 AND (t.expires>? OR t.refresh_hash IS NOT NULL AND t.refresh_expires>?) AND (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='admin') OR (EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(t.scopes) WHERE value='docs:notify')))",
       principal,
       grantId ?? null,
       grantId ?? null,
@@ -93,7 +93,7 @@ export class ArtifactNotifications {
       );
       if (
         !effective.includes("admin") &&
-        (!effective.includes(scope) || !effective.includes("artifacts:notify"))
+        (!effective.includes(scope) || !effective.includes("docs:notify"))
       )
         return false;
       const resources = resourceGrantsSchema.safeParse(JSON.parse(credential.resources));

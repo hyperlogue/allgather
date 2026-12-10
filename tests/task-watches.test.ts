@@ -22,7 +22,7 @@ test("task watchers independently select comments and status, including prerequi
     id,
     kind: "client",
     inlet: "api",
-    scopes: ["tasks:read", "artifacts:notify"],
+    scopes: ["tasks:read", "docs:notify"],
     resources: fixtureResources,
   });
   const call = <T>(op: Operation, args: Record<string, unknown>, session?: string) =>
@@ -103,7 +103,7 @@ test("task watchers are not notified of their own session's changes", async () =
     id,
     kind: "client",
     inlet: "api",
-    scopes: ["tasks:read", "tasks:write", "artifacts:notify"],
+    scopes: ["tasks:read", "tasks:write", "docs:notify"],
     resources: fixtureResources,
   });
   const call = <T>(op: Operation, args: Record<string, unknown>, session?: string) =>

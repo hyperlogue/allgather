@@ -356,7 +356,7 @@ export class Workspace {
     });
   }
   recordArtifactWatch(input: Input, principal: Principal, work: () => unknown) {
-    if (!can(principal, "artifacts:read") || !can(principal, "artifacts:notify"))
+    if (!can(principal, "docs:read") || !can(principal, "docs:notify"))
       throw new AppError("forbidden", "Watch requires doc read and notification access", 403);
     return this.recordWrite("artifact_watch", input, principal, work);
   }

@@ -248,7 +248,7 @@ test("managed notification needs caller control, machine consent, and a current 
           kind: "client",
           resources: fixtureResources,
           inlet: "api",
-          scopes: ["artifacts:contribute"],
+          scopes: ["docs:contribute"],
         },
       ),
     ).rejects.toThrow("session prompt");

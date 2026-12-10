@@ -55,7 +55,7 @@ test("deleted threads and artifacts retain both link directions and project acce
       id: "read",
       kind: "client",
       inlet: "mcp",
-      scopes: ["tasks:read", "artifacts:read"],
+      scopes: ["tasks:read", "docs:read"],
       resources: { project_ids: [p.id], machine_ids: [], unassigned: false },
     };
     const context = await call<{

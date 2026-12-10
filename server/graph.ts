@@ -98,7 +98,7 @@ export class Graph {
                 : ["artifact", "artifact_version", "artifact_thread", "artifact_comment"].includes(
                       e.kind,
                     )
-                  ? "artifacts:read"
+                  ? "docs:read"
                   : e.kind === "session_event"
                     ? "transcripts:read"
                     : "tasks:read",

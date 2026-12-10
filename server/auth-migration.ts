@@ -145,3 +145,29 @@ export function migrateCliLogins(db: Database) {
   `),
   ).immediate();
 }
+
+const renamedScopes = [
+  ["artifacts:read", "docs:read"],
+  ["artifacts:contribute", "docs:contribute"],
+  ["artifacts:notify", "docs:notify"],
+] as const;
+
+export function migrateDocScopes(db: Database) {
+  const rename = (column: string) =>
+    renamedScopes.reduce((sql, [from, to]) => `replace(${sql},'"${from}"','"${to}"')`, column);
+  db.transaction(() => {
+    for (const [table, columns] of [
+      ["oauth_tokens", ["scopes"]],
+      ["oauth_codes", ["data"]],
+      ["oauth_grants", ["scopes", "permissions"]],
+      ["cli_pairings", ["scopes", "permissions"]],
+      ["mcp_pairings", ["scopes", "permissions"]],
+      ["tower_invitations", ["scopes"]],
+      ["approval_requests", ["principal"]],
+    ] as const)
+      db.exec(
+        `UPDATE ${table} SET ${columns.map((column) => `${column}=${rename(column)}`).join(",")}`,
+      );
+    db.exec("PRAGMA user_version=57");
+  }).immediate();
+}

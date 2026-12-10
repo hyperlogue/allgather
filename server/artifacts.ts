@@ -244,8 +244,8 @@ export class Artifacts {
         p.inlet !== "mcp" &&
         a.listen !== false &&
         actor.role === "agent" &&
-        can(p, "artifacts:notify") &&
-        can(p, "artifacts:read");
+        can(p, "docs:notify") &&
+        can(p, "docs:read");
       let committed = false;
       let applied = false;
       const commit: ArtifactCommit = <T>(work: () => T): T => {
@@ -271,7 +271,7 @@ export class Artifacts {
       let value: unknown;
       if (name === "docs_trash" || name === "docs_keep_latest") {
         const keepLatest = name === "docs_keep_latest";
-        if (keepLatest && !can(p, "artifacts:contribute"))
+        if (keepLatest && !can(p, "docs:contribute"))
           throw new AppError(
             "forbidden",
             "Creating a replacement requires document creation access",

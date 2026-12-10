@@ -27,7 +27,7 @@ const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes:
     kind: "client",
     resources: fixtureResources,
     inlet: "mcp",
-    scopes: ["artifacts:read", "artifacts:contribute", "docs:publish"],
+    scopes: ["docs:read", "docs:contribute", "docs:publish"],
   };
 test("multiple agents publish shared artifacts and reply across human and agent threads", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-artifact-agents-")),

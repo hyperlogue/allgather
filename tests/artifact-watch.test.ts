@@ -170,11 +170,8 @@ test("watch requires notification access and terminates on credential revocation
       }),
     );
     expect(invalid.status).toBe(400);
-    const readOnly = await fixtureApiToken(
-      base,
-      fixtureBrowserCookie(f.db),
-      ["artifacts:read"],
-      (r) => f.app.fetch(r),
+    const readOnly = await fixtureApiToken(base, fixtureBrowserCookie(f.db), ["docs:read"], (r) =>
+      f.app.fetch(r),
     );
     expect((await f.watch(1000, readOnly)).status).toBe(403);
     expect(f.w.artifacts!.watches.current(f.artifact.id)).toBeUndefined();
@@ -232,7 +229,7 @@ test("sessionless watches use owner attribution while session watches retain the
     const limited = await fixtureApiToken(
       base,
       fixtureBrowserCookie(f.db),
-      ["artifacts:read", "artifacts:notify"],
+      ["docs:read", "docs:notify"],
       (r) => f.app.fetch(r),
     );
     const limitedWatch = await f.watch(1, limited);

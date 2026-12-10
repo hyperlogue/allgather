@@ -871,11 +871,8 @@ test("publication routes admit a docs:publish grant without artifact contributio
   const s = await setup(root);
   try {
     const cookie = fixtureBrowserCookie(s.db);
-    const token = await fixtureApiToken(
-      base,
-      cookie,
-      ["artifacts:read", "docs:publish"],
-      (request) => s.app.fetch(request),
+    const token = await fixtureApiToken(base, cookie, ["docs:read", "docs:publish"], (request) =>
+      s.app.fetch(request),
     );
     const publisher: Principal = {
       id: "fixture-publisher",
@@ -932,7 +929,7 @@ test("publication routes admit a docs:publish grant without artifact contributio
       headers,
     );
     expect(viaVersions.status).toBe(201);
-    const reader = await fixtureApiToken(base, cookie, ["artifacts:read"], (request) =>
+    const reader = await fixtureApiToken(base, cookie, ["docs:read"], (request) =>
       s.app.fetch(request),
     );
     const rejected = await s.req(

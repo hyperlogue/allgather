@@ -281,7 +281,7 @@ test("grant reductions also retire artifact notification authority from existing
         })
       ).status,
     ).toBe(200);
-    for (const scopes of [["admin"], ["artifacts:read", "artifacts:notify"]]) {
+    for (const scopes of [["admin"], ["docs:read", "docs:notify"]]) {
       const token = await s.pair(scopes);
       expect(
         s.w.artifacts!.notifications.authorized(
@@ -291,9 +291,7 @@ test("grant reductions also retire artifact notification authority from existing
         ),
       ).toBe(true);
       const c = (await s.list()).find((c) => c.id === token.client_id)!;
-      expect((await s.edit(c, { scopes: ["artifacts:read"], permission_modes: {} })).status).toBe(
-        200,
-      );
+      expect((await s.edit(c, { scopes: ["docs:read"], permission_modes: {} })).status).toBe(200);
       expect(
         s.w.artifacts!.notifications.authorized(
           token.client_id,

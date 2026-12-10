@@ -254,7 +254,7 @@ test("artifact search and raw HTTP reads cannot escape resource grants or concur
     expect((await first.request("/api/tower/credentials")).status).toBe(403);
     expect((await first.request("/api/cli/pairings")).status).toBe(403);
     expect((await first.request("/api/library-summary")).status).toBe(403);
-    const reader = { ...first.p, scopes: ["artifacts:read"] } as Principal;
+    const reader = { ...first.p, scopes: ["docs:read"] } as Principal;
     await expect(
       f.write("docs_edit", { artifact_id: artifacts[0].id, input: { title: "No" } }, reader),
     ).rejects.toMatchObject({ code: "forbidden" });
@@ -366,8 +366,8 @@ test("agent contributions inherit their task project without an Unassigned grant
     const { p } = await f.agent({ project_ids: [f.a.id], machine_ids: [], unassigned: false }, [
       "tasks:read",
       "tasks:write",
-      "artifacts:read",
-      "artifacts:contribute",
+      "docs:read",
+      "docs:contribute",
       "docs:publish",
       "sessions:read",
     ]);
@@ -387,7 +387,12 @@ test("agent contributions inherit their task project without an Unassigned grant
     await f.write("sessions_declare", { target_session_id: "other-agent", project_id: f.b.id });
     await f.write(
       "task_comments_add",
-      { task_id: f.ta.id, body: "Cross-project", session_id: "other-agent", operator_kind: "agent" },
+      {
+        task_id: f.ta.id,
+        body: "Cross-project",
+        session_id: "other-agent",
+        operator_kind: "agent",
+      },
       p,
     );
     expect(

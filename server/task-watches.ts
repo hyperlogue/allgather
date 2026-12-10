@@ -120,7 +120,7 @@ export class TaskWatches {
         this.w.withWatchAuthority(p, () => {
           if (
             !can(this.w.principal, "tasks:read") ||
-            !can(this.w.principal, "artifacts:notify") ||
+            !can(this.w.principal, "docs:notify") ||
             !this.w.access.task(watch.task_id) ||
             !this.w.access.session(watch.session_id)
           )

@@ -44,7 +44,7 @@ export class ArtifactWatches {
     metadata: Record<string, unknown>,
     timeoutMs: number,
   ): ArtifactWatch {
-    if (!can(principal, "artifacts:read") || !can(principal, "artifacts:notify"))
+    if (!can(principal, "docs:read") || !can(principal, "docs:notify"))
       throw new AppError("forbidden", "Watch requires doc read and notification access", 403);
     this.w.access.require(this.w.access.artifact(id));
     this.artifacts.store.get(id);

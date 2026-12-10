@@ -97,7 +97,7 @@ export class ArtifactWatches {
         clearTimeout(timer);
         if (this.active.get(key) === watch) this.active.delete(key);
         resolve(result);
-        this.w.onChange();
+        this.w.onChange("docs", `doc:${id}`);
       },
     };
     const terminal = this.terminal(id);

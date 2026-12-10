@@ -119,7 +119,7 @@ export class UpstreamSync {
       now - this.measuredAt >= 30000
     ) {
       await this.measure();
-      this.w.onChange();
+      this.w.onChange("storage");
     }
   }
   async measure() {

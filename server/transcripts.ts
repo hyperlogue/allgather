@@ -1,5 +1,6 @@
 import { AppError, type Principal } from "../shared/contracts.ts";
 import { isBrowserOwner } from "./auth.ts";
+import { sessionTopic, transcriptTopic } from "./change-topics.ts";
 import { setSetting, setting } from "./storage.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -137,7 +138,14 @@ export class Transcripts {
         )!.n;
         this.erase(row.session_id, events, assets, `retention:${this.settings().revision}`, cutoff);
       }
-      if (sessions.length) this.w.onChange();
+      if (sessions.length)
+        this.w.onChange(
+          "sessions",
+          ...sessions.flatMap((row) => [
+            sessionTopic(this.w, row.session_id),
+            transcriptTopic(this.w, row.session_id),
+          ]),
+        );
       await this.w.artifacts?.collectBlobs();
     })().finally(() => {
       this.sweeping = null;

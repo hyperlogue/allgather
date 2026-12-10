@@ -242,7 +242,7 @@ try {
     );
   });
   running.workspace.executions.revokeCredential(key.id);
-  running.workspace.onChange();
+  running.workspace.onChange("access", "machines");
   await until(() => !running.workspace.executions.machine(machine.id).connected);
   await until(async () => !(await rpc<Status>("allgather.status")).connected);
   assert(

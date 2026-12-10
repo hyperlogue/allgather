@@ -278,7 +278,7 @@ export function createApp(
   app.post("/api/tower/enrollments", async (c) => {
     rate(`enroll:${options.peer?.(c.req.raw) ?? "local"}`, 10);
     const result = enrollment.create(await c.req.json());
-    workspace.onChange();
+    workspace.onChange("access", "machines");
     return c.json(result, 201);
   });
   const bearerToken = (r: Request) => {
@@ -291,7 +291,7 @@ export function createApp(
       bearerToken(c.req.raw),
       await c.req.json(),
     );
-    workspace.onChange();
+    workspace.onChange("access", "machines");
     return c.json(result);
   });
   const browserOwner = (r: Request) => {
@@ -329,12 +329,12 @@ export function createApp(
   app.post("/api/tower/invitations", async (c) => {
     const owner = browserOwner(c.req.raw),
       result = enrollment.invite(await c.req.json(), owner);
-    workspace.onChange();
+    workspace.onChange("access", "machines");
     return c.json(result, 201);
   });
   app.post("/api/tower/invitations/:id/revoke", (c) => {
     const result = enrollment.revokeInvitation(c.req.param("id"), browserOwner(c.req.raw));
-    workspace.onChange();
+    workspace.onChange("access", "machines");
     return c.json(result);
   });
   app.get("/api/tower/assets/:id", async (c) => {
@@ -375,7 +375,7 @@ export function createApp(
   app.post("/api/tower/credentials/:id/revoke", (c) => {
     browserOwner(c.req.raw);
     workspace.executions.revokeCredential(c.req.param("id"));
-    workspace.onChange();
+    workspace.onChange("access", "machines");
     return c.json({ revoked: true });
   });
   app.get("/api/passkeys", (c) => {
@@ -558,7 +558,7 @@ export function createApp(
   app.post("/api/cli/logins/exchange", async (c) => {
     rate(`cli-exchange:${options.peer?.(c.req.raw) ?? "local"}`, 10);
     const result = cliLogins.exchange(await c.req.json());
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json(result);
   });
   app.get("/api/cli/logins/:id", (c) =>
@@ -567,7 +567,7 @@ export function createApp(
   app.post("/api/cli/logins/:id/approve", async (c) => {
     const owner = browserOwner(c.req.raw),
       result = cliLogins.approve(c.req.param("id"), await c.req.json(), owner);
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json(result);
   });
   app.post("/api/cli/logins/:id/deny", (c) =>
@@ -595,7 +595,7 @@ export function createApp(
     rate(`revoke:${options.peer?.(c.req.raw) ?? "local"}`, 60);
     const token = new URLSearchParams(await c.req.text()).get("token");
     if (token) auth.revokeToken(token);
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json({});
   });
   app.get("/api/clients", (c) => {
@@ -617,12 +617,12 @@ export function createApp(
       await c.req.json(),
       p,
     );
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json(result);
   });
   app.post("/api/clients/:id/delete", (c) => {
     const result = clientAccess.remove(c.req.param("id"), auth.principal(c.req.raw));
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json(result);
   });
   app.post("/api/clients/:id/revoke", (c) => {
@@ -630,7 +630,7 @@ export function createApp(
     if (!p || !can(p, "admin")) throw new AppError("forbidden", "Owner access required", 403);
     workspace.access.run(p, () => workspace.access.require(workspace.access.global()));
     auth.revoke(c.req.param("id"));
-    workspace.onChange();
+    workspace.onChange("access");
     return c.json({ ok: true });
   });
   app.get("/api/backup", async (c) => {

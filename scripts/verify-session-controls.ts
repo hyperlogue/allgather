@@ -106,7 +106,7 @@ try {
     }),
     w.now(),
   );
-  w.onChange();
+  w.onChange("sessions", `session:${runtime.session_id}`);
   await b.until(
     `document.querySelector('.session-checkout')?.textContent.includes('/work/observed-worktree') && document.querySelector('.session-checkout')?.textContent.includes('local-ui-worktree')`,
   );
@@ -130,7 +130,7 @@ try {
     "UPDATE session_runtimes SET state='ended',connected=0,termination='confirmed',fenced=1 WHERE id=?",
     runtime.id,
   );
-  w.onChange();
+  w.onChange("sessions", `session:${runtime.session_id}`);
   await b.until(
     `[...document.querySelectorAll('button')].some(b=>b.textContent==='Resume session')`,
   );
@@ -148,7 +148,7 @@ try {
     "UPDATE session_runtimes SET state='error',termination='unknown',fenced=1 WHERE id=?",
     resumed.id,
   );
-  w.onChange();
+  w.onChange("sessions", `session:${runtime.session_id}`);
   await b.until(
     `document.querySelector('.session-detail')?.textContent.includes('error') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Clean up and resume' && !b.disabled)`,
   );
@@ -176,7 +176,7 @@ try {
     "UPDATE session_runtimes SET state='error',termination='confirmed',fenced=1 WHERE id=?",
     forced.id,
   );
-  w.onChange();
+  w.onChange("sessions", `session:${runtime.session_id}`);
   await b.until(
     `document.querySelector('.session-detail')?.textContent.includes('error') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Clean up and resume' && !b.disabled)`,
   );
@@ -317,7 +317,7 @@ try {
     JSON.stringify([...w.executions.machine(machine.id).capabilities, "terminal-launch.v1"]),
     machine.id,
   );
-  w.onChange();
+  w.onChange("machines");
   await b.evaluate(
     `[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='New session').click()`,
   );
@@ -347,7 +347,7 @@ try {
     terminalRuntime.id,
   );
   w.run("UPDATE session_commands SET state='acknowledged' WHERE runtime_id=?", terminalRuntime.id);
-  w.onChange();
+  w.onChange("sessions", `session:${terminalRuntime.session_id}`);
   await b.until(
     `document.querySelector('.session-detail')?.textContent.includes('tower-cli attach terminal-ui-session')`,
   );

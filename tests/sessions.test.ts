@@ -163,6 +163,8 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
     ).toBe(false);
     peer.accept(first.id);
     await until(() => w.executions.command(first.id).state === "acknowledged");
+    const streamed: string[][] = [];
+    const stopStreamed = server.updates.subscribe((topics) => streamed.push([...(topics ?? [])]));
     const update = peer.emit(launched.runtime.id, {
       method: "session/update",
       params: {
@@ -174,6 +176,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       },
     });
     await until(() => received.some((frame) => frame.id === update.id));
+    expect(streamed).toEqual([[`transcript:${launched.runtime.session_id}`]]);
     const before = w.all("SELECT id FROM session_events").length;
     socket.send(JSON.stringify({ jsonrpc: "2.0", ...update }));
     await until(() => received.filter((frame) => frame.id === update.id).length === 2);
@@ -191,6 +194,12 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       },
     });
     await until(() => !!w.one("SELECT id FROM session_requests WHERE state='pending'"));
+    stopStreamed();
+    expect(streamed.at(-1)).toEqual([
+      "sessions",
+      `session:${launched.runtime.session_id}`,
+      `transcript:${launched.runtime.session_id}`,
+    ]);
     const request = call<{ id: string; revision: number }[]>("session_requests", {
       target_session_id: launched.runtime.session_id,
     })[0]!;
@@ -427,7 +436,7 @@ test("Tower authentication, durable command receipts, transcript replay, and liv
       }).some((r) => r.state === "pending"),
     ).toBe(false);
     w.executions.revokeCredential(credential.id);
-    w.onChange();
+    w.onChange("sessions");
     await until(() => socket!.readyState === WebSocket.CLOSED);
     expect(w.executions.machine(machine.id).connected).toBe(false);
   } finally {

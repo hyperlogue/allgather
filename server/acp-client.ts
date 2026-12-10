@@ -1,5 +1,6 @@
 import { AppError, type SessionCommand, type SessionRuntime } from "../shared/contracts.ts";
 import { ACP_FRAME_MAX_BYTES, type SessionControls } from "../shared/tower-acp.ts";
+import { runtimeChangeTopics, sessionChangeTopics, transcriptTopic } from "./change-topics.ts";
 import { canonical, uid, type Workspace } from "./workspace.ts";
 
 type ObjectValue = Record<string, unknown>;
@@ -28,6 +29,7 @@ type Connection = {
   >;
   config: ObjectValue[];
 };
+const runtimeEventKinds = new Set(["config_option_update", "runtime_state", "turn_end", "gap"]);
 export class AcpClient {
   private stopped = false;
   private closing = new Set<string>();
@@ -135,7 +137,7 @@ export class AcpClient {
             "UPDATE session_runtimes SET state='ended',termination='confirmed' WHERE id=?",
             r.id,
           );
-          this.w.onChange();
+          this.w.onChange(...runtimeChangeTopics(this.w, r.id));
         })
         .catch(() => {
           this.closing.delete(r.id);
@@ -332,7 +334,7 @@ export class AcpClient {
       },
       result: { ...before?.result, ...result },
     });
-    this.w.onChange();
+    this.sessionChanged(c.runtime.session_id);
   }
   async execute(
     machine: string,
@@ -536,7 +538,7 @@ export class AcpClient {
         }).catch(() => {});
       }
     }
-    if (!this.stopped) this.w.onChange();
+    if (!this.stopped) this.sessionChanged(runtime.session_id);
   }
   receive(machine: string, input: unknown): ObjectValue {
     const p = input as { runtime_id: string; generation: string; sequence: number; frame: string };
@@ -558,6 +560,7 @@ export class AcpClient {
       throw new AppError("frame_too_large", "ACP frame exceeds 1 MiB", 413);
     const v = JSON.parse(p.frame) as ObjectValue;
     if (v.jsonrpc !== "2.0") throw new AppError("invalid_acp_frame", "ACP requires JSON-RPC 2.0");
+    let transcriptOnly = false;
     if (v.method === undefined && v.id !== undefined) {
       const pending = c.calls.get(String(v.id));
       if (pending) {
@@ -631,6 +634,7 @@ export class AcpClient {
       const update = (params.update ?? {}) as ObjectValue;
       if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions))
         this.configure(c, update.configOptions as ObjectValue[]);
+      transcriptOnly = !runtimeEventKinds.has(String(update.sessionUpdate));
       this.event(
         c,
         String(update.sessionUpdate ?? "acp_update"),
@@ -645,8 +649,12 @@ export class AcpClient {
       c.output,
       runtime.id,
     );
-    this.w.onChange();
+    if (transcriptOnly) this.w.onChange(transcriptTopic(this.w, runtime.session_id));
+    else this.sessionChanged(runtime.session_id);
     return ack;
+  }
+  private sessionChanged(sessionId: string) {
+    this.w.onChange(...sessionChangeTopics(this.w, sessionId));
   }
   lost(runtime: string) {
     const c = this.connections.get(runtime);

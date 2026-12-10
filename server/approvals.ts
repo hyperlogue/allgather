@@ -65,7 +65,7 @@ export class Approvals {
     return row;
   }
   private changed(id: string) {
-    this.w.onChange();
+    this.w.onChange("approvals");
     for (const notify of this.waiters.get(id) ?? []) notify();
   }
   private current(

@@ -11,6 +11,7 @@ import {
   type Project,
   type Task,
 } from "../shared/contracts.ts";
+import type { LiveTopic, LiveTopics } from "../shared/live-topics.ts";
 import { mcpOperations } from "../shared/mcp-surface.ts";
 import type { ProjectIconUpload } from "../shared/project-icon.ts";
 import { Access } from "./access.ts";
@@ -18,6 +19,7 @@ import { Approvals } from "./approvals.ts";
 import { Artifacts } from "./artifacts.ts";
 import { Audit } from "./audit.ts";
 import { BlobStore, hashBytes } from "./blobs.ts";
+import { writeTopics } from "./change-topics.ts";
 import { connectionIdentity } from "./client-access.ts";
 import { Executions } from "./executions.ts";
 import { Graph } from "./graph.ts";
@@ -63,7 +65,7 @@ export class Workspace {
   constructor(
     readonly db: Database,
     readonly clock: () => Date = () => new Date(),
-    readonly onChange: () => void = () => {},
+    readonly onChange: (first: LiveTopic, ...rest: LiveTopic[]) => void = () => {},
     readonly options: {
       dataDir?: string;
       allowLocalGit?: boolean;
@@ -361,7 +363,7 @@ export class Workspace {
   private recordWrite(name: string, a: Input, principal: Principal, work: () => unknown): unknown {
     const inputHash =
       name === "session_reply" ? this.executions.privateFingerprint(a) : digest(canonical(a));
-    let changed = false;
+    let changed: LiveTopics | undefined;
     const result = this.db
       .transaction(() => {
         const old = this.one<{ operation: string; hash: string; result: string }>(
@@ -453,7 +455,7 @@ export class Workspace {
             inputHash,
             JSON.stringify(final),
           );
-          changed = true;
+          changed = writeTopics(this, name, a, auditId);
           return final;
         } finally {
           this.writingOperator = undefined;
@@ -464,7 +466,7 @@ export class Workspace {
         }
       })
       .immediate();
-    if (changed) this.onChange();
+    if (changed) this.onChange(...changed);
     return result;
   }
   page<T>(items: T[], a: Input) {

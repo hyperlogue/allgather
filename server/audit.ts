@@ -3,8 +3,8 @@ import type { OperatorContext, Principal } from "../shared/contracts.ts";
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
-const taskTables = new Set(["task_comments", "task_blockers"]);
-const artifactTables = new Set([
+const taskTableNames = ["task_comments", "task_blockers"] as const;
+const artifactTableNames = [
   "artifacts",
   "artifact_versions",
   "version_files",
@@ -16,9 +16,9 @@ const artifactTables = new Set([
   "message_attachments",
   "artifact_events",
   "viewed_marks",
-]);
-const guarded = new Set([
-  ...artifactTables,
+] as const;
+const guardedTableNames = [
+  ...artifactTableNames,
   "projects",
   "project_icons",
   "tasks",
@@ -28,9 +28,9 @@ const guarded = new Set([
   "project_repositories",
   "entities",
   "relations",
-  ...taskTables,
-]);
-const observed = new Set([
+  ...taskTableNames,
+] as const;
+const observedTableNames = [
   "machines",
   "checkouts",
   "checkout_observations",
@@ -41,23 +41,27 @@ const observed = new Set([
   "session_event_content",
   "session_requests",
   "session_assets",
-]);
-const tables = [
-  ...guarded,
+] as const;
+export const auditedTables = [
+  ...guardedTableNames,
   "repositories",
   "commit_references",
   "thread_claims",
   "worker_registrations",
   "artifact_notifications",
-  ...observed,
-];
+  ...observedTableNames,
+] as const;
+export type AuditedTable = (typeof auditedTables)[number];
+const taskTables = new Set<string>(taskTableNames);
+const artifactTables = new Set<string>(artifactTableNames);
+const guarded = new Set<string>(guardedTableNames);
 
 /** Capture domain writes inside the operator transaction. Sync/auth writes are excluded. */
 export class Audit {
   private active: string | null = null;
   constructor(private db: Database) {
     db.exec("CREATE TEMP TABLE IF NOT EXISTS operator_write_context(operation_id TEXT NOT NULL)");
-    for (const table of tables) this.install(table);
+    for (const table of auditedTables) this.install(table);
     db.exec(
       "CREATE TEMP TRIGGER IF NOT EXISTS comments_immutable_update BEFORE UPDATE ON main.task_comments BEGIN SELECT RAISE(ABORT,'Task comments are append-only'); END",
     );

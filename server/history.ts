@@ -491,7 +491,7 @@ export class History {
       this.w.now(),
       id,
     );
-    this.w.onChange();
+    this.w.onChange("repositories");
     return r;
   }
   completeSync(repo: Repository, result: GitCollection, next: string) {
@@ -573,7 +573,7 @@ export class History {
         );
       })
       .immediate();
-    this.w.onChange();
+    this.w.onChange("repositories", "tasks");
   }
   failSync(id: string, revision: number, message: string, next: string) {
     this.w.run(
@@ -583,6 +583,6 @@ export class History {
       id,
       revision,
     );
-    this.w.onChange();
+    this.w.onChange("repositories");
   }
 }

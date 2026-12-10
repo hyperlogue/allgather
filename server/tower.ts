@@ -27,6 +27,13 @@ import {
   statusCheckoutIdSchema,
 } from "../shared/tower-sync.ts";
 import { AcpClient } from "./acp-client.ts";
+import {
+  machineSessionTopics,
+  notificationTopics,
+  observedSessionTopics,
+  runtimeChangeTopics,
+  sessionChangeTopics,
+} from "./change-topics.ts";
 import { listenerRejection } from "./network.ts";
 import { type CatalogConnection, catalogConnection, TowerCatalog } from "./tower-catalog.ts";
 import { canonical, digest, uid, type Workspace } from "./workspace.ts";
@@ -198,7 +205,10 @@ export class Tower {
         );
       })
       .immediate();
-    this.w.onChange();
+    this.machineChanged(socket.data.machineId);
+  }
+  private machineChanged(machineId: string) {
+    this.w.onChange("machines", "sessions", "docs", ...machineSessionTopics(this.w, machineId));
   }
   private send(socket: Socket, message: unknown) {
     const body = JSON.stringify(message);
@@ -296,7 +306,7 @@ export class Tower {
           socket.data.receipts.set(commandId, Date.now());
         }
         if (message.method !== "session.cursor") {
-          this.w.onChange();
+          this.w.onChange(...sessionChangeTopics(this.w, runtime.session_id));
           this.wake();
         }
         return;
@@ -405,7 +415,7 @@ export class Tower {
         method: "sync.resync",
         params: {},
       });
-    this.w.onChange();
+    this.machineChanged(socket.data.machineId);
   }
   private state(socket: Socket, params: unknown) {
     const parsed = z
@@ -488,7 +498,7 @@ export class Tower {
       method: "sync.ack",
       params: { cursor: parsed.seq, rejected },
     });
-    this.w.onChange();
+    this.w.onChange("sessions", ...machineSessionTopics(this.w, socket.data.machineId));
   }
   private delta(socket: Socket, input: unknown) {
     if (!socket.data.capabilities.includes("session-status-delta.v1"))
@@ -590,7 +600,13 @@ export class Tower {
       method: "sync.ack",
       params: { cursor: d.seq, rejected: [] },
     });
-    this.w.onChange();
+    this.w.onChange(
+      "sessions",
+      ...observedSessionTopics(this.w, socket.data.machineId, [
+        ...d.removed,
+        ...d.upserts.map((u) => u.id),
+      ]),
+    );
   }
   private events(socket: Socket, message: Record<string, unknown>) {
     const batch = eventBatch.parse(message.params);
@@ -794,7 +810,7 @@ export class Tower {
         : { method: "session.events.ack", params: result }),
     });
     this.wake();
-    this.w.onChange();
+    this.w.onChange(...runtimeChangeTopics(this.w, batch.runtime_id));
   }
   private policyReport(socket: Socket, value: unknown, requestedRevision?: number) {
     const ack = towerPolicyAck.parse(value);
@@ -833,7 +849,7 @@ export class Tower {
       canonical(ack),
     );
     if (ack.outcome === "applied") this.acp.reconnect(socket.data.machineId);
-    this.w.onChange();
+    this.w.onChange("machines");
   }
   private result(socket: Socket, message: Record<string, unknown>) {
     if (this.acp.result(socket.data.machineId, message)) return;
@@ -888,7 +904,7 @@ export class Tower {
         this.w.now(),
         id,
       );
-      this.w.onChange();
+      this.w.onChange("docs", ...notificationTopics(this.w, id));
       return;
     }
     const statusQuery = id.startsWith("receipt:");
@@ -925,7 +941,7 @@ export class Tower {
     }
     socket.data.receipts.set(commandId, Date.now());
     this.wake();
-    this.w.onChange();
+    this.w.onChange(...sessionChangeTopics(this.w, runtime.session_id));
   }
   wake() {
     this.acp.wake();
@@ -941,7 +957,8 @@ export class Tower {
       cutoff,
     );
     const notificationChanges = this.w.artifacts?.notifications.refresh();
-    if (expired.changes || notices.changes || notificationChanges) this.w.onChange();
+    if (expired.changes || notices.changes || notificationChanges)
+      this.w.onChange("sessions", "docs");
     for (const socket of this.sockets.values()) {
       if (!this.valid(socket)) {
         socket.close(4003, "Machine access revoked");
@@ -1226,7 +1243,7 @@ export class Tower {
           );
       }
     }
-    if (this.w.artifacts?.notifications.refresh()) this.w.onChange();
+    if (this.w.artifacts?.notifications.refresh()) this.w.onChange("docs");
   }
   stop() {
     this.acp.stop();

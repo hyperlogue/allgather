@@ -75,8 +75,8 @@ export async function startServer(overrides: Partial<Config> = {}) {
       workspace = new Workspace(
         database,
         undefined,
-        () => {
-          updates.emit();
+        (...topics) => {
+          updates.emit(topics);
           upstream?.wake();
           tower?.wake();
         },
@@ -231,7 +231,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     console.log(
       `Allgather: ${settings.ownerUrl}\nRegister your passkey with: allgather-server login --data-dir ${settings.dataDir}`,
     );
-    return { server, mcpServer, workspace, stop, settings };
+    return { server, mcpServer, workspace, updates, stop, settings };
   } catch (error) {
     unwatchAssets?.();
     await gateways?.stop();

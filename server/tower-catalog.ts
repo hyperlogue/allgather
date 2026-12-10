@@ -10,6 +10,7 @@ import {
   resyncSchema,
   type TowerCheckout,
 } from "../shared/tower-catalog.ts";
+import { machineSessionTopics } from "./change-topics.ts";
 import { remoteUrl } from "./native-git.ts";
 import type { TowerSocketData } from "./tower.ts";
 import { canonical, digest, uid, type Workspace } from "./workspace.ts";
@@ -191,7 +192,7 @@ export class TowerCatalog {
           "UPDATE machine_catalog_sync SET catalog_error='catalog_rejected' WHERE machine_id=?",
           socket.data.machineId,
         );
-        this.w.onChange();
+        this.w.onChange("machines");
         return true;
       }
       const ack = catalogAckSchema.parse(message.result);
@@ -207,7 +208,7 @@ export class TowerCatalog {
       );
       if (state.checkoutNeedsFull && socket.data.capabilities.includes("checkout-sync.v1"))
         this.resync(socket);
-      this.w.onChange();
+      this.w.onChange("machines");
       return true;
     }
     if (!["catalog.resync", "checkout.snapshot", "checkout.delta"].includes(String(method)))
@@ -353,7 +354,7 @@ export class TowerCatalog {
     state.checkoutHash = fingerprint;
     state.checkoutNeedsFull = false;
     this.send(socket, { jsonrpc: "2.0", method: "checkout.ack", params: { cursor: frame.seq } });
-    this.w.onChange();
+    this.w.onChange("machines", "sessions", ...machineSessionTopics(this.w, machine));
   }
 }
 

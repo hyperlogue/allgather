@@ -130,7 +130,7 @@ export function startLocalControl(
           });
         if (path === "/auth/reset" && request.method === "POST") {
           auth.resetAccess();
-          workspace.onChange();
+          workspace.onChange("access", "machines");
           return Response.json({ reset: true });
         }
         if (path === "/auth/passkeys" && request.method === "GET")
@@ -143,7 +143,7 @@ export function startLocalControl(
           const input = (await request.json()) as { id?: string };
           if (!input.id || typeof input.id !== "string") throw new Error("Supply a passkey ID");
           auth.browser.revoke(input.id);
-          workspace.onChange();
+          workspace.onChange("access");
           return Response.json({ revoked: true });
         }
         return new Response("Unknown local control action", { status: 404 });

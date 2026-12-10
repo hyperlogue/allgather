@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import type { AgentSession, Page, Project, SessionRuntime } from "../shared/contracts.ts";
+import type { AgentSession, Page, Project } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import logoUrl from "./brand/logo-small.svg";
 import { Icon, type IconName } from "./icons.tsx";
@@ -207,10 +207,9 @@ function ProjectSwitcher({
     </div>
   );
 }
-type SessionRow = { session: AgentSession; runtime: SessionRuntime | null };
 function useRecentSessions(scope: string[]) {
   const refresh = useLive({ normal: ["sessions"] });
-  const [state, setState] = useState<{ rows: SessionRow[]; error: boolean }>({
+  const [state, setState] = useState<{ rows: AgentSession[]; error: boolean }>({
     rows: [],
     error: false,
   });
@@ -220,21 +219,11 @@ function useRecentSessions(scope: string[]) {
     let active = true;
     void call<Page<AgentSession>>("sessions_search", {
       limit: 5,
+      include_runtime: true,
       ...scopeFilter(scope),
     })
-      .then((page) =>
-        Promise.all(
-          page.items.map(async (session) => {
-            const { runtime } = await call<{ runtime: SessionRuntime | null }>(
-              "session_runtime_get",
-              { target_session_id: session.id },
-            );
-            return { session, runtime };
-          }),
-        ),
-      )
-      .then((rows) => {
-        if (active) setState({ rows, error: false });
+      .then((page) => {
+        if (active) setState({ rows: page.items, error: false });
       })
       .catch(() => {
         if (active) setState({ rows: [], error: true });
@@ -329,7 +318,7 @@ export function Sidebar({
             <span className="sidebar-label">Recent sessions</span>
           </div>
           <nav aria-label="Recent sessions">
-            {sessions.rows.map(({ session, runtime }) => (
+            {sessions.rows.map(({ runtime, ...session }) => (
               <Button
                 key={session.id}
                 title={`${session.label ?? session.id} · ${runtime?.state ?? "Recorded"}`}

@@ -98,6 +98,14 @@ test("session discovery combines work evidence, machine history, roles and dates
       search({ until: "2026-01-02T00:00:00Z", role_id: role.id }).items.map((s) => s.id),
     ).toEqual([second.id, first.id]);
     expect(search({ query: "THIRD RUN" }).items.map((s) => s.id)).toEqual([third.id]);
+    expect(search({ query: "THIRD RUN" }).items[0]).not.toHaveProperty("runtime");
+    expect(search({ project_id: a.id, include_runtime: true }).items.map((s) => s.runtime)).toEqual(
+      [
+        null,
+        { state: "starting", connected: false, fenced: 0 },
+        { state: "starting", connected: false, fenced: 0 },
+      ],
+    );
     const page = search({ project_id: a.id, limit: 1 });
     expect(page.total).toBe(3);
     expect(page.next_cursor).toBe(1);

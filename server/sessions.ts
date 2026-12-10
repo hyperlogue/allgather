@@ -229,7 +229,19 @@ export class Sessions {
           limit,
           cursor,
         )
-        .map((row) => this.get(row.id)),
+        .map((row) => {
+          const session = this.get(row.id);
+          if (!a.include_runtime) return session;
+          const runtime = this.w.executions.runtime(session.id);
+          return {
+            ...session,
+            runtime: runtime && {
+              state: runtime.state,
+              connected: runtime.connected,
+              fenced: runtime.fenced,
+            },
+          };
+        }),
       total,
       next_cursor: cursor + limit < total ? cursor + limit : null,
     };

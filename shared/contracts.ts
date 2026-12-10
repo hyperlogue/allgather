@@ -77,6 +77,7 @@ export interface AgentSession {
     created_at: string;
   }[];
   observations?: { machine_id: string; tower_id: string; record: Record<string, unknown> | null }[];
+  runtime?: Pick<SessionRuntime, "state" | "connected" | "fenced"> | null;
   id: string;
   agent_type: string;
   source_namespace: string | null;
@@ -1235,10 +1236,11 @@ export const operations = {
       machine_id: id.optional(),
       since: dateTime.optional(),
       until: dateTime.optional(),
+      include_runtime: z.boolean().optional(),
       ...paging,
     }),
     "sessions:read",
-    "Find sessions by declared role, linked project/task, execution machine, and session creation time. Project/task filters also require tasks:read.",
+    "Find sessions by declared role, linked project/task, execution machine, and session creation time. Project/task filters also require tasks:read. include_runtime adds each session's execution state.",
   ),
   sessions_get: spec(
     z.object({ target_session_id: id }),

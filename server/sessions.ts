@@ -74,7 +74,10 @@ export class Sessions {
     const provider = sessionProvider(record.harness),
       native = record.native_session_id;
     if (!provider || typeof native !== "string" || !native || native.length > 160) return;
-    const fingerprint = digest(JSON.stringify([provider, native, record.display_name ?? null]));
+    const project = this.checkoutProject(machine, record.checkout_id);
+    const fingerprint = digest(
+      JSON.stringify([provider, native, record.display_name ?? null, project]),
+    );
     const linked = this.w.one<{ session_id: string; fingerprint: string }>(
       "SELECT session_id,fingerprint FROM session_tower_links WHERE machine_id=? AND tower_id=?",
       machine,
@@ -94,6 +97,7 @@ export class Sessions {
           uid("session"),
           String(record.harness),
           typeof record.display_name === "string" ? record.display_name : undefined,
+          project,
         ).id;
       const canonical = this.identity.register(id, provider, native);
       const binding = this.w.one<{ provider: string; native_id: string }>(
@@ -104,6 +108,7 @@ export class Sessions {
         this.identity.enrich(id, {
           label: typeof record.display_name === "string" ? record.display_name : undefined,
           harness: String(record.harness),
+          ...(project ? { project_id: project } : {}),
         });
       this.w.run(
         "INSERT INTO session_tower_links VALUES(?,?,?,?) ON CONFLICT(machine_id,tower_id) DO UPDATE SET fingerprint=excluded.fingerprint",
@@ -114,6 +119,15 @@ export class Sessions {
       );
       return { session_id: canonical };
     });
+  }
+  private checkoutProject(machine: string, checkout: unknown) {
+    if (typeof checkout !== "string") return null;
+    const projects = this.w.all<{ project_id: string }>(
+      "SELECT DISTINCT pr.project_id FROM tower_checkouts c JOIN project_repositories pr ON pr.repository_id=c.repository_id WHERE c.machine_id=? AND c.checkout_id=?",
+      machine,
+      checkout,
+    );
+    return projects.length === 1 ? (projects[0]?.project_id ?? null) : null;
   }
   private bind(id: string, role: string) {
     const s = this.get(id);

@@ -212,10 +212,14 @@ export class SessionIdentity {
       canonical = this.resolve(id);
     this.authorize(canonical);
     const row = this.db.query("SELECT * FROM agent_sessions WHERE id=?").get(physical) as Row;
-    if (metadata.project_id)
+    if (metadata.project_id) {
       this.db
         .query("INSERT OR IGNORE INTO session_project_scopes VALUES(?,?)")
         .run(physical, metadata.project_id);
+      this.db
+        .query("DELETE FROM session_project_scopes WHERE session_id=? AND project_id IS NULL")
+        .run(physical);
+    }
     for (const field of ["label", "project_id", "role_id", "source_namespace"] as const) {
       const value = metadata[field];
       if (value === undefined) continue;

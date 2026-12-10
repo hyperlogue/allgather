@@ -37,11 +37,11 @@ synthetic peers, actual Tower, native CLIs with synthetic providers, and live
 provider verification in reports. Publication and deployment require a separate
 user request.
 
-Use small, self-contained Conventional Commits with a subsystem scope and an
-imperative subject of at most 72 characters, without a final period. Stage only
-your own changes by explicit path. Leave `git push` to the user. Preserve existing
-authorship metadata. Keep personal identifiers, credentials, and home-directory
-paths out of tracked files and commit messages.
+Work directly on `main`. Use small, self-contained Conventional Commits with a
+subsystem scope and an imperative subject of at most 72 characters, without a
+final period. Stage only your own changes by explicit path. Leave `git push` to
+the user. Preserve existing authorship metadata. Keep personal identifiers,
+credentials, and home-directory paths out of tracked files and commit messages.
 
 Before code commits, run `bun --no-env-file run typecheck`,
 `biome check <changed-files>`, and `bun --no-env-file test <affected-test-files>`

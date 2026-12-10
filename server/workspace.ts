@@ -312,12 +312,13 @@ export class Workspace {
     prepared?: () => unknown,
   ): unknown {
     const definition = operations[name];
-    if (!can(principal, definition.scope))
+    if (name !== "sessions_inbox" && !can(principal, definition.scope))
       throw new AppError("forbidden", `Scope ${definition.scope} is required`, 403);
     const parsed = definition.schema.safeParse(input);
     if (!parsed.success)
       throw new AppError("invalid_input", "Invalid request", 400, parsed.error.flatten());
     const a = parsed.data as Input;
+    if (name === "sessions_inbox") return this.messages.readInbox(a, principal);
     this.access.inputs(name, a);
     if (name.startsWith("transcript_")) this.transcripts.authorize(principal);
     if (this.approvals.requires(name, principal) && !this.approvals.permits(name, a, principal))
@@ -326,9 +327,8 @@ export class Workspace {
         "This exact request needs owner approval through Workspace.dispatch",
         403,
       );
-    if (name === "sessions_send" || name === "sessions_inbox") {
-      const sender = this.messages.caller(name, a);
-      if (name === "sessions_inbox") return this.messages.inbox(sender, a);
+    if (name === "sessions_send") {
+      const sender = this.messages.sender(a);
       const request = {
         operation_key: a.operation_key,
         target_session_id: a.target_session_id,

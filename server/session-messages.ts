@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { AppError } from "../shared/contracts.ts";
+import { AppError, can, type Principal } from "../shared/contracts.ts";
 import { messageRequestDigest } from "../shared/session-message.ts";
 import { uid, type Workspace } from "./workspace.ts";
 
@@ -19,10 +19,10 @@ export class SessionMessages {
   private readonly receipts = new EventTarget();
   push?: (message: Message) => "sending" | "unknown" | "failed";
   constructor(private w: Workspace) {}
-  caller(name: string, a: Input) {
+  private verify(name: string, a: Input) {
     const proof = a.proof as {
       host_id: string;
-      tower_id: string;
+      tower_id: string | null;
       timestamp: number;
       signature: string;
     };
@@ -50,20 +50,48 @@ export class SessionMessages {
         "A fresh proof from the paired Tower is required",
         403,
       );
-    this.w.access.require(this.w.access.machine(credential.machine_id));
+    return { machine: credential.machine_id, tower: proof.tower_id };
+  }
+  private sessionId(machine: string, tower: string) {
     const bindings = this.w.all<{ session_id: string }>(
       "SELECT session_id FROM session_tower_links WHERE machine_id=?1 AND tower_id=?2 UNION SELECT session_id FROM session_runtimes WHERE machine_id=?1 AND tower_session_id=?2",
-      credential.machine_id,
-      proof.tower_id,
+      machine,
+      tower,
     );
-    const ids = new Set(bindings.map((b) => this.w.sessions.get(b.session_id).id));
+    const ids = new Set(bindings.map((b) => this.w.sessions.resolve(b.session_id)));
     if (ids.size !== 1)
       throw new AppError(
         "session_unavailable",
         "Tower has no unique Allgather session binding",
         409,
       );
-    return { id: [...ids][0]!, machine: credential.machine_id, tower: proof.tower_id };
+    return [...ids][0]!;
+  }
+  sender(a: Input) {
+    const { machine, tower } = this.verify("sessions_send", a);
+    if (tower === null)
+      throw new AppError("invalid_session_proof", "Sending requires a Tower agent session", 403);
+    this.w.access.require(this.w.access.machine(machine));
+    return this.w.sessions.get(this.sessionId(machine, tower));
+  }
+  readInbox(a: Input, principal: Principal) {
+    const { machine, tower } = this.verify("sessions_inbox", a);
+    const target = a.target_session_id as string | undefined;
+    if (tower !== null) {
+      const id = this.sessionId(machine, tower);
+      if (target !== undefined && this.w.sessions.resolve(target) !== id)
+        throw new AppError("forbidden", "An agent can only read its own session inbox", 403);
+      return this.inbox(id, a, { sql: "machine_id=? AND tower_id=?", args: [machine, tower] });
+    }
+    if (!can(principal, "sessions:inbox"))
+      throw new AppError("forbidden", "Scope sessions:inbox is required", 403);
+    if (!target)
+      throw new AppError(
+        "target_required",
+        "Use allgather session inbox SESSION_ID outside an agent session",
+      );
+    const id = this.w.sessions.get(target).id;
+    return this.inbox(id, a, this.w.access.machineSql("machine_id"));
   }
   enqueue(sender: string, a: Input) {
     const recipient = this.w.sessions.get(String(a.target_session_id)).id;
@@ -128,25 +156,18 @@ export class SessionMessages {
       this.receipts.addEventListener(id, finish);
     });
   }
-  inbox(session: { id: string; machine: string; tower: string }, a: Input) {
-    const where =
-      "FROM session_messages WHERE recipient IN (SELECT member_id FROM session_members WHERE session_id=?) AND machine_id=? AND tower_id=? AND state='sent'";
+  private inbox(id: string, a: Input, route: { sql: string; args: string[] }) {
+    const where = `FROM session_messages WHERE recipient IN (SELECT member_id FROM session_members WHERE session_id=?) AND (${route.sql}) AND state='sent'`;
     const cursor = Number(a.cursor),
       limit = Number(a.limit);
     const items = this.w.all(
       `SELECT id,sender,recipient,body,created_at ${where} ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`,
-      session.id,
-      session.machine,
-      session.tower,
+      id,
+      ...route.args,
       limit,
       cursor,
     );
-    const total = this.w.one<{ n: number }>(
-      `SELECT COUNT(*) n ${where}`,
-      session.id,
-      session.machine,
-      session.tower,
-    )!.n;
+    const total = this.w.one<{ n: number }>(`SELECT COUNT(*) n ${where}`, id, ...route.args)!.n;
     return {
       items,
       total,

@@ -4,7 +4,7 @@ import type { ServerWebSocket } from "bun";
 import { openDatabase } from "../server/storage.ts";
 import { Tower, type TowerSocketData } from "../server/tower.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { Machine, Operation, SessionCommand } from "../shared/contracts.ts";
+import type { Machine, Operation, Principal, SessionCommand } from "../shared/contracts.ts";
 import { messageRequestDigest } from "../shared/session-message.ts";
 import type { HarnessControls } from "../shared/tower-acp.ts";
 import { fixtureOwner, fullControls } from "./fixtures/tower-controls.ts";
@@ -362,7 +362,7 @@ test("same-host and cross-host session messages use Tower receipts and a verifie
     });
     remote.send({ method: "state.push", params: { seq: 1, full: true, records: [record("c")] } });
     const principal = { ...f.owner, inlet: "api" as const };
-    const proof = (name: string, input: Record<string, unknown>, id: string) => {
+    const proof = (name: string, input: Record<string, unknown>, id: string | null) => {
       const host = id === "c" ? "remote-host" : "fixture-host";
       const key = id === "c" ? remoteKey : f.credential;
       const timestamp = Date.now();
@@ -415,6 +415,47 @@ test("same-host and cross-host session messages use Tower receipts and a verifie
       connection.send({ id: frame.id, result: { state: "delivered" } });
       expect(await result).toMatchObject({ state: "sent" });
       expect(inbox(id)).toMatchObject({ items: [{ body: input.body }], total: 1 });
+      const selected = { target_session_id: target };
+      const scoped = {
+        id: "fixture-client",
+        kind: "client" as const,
+        scopes: ["sessions:inbox" as const],
+        resources: { project_ids: "*" as const, machine_ids: "*" as const, unassigned: true },
+      };
+      const unscoped = {
+        ...scoped,
+        scopes: [],
+        resources: { ...scoped.resources, machine_ids: [] },
+      };
+      const read = (
+        caller: string | null,
+        targetInput: Record<string, unknown>,
+        principal: Principal,
+      ) =>
+        f.w.execute(
+          "sessions_inbox",
+          { ...targetInput, proof: proof("sessions_inbox", targetInput, caller) },
+          principal,
+        );
+      expect(read(id, {}, unscoped)).toMatchObject({ total: 1 });
+      expect(read(id, selected, unscoped)).toMatchObject({ total: 1 });
+      expect(() => read("a", selected, scoped)).toThrow("own session");
+      expect(read(null, selected, scoped)).toMatchObject({ total: 1 });
+      expect(() => read(null, selected, unscoped)).toThrow("sessions:inbox");
+      expect(() => read(null, {}, scoped)).toThrow("SESSION_ID");
+      expect(() =>
+        read(null, selected, { ...scoped, resources: { ...scoped.resources, machine_ids: [] } }),
+      ).toThrow("not granted");
+      expect(() =>
+        f.w.execute("sessions_inbox", { ...selected, operator_kind: "user" }, scoped),
+      ).toThrow("Invalid request");
+      expect(() =>
+        f.w.execute(
+          "sessions_inbox",
+          { ...selected, proof: proof("sessions_inbox", {}, null) },
+          scoped,
+        ),
+      ).toThrow("proof");
       expect(inbox("a")).toMatchObject({ total: 0 });
       expect(f.w.execute("sessions_send", signed, principal)).toMatchObject({
         id: frame.id,

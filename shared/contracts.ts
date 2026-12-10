@@ -1246,9 +1246,13 @@ export const operations = {
     true,
   ),
   sessions_inbox: spec(
-    z.object({ ...paging, proof: messageProof }),
+    z.object({
+      ...paging,
+      target_session_id: id.optional(),
+      proof: messageProof.extend({ tower_id: id.nullable() }),
+    }),
     "sessions:inbox",
-    "Read messages delivered to the calling session.",
+    "Read your own session inbox, or select a session from a non-agent CLI with sessions:inbox.",
   ),
   sessions_list: spec(
     z.object({ role_id: id.optional(), query: z.string().max(300).optional(), ...paging }),

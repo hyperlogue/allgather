@@ -27,7 +27,7 @@ export const permissions = {
     true,
   ),
   "sessions:send": permission("Sessions", "Send messages to sessions through Tower"),
-  "sessions:inbox": permission("Sessions", "Read the calling session’s delivered messages"),
+  "sessions:inbox": permission("Sessions", "Read selected session inboxes from a non-agent CLI"),
   "sessions:identity": permission("Sessions", "Declare local agent identities and assign roles"),
   "sessions:launch": permission("Sessions", "Launch a coding agent on a machine", false, true),
   "sessions:prompt": permission("Sessions", "Send work to a running coding agent", false, true),

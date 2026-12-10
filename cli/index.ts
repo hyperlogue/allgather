@@ -39,7 +39,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   role list | create --name NAME [--description TEXT] | update ID | delete ID
   session search [QUERY] [--project ID] [--task ID] [--machine ID] [--since ISO_DATE] [--until ISO_DATE]
   session list | show ID | declare ID [--harness NAME] [--role ID] [--label NAME]
-  session send ID --body TEXT | inbox [--limit N] [--cursor N]
+  session send ID --body TEXT | inbox [SESSION_ID] [--limit N] [--cursor N]
   session bind-role ID --role ID
   task progress [ID] [--project ID] | task labels [--project ID]
   task plan create --project ID --file FILE
@@ -459,6 +459,7 @@ export async function main(argv = process.argv.slice(2)) {
       "identity.message_proof",
       JSON.stringify({
         origin: client.url,
+        ...(name === "sessions_inbox" && operator.operator_kind === "user" ? { inbox: true } : {}),
         digest: messageRequestDigest(name, input),
       }),
     ]);

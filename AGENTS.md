@@ -14,19 +14,13 @@ Development uses a direnv-managed Nix shell; the agent may already be in it, so
 automated checks. Toolchain versions and dependencies come from the manifests and
 locks; dependency changes must keep `bun.lock` and generated `bun.nix` aligned.
 
-This machine runs the owner's production instance: `allgather-server` on port
-4390, data in `~/.local/state/allgather` (or the `dataDir` saved in
-`~/.config/allgather/server.json`), and CLI credentials in `~/.config/allgather`.
-`bun run server`, `bun run cli`, and the installed or `dist/` binaries all reach
-it. Treat it as the owner's live data:
+The CLI credentials in `~/.config/allgather` reach the owner's live remote
+instance; `bun run cli` and the installed or `dist/` binaries use them. Treat
+it as the owner's live data:
 
 - Read and update tasks on it through the CLI as the user directs.
-- Start, stop, restart, or `run` a server on it, or change its configuration,
-  passkeys, or backups, only when the user asks for that action. A source server
-  applies unreleased migrations irreversibly, so save a fresh
-  `bun run server backup FILE` first.
-- Reach its data only through the server or CLI; leave the data directory and
-  its SQLite files untouched.
+- Deploy to it, or change its configuration, passkeys, or backups, only when
+  the user asks for that action.
 - Give every test or verification server fresh temporary `ALLGATHER_DATA_DIR`,
   `ALLGATHER_CONFIG_DIR`, HOME, and XDG directories, `ALLGATHER_PORT=0`, and
   unset `ALLGATHER_URL` and `ALLGATHER_TOKEN`.

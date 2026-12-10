@@ -37,7 +37,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
     hostname: "127.0.0.1",
     port: 0,
     ownerUrl: "https://owner.example",
-    artifactUrl: "https://*.artifacts.example",
+    docUrl: "https://*.docs.example",
     mcpHostname: "127.0.0.1",
     mcpPort: 0,
     mcpUrl: "https://mcp.example",
@@ -74,7 +74,7 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       403,
     );
     expect((await request("private", "/api/session")).status).toBe(200);
-    const artifactHost = { host: "abc.artifacts.example" };
+    const artifactHost = { host: "abc.docs.example" };
     for (const path of ["/", "/api/session", "/v/1/index.html", "/doc/item"]) {
       const content = await request("private", path, { headers: artifactHost });
       expect([path, content.status]).toEqual([path, 401]);
@@ -87,11 +87,11 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
     expect(
       (await request("private", "/v/1/x", { headers: { ...artifactHost, "cf-ray": "" } })).status,
     ).toBe(403);
-    for (const host of ["artifacts.example", "a.b.artifacts.example", "abc.artifacts.example:81"])
+    for (const host of ["docs.example", "a.b.docs.example", "abc.docs.example:81"])
       expect((await request("private", "/v/1/x", { headers: { host } })).status).toBe(403);
     expect((await request("public", "/v/1/x", { headers: artifactHost })).status).toBe(403);
     expect((await request("private", "/")).headers.get("content-security-policy")).toContain(
-      "frame-src 'self' https://*.artifacts.example;",
+      "frame-src 'self' https://*.docs.example;",
     );
     for (const path of ["/api/session", "/tower", "/"]) {
       for (const name of ["Tailscale-Funnel-Request", "Cf-Connecting-Ip", "Cf-Ray"])

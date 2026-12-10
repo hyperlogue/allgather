@@ -112,7 +112,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
       maxRequestBodySize: 200 * 1024 * 1024,
       fetch(request, server) {
         const host = request.headers.get("host") ?? new URL(request.url).host;
-        const artifactHost = artifactHostLabel(settings.artifactUrl, host) !== null;
+        const artifactHost = artifactHostLabel(settings.docUrl, host) !== null;
         const rejected = listenerRejection(
           request,
           artifactHost ? `http://${host}` : settings.ownerUrl,
@@ -153,10 +153,10 @@ export async function startServer(overrides: Partial<Config> = {}) {
       const url = new URL(settings.ownerUrl);
       url.port = String(settings.port);
       settings.ownerUrl = url.origin;
-      settings.artifactUrl = settings.artifactUrl.replace(/:0$/, `:${settings.port}`);
+      settings.docUrl = settings.docUrl.replace(/:0$/, `:${settings.port}`);
     }
     workspace.artifacts?.previews.configure({
-      artifactUrl: settings.artifactUrl,
+      docUrl: settings.docUrl,
       applicationOrigin: settings.ownerUrl,
     });
     try {
@@ -192,7 +192,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
         assets,
         peer: (r) => peers.get(r) ?? "unknown",
         backup: () => backupWorkspace(workspace),
-        artifactUrl: () => settings.artifactUrl,
+        docUrl: () => settings.docUrl,
       });
       if (mcpServer)
         publicApp = createApp(workspace, auth, updates, {

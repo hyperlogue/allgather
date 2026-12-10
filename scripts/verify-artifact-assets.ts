@@ -148,7 +148,7 @@ try {
   await open(html.id, "?version=2");
   const context = await frameContext("window.assetsReady===true");
   const artifactOrigin = await b.evaluate<string>("origin", context);
-  assert.match(artifactOrigin, /^http:\/\/[0-9a-f]{32}\.artifact\.localhost:\d+$/);
+  assert.match(artifactOrigin, /^http:\/\/[0-9a-f]{32}\.doc\.localhost:\d+$/);
   assert.equal(await b.evaluate("isSecureContext", context), true);
   assert.equal(
     await b.evaluate("location.href", context),
@@ -264,7 +264,7 @@ try {
   await open(files.id);
   const notes = await frameContext("!!document.querySelector('main h1')&&origin!==location.host");
   const notesOrigin = await b.evaluate<string>("origin", notes);
-  assert.match(notesOrigin, /\.artifact\.localhost:\d+$/);
+  assert.match(notesOrigin, /\.doc\.localhost:\d+$/);
   assert.notEqual(notesOrigin, artifactOrigin, "each artifact has its own origin");
   assert.equal(await b.evaluate("document.querySelector('main h1').textContent", notes), "Notes");
   assert.equal(
@@ -407,7 +407,7 @@ try {
   );
   assert.match(
     await isolated.evaluate<string>(`document.querySelector('iframe[name]').src`),
-    /^http:\/\/[0-9a-f]{32}\.artifact\.localhost:\d+\/(v\/2\/index\.html|r3\/enter\?)/,
+    /^http:\/\/[0-9a-f]{32}\.doc\.localhost:\d+\/(v\/2\/index\.html|r3\/enter\?)/,
   );
   assert.equal(
     await isolated.evaluate(`document.querySelector('iframe[name]').getAttribute('sandbox')`),

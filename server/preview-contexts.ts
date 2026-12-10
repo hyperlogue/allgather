@@ -15,7 +15,7 @@ const MAX_GRANTS = 512;
 export const PREVIEW_COOKIE = "__Host-allgather_artifact";
 
 export interface PreviewOrigins {
-  artifactUrl: string;
+  docUrl: string;
   applicationOrigin: string;
 }
 export interface PreviewScope {
@@ -49,15 +49,15 @@ const encodePath = (path: string) => path.split("/").map(encodeURIComponent).joi
 
 export const artifactLabel = (artifactId: string) =>
   createHash("sha256").update(artifactId).digest("hex").slice(0, 32);
-export function artifactOrigin(artifactUrl: string, artifactId: string): string {
-  const { scheme, base, port } = artifactHostPattern(artifactUrl);
+export function artifactOrigin(docUrl: string, artifactId: string): string {
+  const { scheme, base, port } = artifactHostPattern(docUrl);
   return `${scheme}://${artifactLabel(artifactId)}.${base}${port ? `:${port}` : ""}`;
 }
-export function loopbackArtifactUrl(applicationOrigin: string): string {
+export function loopbackDocUrl(applicationOrigin: string): string {
   const url = new URL(applicationOrigin);
   if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
     throw new ArtifactError("Doc previews need a configured doc URL");
-  return `http://*.artifact.localhost${url.port ? `:${url.port}` : ""}`;
+  return `http://*.doc.localhost${url.port ? `:${url.port}` : ""}`;
 }
 export const previewFileUrl = (scope: Pick<PreviewScope, "origin" | "versionSeq">, path: string) =>
   `${scope.origin}/v/${scope.versionSeq}/${encodePath(requireArtifactPath(path))}`;
@@ -85,7 +85,7 @@ export class PreviewContexts {
   ) {}
 
   configure(origins: PreviewOrigins): void {
-    artifactHostPattern(origins.artifactUrl);
+    artifactHostPattern(origins.docUrl);
     this.origins = origins;
     this.close();
   }
@@ -100,7 +100,7 @@ export class PreviewContexts {
     if (network !== "blocked" && network !== "compatible" && network !== "external")
       throw new ArtifactError("Preview network must be blocked, compatible, or external");
     const origins = this.origins ?? {
-      artifactUrl: loopbackArtifactUrl(applicationOrigin),
+      docUrl: loopbackDocUrl(applicationOrigin),
       applicationOrigin,
     };
     if (origins.applicationOrigin !== applicationOrigin)
@@ -117,7 +117,7 @@ export class PreviewContexts {
     this.expire();
     if (this.tickets.size >= MAX_TICKETS)
       throw new ArtifactError("Too many pending preview requests", 429);
-    const origin = artifactOrigin(origins.artifactUrl, artifactId);
+    const origin = artifactOrigin(origins.docUrl, artifactId);
     const ticket = token();
     this.tickets.set(ticket, {
       artifactId,

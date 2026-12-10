@@ -109,7 +109,7 @@ export class Gateways {
           ALLGATHER_OWNER_BIND: this.settings.hostname,
           ALLGATHER_OWNER_PORT: String(this.settings.port),
           ALLGATHER_OWNER_URL: this.settings.ownerUrl,
-          ALLGATHER_ARTIFACT_URL: this.settings.artifactUrl,
+          ALLGATHER_DOC_URL: this.settings.docUrl,
           ALLGATHER_MCP_BIND: this.settings.mcpHostname,
           ALLGATHER_MCP_PORT: this.settings.mcpPort === null ? "" : String(this.settings.mcpPort),
           ALLGATHER_MCP_URL: this.settings.mcpUrl ?? "",

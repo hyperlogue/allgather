@@ -14,7 +14,7 @@ import { ClientAccess } from "./client-access.ts";
 import { mcpResponse } from "./mcp.ts";
 import { McpPairings, pairingHtml } from "./mcp-pairing.ts";
 import { isPublicRoute, listenerRejection } from "./network.ts";
-import { loopbackArtifactUrl } from "./preview-contexts.ts";
+import { loopbackDocUrl } from "./preview-contexts.ts";
 import { RateLimits } from "./rate-limits.ts";
 import { TowerEnrollment } from "./tower-enrollment.ts";
 import type { Workspace } from "./workspace.ts";
@@ -45,13 +45,13 @@ export function createApp(
     backup?: () => ReadableStream<Uint8Array>;
     peer?: (r: Request) => string;
     surface?: "private" | "public";
-    artifactUrl?: () => string;
+    docUrl?: () => string;
   } = {},
 ) {
   const app = new Hono();
   const artifactFrames = () => {
     try {
-      return (options.artifactUrl ?? (() => loopbackArtifactUrl(auth.baseUrl)))();
+      return (options.docUrl ?? (() => loopbackDocUrl(auth.baseUrl)))();
     } catch {
       return "";
     }

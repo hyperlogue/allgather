@@ -10,7 +10,7 @@ test("server configuration precedence is flags, environment, saved values, then 
   const saved = {
     port: 4400,
     ownerUrl: "https://private.example",
-    artifactUrl: "https://*.artifacts.example",
+    docUrl: "https://*.docs.example",
     mcpUrl: "https://mcp.example",
     mcpTrustedProxies: ["127.0.0.1/32"],
     managedSessions: false,
@@ -40,16 +40,16 @@ test("server configuration precedence is flags, environment, saved values, then 
 });
 
 test("artifact previews require a wildcard origin on a second domain", () => {
-  expect(config({}, {}, {}).artifactUrl).toBe("http://*.artifact.localhost:4390");
-  expect(config({ ownerUrl: "http://127.0.0.1:4500" }, {}, {}).artifactUrl).toBe(
-    "http://*.artifact.localhost:4500",
+  expect(config({}, {}, {}).docUrl).toBe("http://*.doc.localhost:4390");
+  expect(config({ ownerUrl: "http://127.0.0.1:4500" }, {}, {}).docUrl).toBe(
+    "http://*.doc.localhost:4500",
   );
   const owner = { ownerUrl: "https://app.example.com" };
-  expect(() => config(owner, {}, {})).toThrow("ALLGATHER_ARTIFACT_URL");
-  expect(
-    config(owner, {}, { ALLGATHER_ARTIFACT_URL: "https://*.usercontent.example/" }).artifactUrl,
-  ).toBe("https://*.usercontent.example");
-  for (const artifactUrl of [
+  expect(() => config(owner, {}, {})).toThrow("ALLGATHER_DOC_URL");
+  expect(config(owner, {}, { ALLGATHER_DOC_URL: "https://*.usercontent.example/" }).docUrl).toBe(
+    "https://*.usercontent.example",
+  );
+  for (const docUrl of [
     "https://usercontent.example",
     "https://*.usercontent.example/path",
     "https://a.*.usercontent.example",
@@ -60,12 +60,12 @@ test("artifact previews require a wildcard origin on a second domain", () => {
     "https://*.-bad.example",
     "https://*.usercontent.example:99999",
   ])
-    expect(() => config({ ...owner, artifactUrl }, {}, {})).toThrow("Artifact URL");
+    expect(() => config({ ...owner, docUrl }, {}, {})).toThrow("Doc URL");
   expect(() =>
     config(
       {
         ...owner,
-        artifactUrl: "https://*.mcp.example",
+        docUrl: "https://*.mcp.example",
         mcpUrl: "https://mcp.example",
         mcpTrustedProxies: ["127.0.0.1/32"],
       },
@@ -73,7 +73,7 @@ test("artifact previews require a wildcard origin on a second domain", () => {
       {},
     ),
   ).toThrow("MCP hostname");
-  expect(config({ ...owner, artifactUrl: "https://*.art.example.com" }, {}, {}).artifactUrl).toBe(
+  expect(config({ ...owner, docUrl: "https://*.art.example.com" }, {}, {}).docUrl).toBe(
     "https://*.art.example.com",
   );
   const pattern = "https://*.usercontent.example";
@@ -87,10 +87,8 @@ test("artifact previews require a wildcard origin on a second domain", () => {
     "app.example.com",
   ])
     expect([host, artifactHostLabel(pattern, host)]).toEqual([host, null]);
-  expect(artifactHostLabel("http://*.artifact.localhost:4390", "a1.artifact.localhost:4390")).toBe(
-    "a1",
-  );
-  expect(artifactHostLabel("http://*.artifact.localhost:4390", "a1.artifact.localhost")).toBeNull();
+  expect(artifactHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost:4390")).toBe("a1");
+  expect(artifactHostLabel("http://*.doc.localhost:4390", "a1.doc.localhost")).toBeNull();
 });
 
 test("server config writes validate complete changes atomically and never replace invalid files", () => {
@@ -103,8 +101,8 @@ test("server config writes validate complete changes atomically and never replac
       "set",
       "ownerUrl",
       "https://owner.example",
-      "artifactUrl",
-      "https://*.artifacts.example",
+      "docUrl",
+      "https://*.docs.example",
       "mcpUrl",
       "https://mcp.example",
       "mcpTrustedProxies",
@@ -126,9 +124,9 @@ test("server config writes validate complete changes atomically and never replac
       ["set", "managedSessions", "maybe"],
       ["set", "ownerKey", "secret"],
       ["set", "ownerUrl", "http://remote.example"],
-      ["set", "artifactUrl", "https://artifacts.example"],
-      ["set", "artifactUrl", "https://*.owner.example"],
-      ["unset", "artifactUrl"],
+      ["set", "docUrl", "https://docs.example"],
+      ["set", "docUrl", "https://*.owner.example"],
+      ["unset", "docUrl"],
       ["set", "privateNetworks", "no"],
       ["unset", "mcpTrustedProxies"],
     ]) {
@@ -165,7 +163,7 @@ test("legacy client selection migrates without replacing newer client or server 
     expect(readServerConfig(server)).toBeNull();
     expect(JSON.parse(readFileSync(client, "utf8"))).toEqual({ url: "https://new.example" });
     serverConfigCommand(
-      ["set", "ownerUrl", "https://owner.example", "artifactUrl", "https://*.artifacts.example"],
+      ["set", "ownerUrl", "https://owner.example", "docUrl", "https://*.docs.example"],
       server,
     );
     const before = readFileSync(server, "utf8");
@@ -223,6 +221,25 @@ test("legacy archive retention settings still configure trash retention", () => 
     writeFileSync(path, JSON.stringify({ archiveTtlDays: 9 }));
     serverConfigCommand(["set", "port", "4400"], path);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ trashTtlDays: 9, port: 4400 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a saved artifactUrl moves to docUrl", () => {
+  const root = mkdtempSync(join(tmpdir(), "allgather-legacy-doc-url-")),
+    path = join(root, "server.json");
+  try {
+    writeFileSync(path, JSON.stringify({ artifactUrl: "https://*.docs.example" }));
+    expect(readServerConfig(path)).toEqual({ docUrl: "https://*.docs.example" });
+    expect(() => serverConfigCommand(["set", "artifactUrl", "https://*.x.example"], path)).toThrow(
+      "Unknown server setting",
+    );
+    serverConfigCommand(["set", "port", "4400"], path);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      docUrl: "https://*.docs.example",
+      port: 4400,
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

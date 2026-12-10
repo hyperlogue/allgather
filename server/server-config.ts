@@ -12,7 +12,7 @@ const fields = {
   hostname: z.string().min(1),
   port,
   ownerUrl: z.string().min(1),
-  artifactUrl: z.string().min(1),
+  docUrl: z.string().min(1),
   mcpUrl: z.string().min(1).nullable(),
   mcpPort: port,
   mcpHostname: z.string().min(1),
@@ -25,14 +25,16 @@ const fields = {
   gateways: gatewayListSchema,
 };
 const schema = z
-  .object({ ...fields, archiveTtlDays: fields.trashTtlDays })
+  .object({ ...fields, archiveTtlDays: fields.trashTtlDays, artifactUrl: fields.docUrl })
   .partial()
   .strict()
-  .transform(({ archiveTtlDays, ...saved }) =>
-    archiveTtlDays === undefined || saved.trashTtlDays !== undefined
-      ? saved
-      : { ...saved, trashTtlDays: archiveTtlDays },
-  );
+  .transform(({ archiveTtlDays, artifactUrl, ...saved }) => ({
+    ...saved,
+    ...(archiveTtlDays === undefined || saved.trashTtlDays !== undefined
+      ? {}
+      : { trashTtlDays: archiveTtlDays }),
+    ...(artifactUrl === undefined || saved.docUrl !== undefined ? {} : { docUrl: artifactUrl }),
+  }));
 export type SavedServerConfig = z.infer<typeof schema>;
 export function serverConfigPath() {
   return join(configDir(), "server.json");

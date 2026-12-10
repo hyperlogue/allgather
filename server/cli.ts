@@ -26,20 +26,20 @@ export const HELP = `allgather-server — local Allgather server administration
   restore FILE --data-dir NEW_DIRECTORY
 
 Use --data-dir DIR to select the local instance. Control results are JSON; login prints a link (or JSON with --json), and run prints logs.
-Private server: --port PORT --bind HOST --owner-url URL --artifact-url 'https://*.DOMAIN'.
-Artifact previews need a wildcard origin on a second domain (wildcard DNS and certificate, proxied to the private listener with Host intact). http://localhost owners default to http://*.artifact.localhost:PORT.
+Private server: --port PORT --bind HOST --owner-url URL --doc-url 'https://*.DOMAIN'.
+Doc previews need a wildcard origin on a second domain (wildcard DNS and certificate, proxied to the private listener with Host intact). http://localhost owners default to http://*.doc.localhost:PORT.
 Public MCP (opt in): --mcp-url URL --mcp-port PORT --mcp-bind HOST.
 Network: --owner-trusted-proxies CIDRS --mcp-trusted-proxies CIDRS --private-networks CIDRS (comma separated).
 Execution: --managed-sessions true|false.
 Server config: $ALLGATHER_CONFIG_DIR/server.json or $XDG_CONFIG_HOME/allgather/server.json (default ~/.config/allgather/server.json).
-Keys: dataDir, hostname, port, ownerUrl, artifactUrl, mcpUrl, mcpPort, mcpHostname, ownerTrustedProxies, mcpTrustedProxies, privateNetworks, gitSyncSeconds, managedSessions, gateways.
+Keys: dataDir, hostname, port, ownerUrl, docUrl, mcpUrl, mcpPort, mcpHostname, ownerTrustedProxies, mcpTrustedProxies, privateNetworks, gitSyncSeconds, managedSessions, gateways.
 Proxy/network values accept comma-separated CIDRs or a JSON array. Set related keys together atomically. Set mcpUrl to null to disable public MCP.
 Gateways: config set gateways '[{"name":"public","command":["gateway-program","serve"]}]'. Optional cwd and enabled fields. Commands must stay in the foreground; no implicit shell expansion.
-Children receive ALLGATHER_OWNER_BIND/PORT/URL, ALLGATHER_ARTIFACT_URL, ALLGATHER_MCP_BIND/PORT/URL (empty port/URL when disabled), ALLGATHER_DATA_DIR and ALLGATHER_GATEWAY_NAME. Default cwd is the data directory.
+Children receive ALLGATHER_OWNER_BIND/PORT/URL, ALLGATHER_DOC_URL, ALLGATHER_MCP_BIND/PORT/URL (empty port/URL when disabled), ALLGATHER_DATA_DIR and ALLGATHER_GATEWAY_NAME. Default cwd is the data directory.
 Gateway exits restart with 1–30 second backoff; status reports process state, not tunnel reachability. Stop/restart shuts down owned gateway process groups. Logs rotate at 1 MiB with one previous file in DATA_DIR/gateways. Allgather itself still needs a service manager for reboot/crash recovery.
 config show reports saved and effective settings; config get reads a saved override.
 Priority: command flags > environment > saved settings > defaults. Writes save only explicit values; start/restart applies them. dataDir selects the instance.
-Example: allgather-server config set ownerUrl https://owner.example artifactUrl 'https://*.artifacts.example' mcpUrl https://mcp.example mcpTrustedProxies 127.0.0.1/32
+Example: allgather-server config set ownerUrl https://owner.example docUrl 'https://*.docs.example' mcpUrl https://mcp.example mcpTrustedProxies 127.0.0.1/32
 Login, auth and backup require a running local server. Browser access requires a passkey.
 Auth reset revokes all browser, connector and machine access. Restore also revokes prior credentials.
 Restore writes to a new directory.
@@ -99,8 +99,8 @@ async function start(settings: Config): Promise<ServerStatus> {
     settings.hostname,
     "--owner-url",
     settings.ownerUrl,
-    "--artifact-url",
-    settings.artifactUrl,
+    "--doc-url",
+    settings.docUrl,
     "--owner-trusted-proxies",
     settings.ownerTrustedProxies.join(","),
     "--mcp-trusted-proxies",
@@ -179,7 +179,7 @@ export async function main(argv = process.argv.slice(2)) {
           "port",
           "bind",
           "owner-url",
-          "artifact-url",
+          "doc-url",
           "mcp-url",
           "mcp-port",
           "mcp-bind",
@@ -214,7 +214,7 @@ export async function main(argv = process.argv.slice(2)) {
       port: text("port") === undefined ? undefined : Number(f.port),
       hostname: text("bind"),
       ownerUrl: text("owner-url"),
-      artifactUrl: text("artifact-url"),
+      docUrl: text("doc-url"),
       mcpUrl: text("mcp-url"),
       mcpPort: text("mcp-port") === undefined ? undefined : Number(f["mcp-port"]),
       mcpHostname: text("mcp-bind"),

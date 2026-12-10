@@ -62,7 +62,7 @@ async function fixture() {
   });
   let now = Date.parse("2026-12-03T00:00:00Z");
   const previews = new PreviewHost(w.artifacts!.store, previewSupport, () => now);
-  previews.configure({ artifactUrl: "https://*.usercontent.example", applicationOrigin: app });
+  previews.configure({ docUrl: "https://*.usercontent.example", applicationOrigin: app });
   const send = (url: string, init: RequestInit & { dest?: string; cookie?: string } = {}) => {
     const headers = new Headers(init.headers);
     const target = new URL(url);

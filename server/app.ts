@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
 import { documentIdPattern } from "../shared/library.ts";
+import { type LiveChange, type LiveTopic, liveChangeTopicLimit } from "../shared/live-topics.ts";
 import { approvalWait } from "./approvals.ts";
 import { artifactApi } from "./artifact-api.ts";
 import type { Auth } from "./auth.ts";
@@ -18,18 +19,21 @@ import { RateLimits } from "./rate-limits.ts";
 import { TowerEnrollment } from "./tower-enrollment.ts";
 import type { Workspace } from "./workspace.ts";
 
+export type UpdateListener = (topics: readonly LiveTopic[] | null) => void;
 export class Updates {
-  private listeners = new Set<() => void>();
-  emit() {
-    for (const listener of this.listeners) listener();
+  private listeners = new Set<UpdateListener>();
+  emit(topics: readonly LiveTopic[] | null = null) {
+    for (const listener of this.listeners) listener(topics);
   }
-  subscribe(listener: () => void) {
+  subscribe(listener: UpdateListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   }
 }
+export const liveChangeDelayMs = 250;
+const liveKeepaliveMs = 15000;
 const applicationPolicy = (ancestors: string, artifacts: string) =>
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' ${artifacts}; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
 export function createApp(
@@ -463,11 +467,18 @@ export function createApp(
     });
   });
   app.get("/api/events", (c) => {
-    if (!auth.principal(c.req.raw)) throw new AppError("unauthorized", "Sign in first", 401);
+    browserOwner(c.req.raw);
     return streamSSE(c, async (stream) => {
-      let wake: () => void = () => {},
+      const pending = new Set<LiveTopic>();
+      let everything = false,
+        wake: () => void = () => {},
         done = false;
-      const unsubscribe = updates.subscribe(() => wake());
+      const changed = () => everything || pending.size > 0;
+      const unsubscribe = updates.subscribe((topics) => {
+        if (topics) for (const topic of topics) pending.add(topic);
+        else everything = true;
+        wake();
+      });
       stream.onAbort(() => {
         done = true;
         wake();
@@ -475,16 +486,28 @@ export function createApp(
       try {
         await stream.writeSSE({ event: "ready", data: "{}" });
         while (!done) {
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, 15000);
-            wake = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-          });
+          if (!changed())
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, liveKeepaliveMs);
+              wake = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+            });
+          if (done || auth.principal(c.req.raw)?.inlet !== "browser") break;
+          if (!changed()) {
+            await stream.write(": keepalive\n\n");
+            continue;
+          }
+          await new Promise((resolve) => setTimeout(resolve, liveChangeDelayMs));
           if (done) break;
-          if (!auth.principal(c.req.raw)) break;
-          await stream.writeSSE({ event: "change", data: "{}" });
+          const change: LiveChange =
+            everything || pending.size > liveChangeTopicLimit
+              ? { all: true }
+              : { topics: [...pending] };
+          pending.clear();
+          everything = false;
+          await stream.writeSSE({ event: "change", data: JSON.stringify(change) });
         }
       } finally {
         unsubscribe();

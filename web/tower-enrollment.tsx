@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Machine } from "../shared/contracts.ts";
-import type { MachineScope } from "../shared/tower-acp.ts";
+import { type MachineScope, machineScope } from "../shared/tower-acp.ts";
 import { request } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { Banner, Brand, Button, ErrorText, LoginFrame, Select, useAction } from "./ui.tsx";
@@ -30,8 +30,7 @@ interface Issued {
 }
 export function TowerPairing({ machines, changed }: { machines: Machine[]; changed: () => void }) {
   const [machine, setMachine] = useState(""),
-    [label, setLabel] = useState(""),
-    [scopes, setScopes] = useState<MachineScope[]>(["read", "send"]);
+    [label, setLabel] = useState("");
   const [issued, setIssued] = useState<Issued | null>(null),
     [rows, setRows] = useState<Invitation[]>([]);
   const { busy, error, run } = useAction();
@@ -122,7 +121,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
                 await request<Issued>("/api/tower/invitations", {
                   node_label: label.trim() || undefined,
                   machine_id: machine || undefined,
-                  scopes,
+                  scopes: machineScope.options,
                 }),
               );
               await load();
@@ -158,29 +157,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
-          <fieldset>
-            <legend>Allow this node to</legend>
-            {(Object.keys(towerScopeLabels) as MachineScope[]).map((scope) => (
-              <label key={scope} className="permission-choice">
-                <input
-                  type="checkbox"
-                  checked={scopes.includes(scope)}
-                  onChange={(event) =>
-                    setScopes((previous) =>
-                      event.target.checked
-                        ? [...previous, scope]
-                        : previous.filter((value) => value !== scope),
-                    )
-                  }
-                />
-                <span>{towerScopeLabels[scope]}</span>
-              </label>
-            ))}
-          </fieldset>
-          <p className="hint">
-            Managed control also needs local acp:control permission in Tower. Terminal launch needs
-            local terminal:control permission. An existing node must be selected before re-pairing.
-          </p>
+          <p className="hint">Tower requests access according to its local configuration.</p>
           {machine && (
             <Banner>
               Confirmation replaces this node's earlier keys. Its identity, local checkouts, and
@@ -188,7 +165,7 @@ export function TowerPairing({ machines, changed }: { machines: Machine[]; chang
             </Banner>
           )}
           <div className="pairing-submit">
-            <Button type="submit" variant="primary" disabled={busy || !scopes.length}>
+            <Button type="submit" variant="primary" disabled={busy}>
               Create pairing code
             </Button>
           </div>

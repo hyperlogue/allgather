@@ -42,15 +42,10 @@ try {
     `[...document.querySelectorAll('button')].find(b=>b.textContent==='Machines').click()`,
   );
   await b.until(`document.body.textContent.includes('Create pairing code')`);
-  if (
-    await b.evaluate<boolean>(
-      `[...document.querySelectorAll('.pairing input[type="checkbox"]')].slice(2).some(c=>c.checked)`,
-    )
-  )
-    throw new Error("Execution must require explicit owner consent");
+  if (await b.evaluate<boolean>(`!!document.querySelector('.pairing input[type="checkbox"]')`))
+    throw new Error("Pairing still asks the owner to select permissions");
   await b.evaluate(`document.querySelector('.pairing input[maxlength="160"]').focus()`);
   await b.command("Input.insertText", { text: "Browser fixture node" });
-  await b.evaluate(`document.querySelectorAll('.pairing input[type="checkbox"]')[3].click()`);
   await b.evaluate(
     `[...document.querySelectorAll('button')].find(b=>b.textContent==='Create pairing code').click()`,
   );
@@ -73,10 +68,10 @@ try {
   const approved = e;
   if (
     approved.node_label !== "Browser fixture node" ||
-    approved.scopes.includes("acp:control") ||
+    !approved.scopes.includes("acp:control") ||
     !approved.scopes.includes("terminal:control")
   )
-    throw new Error("Owner consent was not enforced");
+    throw new Error("The pairing did not grant the requested control scopes");
   if (
     !(
       await post(
@@ -99,7 +94,7 @@ try {
   )
     throw new Error("Obsolete open enrollment approval remains");
   console.log(
-    "Browser pairing passed: owner-created code, control opt-in, scope intersection, name, private status, consumed code, durable confirmation and mobile layout. Synthetic device HTTP only.",
+    "Browser pairing passed: owner-created code, Tower-requested control scopes, name, private status, consumed code, durable confirmation and mobile layout. Synthetic device HTTP only.",
   );
 } finally {
   await browser?.close();

@@ -113,6 +113,8 @@ if (typeof document !== "undefined")
     if (document.visibilityState !== "hidden") live.shown();
   });
 
+export const invalidateLive = () => live.invalidate();
+
 export function connectLive(connected?: (value: boolean) => void) {
   return liveEvents({
     ready: () => {

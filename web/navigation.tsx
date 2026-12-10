@@ -3,6 +3,7 @@ import type { AgentSession, Page, Project, SessionRuntime } from "../shared/cont
 import { call } from "./api.ts";
 import logoUrl from "./brand/logo-small.svg";
 import { Icon, type IconName } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { ProjectIcon } from "./project-icon.tsx";
 import { projectColor, scopeFilter, scopeName, scopeRail } from "./project-scope.ts";
 import { Button, IconButton, usePopover } from "./ui.tsx";
@@ -207,7 +208,8 @@ function ProjectSwitcher({
   );
 }
 type SessionRow = { session: AgentSession; runtime: SessionRuntime | null };
-function useRecentSessions(scope: string[], refresh: number) {
+function useRecentSessions(scope: string[]) {
+  const refresh = useLive({ normal: ["sessions"] });
   const [state, setState] = useState<{ rows: SessionRow[]; error: boolean }>({
     rows: [],
     error: false,
@@ -250,7 +252,6 @@ export function Sidebar({
   pending,
   connected,
   collapsed,
-  refresh,
   navigate,
   choose,
   newProject,
@@ -264,7 +265,6 @@ export function Sidebar({
   pending: number;
   connected: boolean;
   collapsed: boolean;
-  refresh: number;
   navigate: (view: View, params?: Record<string, string>) => void;
   choose: (ids: string[]) => void;
   newProject: () => void;
@@ -272,7 +272,7 @@ export function Sidebar({
   search: () => void;
   toggle: () => void;
 }) {
-  const sessions = useRecentSessions(scope, refresh);
+  const sessions = useRecentSessions(scope);
   const selected = projects.filter((p) => scope.includes(p.id));
   const rail = scopeRail(selected);
   const viewButton = ([name, label]: readonly [View, string]) => (

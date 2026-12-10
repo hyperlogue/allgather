@@ -4,6 +4,7 @@ import type { Page } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, operationParts, relativeTime } from "./format.ts";
+import { useLive } from "./live.ts";
 import { scopeFilter } from "./project-scope.ts";
 import { Button, ErrorText } from "./ui.tsx";
 
@@ -27,7 +28,8 @@ interface Entry {
     after: Record<string, unknown> | null;
   }[];
 }
-export function Activity({ scope, refresh }: { scope: string[]; refresh: number }) {
+export function Activity({ scope }: { scope: string[] }) {
+  const refresh = useLive({ normal: ["activity"] });
   const [operator, setOperator] = useState(""),
     [task, setTask] = useState(""),
     [run, setRun] = useState(""),

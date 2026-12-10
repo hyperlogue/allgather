@@ -3,17 +3,17 @@ import type { Machine, Repository } from "../shared/contracts.ts";
 import type { CheckoutObservation } from "../shared/tower-catalog.ts";
 import { call } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
+import { useLive } from "./live.ts";
 import { Banner, ErrorText } from "./ui.tsx";
 
 export function Checkouts({
   repositories,
   filtered,
-  refresh,
 }: {
   repositories: Repository[];
   filtered: boolean;
-  refresh: number;
 }) {
+  const refresh = useLive({ normal: ["machines", "repositories"] });
   const [rows, setRows] = useState<CheckoutObservation[]>([]),
     [machines, setMachines] = useState<Machine[]>([]),
     [removed, setRemoved] = useState(false),

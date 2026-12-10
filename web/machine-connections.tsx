@@ -3,9 +3,11 @@ import type { Machine } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { CopyId } from "./copy-id.tsx";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { Button, ErrorText } from "./ui.tsx";
 
-export function MachineConnections({ refresh, manage }: { refresh: number; manage: () => void }) {
+export function MachineConnections({ manage }: { manage: () => void }) {
+  const refresh = useLive({ normal: ["machines"] });
   const [machines, setMachines] = useState<Machine[]>([]);
   const [error, setError] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: Server events invalidate the machine snapshot.

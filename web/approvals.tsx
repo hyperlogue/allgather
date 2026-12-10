@@ -8,6 +8,7 @@ import { type ConnectionIdentity, connectionActorLabel } from "../shared/client-
 import { request } from "./api.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { routeParams, sessionHref, updateRoute } from "./route.ts";
 import { Banner, Button, ErrorText, PageHeading, useAction } from "./ui.tsx";
 
@@ -44,7 +45,8 @@ const title = (row: ApprovalView) =>
       ? "Cancel the current turn"
       : "Stop the execution"
     : (titles[row.operation] ?? row.operation);
-export function useApprovals(refresh: number) {
+export function useApprovals() {
+  const refresh = useLive({ fast: ["approvals"] });
   const [rows, setRows] = useState<ApprovalView[]>([]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Server events invalidate this snapshot.
   useEffect(() => {

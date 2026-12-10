@@ -17,6 +17,7 @@ import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { MachinePolicy } from "./machine-policy.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { routeParams, updateRoute } from "./route.ts";
@@ -332,13 +333,11 @@ function RequestCard({
 function SessionDetail({
   session,
   machines,
-  refresh,
   changed,
   back,
 }: {
   session: AgentSession;
   machines: Machine[];
-  refresh: number;
   changed: () => void;
   back: () => void;
 }) {
@@ -352,65 +351,109 @@ function SessionDetail({
     [batch, setBatch] = useState(0),
     [prompt, setPrompt] = useState(() => sessionStorage.getItem("prompt:" + session.id) ?? ""),
     [assets, setAssets] = useState<Data[]>([]),
-    [error, setError] = useState(""),
+    [errors, setErrors] = useState<Record<string, string>>({}),
     { busy, error: actionError, run } = useAction(),
     cursor = useRef(0),
-    contentRevision = useRef(0);
+    contentRevision = useRef(0),
+    mounted = useRef(true),
+    transcript = useRef({ loading: false, stale: false });
   const [lastDeletedAt, setLastDeletedAt] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refetch on server invalidation or requested pagination.
+  const transcriptRevision = useLive({ fast: [`transcript:${session.id}`] }),
+    stateRevision = useLive({ fast: [`session:${session.id}`], normal: ["sessions"] }),
+    sourcesRevision = useLive({ normal: [`session:${session.id}`] });
+  const error = Object.values(errors).find(Boolean) ?? "";
+  const loaded = (resource: string) =>
+    setErrors((all) => (all[resource] ? { ...all, [resource]: "" } : all));
+  const failed = (resource: string, e: unknown) => {
+    if (mounted.current)
+      setErrors((all) => ({ ...all, [resource]: e instanceof Error ? e.message : String(e) }));
+  };
   useEffect(() => {
-    let active = true;
-    void Promise.all([
-      call<{ runtime: SessionRuntime | null; checkout: CheckoutObservation | null }>(
-        "session_runtime_get",
-        {
-          target_session_id: session.id,
-        },
-      ),
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Load new events on server invalidation or requested pagination, one request at a time.
+  useEffect(() => {
+    const state = transcript.current;
+    if (state.loading) {
+      state.stale = true;
+      return;
+    }
+    state.loading = true;
+    const page = (after: number) =>
       call<{
         items: SessionEvent[];
         has_more: boolean;
         next_sequence: number;
         content_revision: number;
         last_deleted_at: string | null;
-      }>("session_transcript_events", {
-        target_session_id: session.id,
-        after: cursor.current,
-        limit: 200,
-      }),
+      }>("session_transcript_events", { target_session_id: session.id, after, limit: 200 });
+    void (async () => {
+      try {
+        do {
+          state.stale = false;
+          let e = await page(cursor.current);
+          const reset = e.content_revision !== contentRevision.current;
+          if (reset) e = await page(0);
+          if (!mounted.current) return;
+          contentRevision.current = e.content_revision;
+          setLastDeletedAt(e.last_deleted_at);
+          const items = e.items;
+          setEvents((previous) => {
+            const old = reset ? [] : previous;
+            return [...old, ...items.filter((item) => !old.some((o) => o.id === item.id))];
+          });
+          cursor.current = e.next_sequence;
+          setHasMore(e.has_more);
+          loaded("transcript");
+        } while (state.stale);
+      } catch (e) {
+        failed("transcript", e);
+      } finally {
+        state.loading = false;
+      }
+    })();
+  }, [session.id, transcriptRevision, batch]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Refetch on server invalidation.
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      call<{ runtime: SessionRuntime | null; checkout: CheckoutObservation | null }>(
+        "session_runtime_get",
+        { target_session_id: session.id },
+      ),
       call<Page<SessionCommand>>("session_commands", { target_session_id: session.id, limit: 100 }),
       call<OwnerRequest[]>("session_requests", { target_session_id: session.id }),
-      call<Data[]>("session_transcript_sources", { target_session_id: session.id }),
     ])
-      .then(async ([r, e, c, q, s]) => {
-        const reset = e.content_revision !== contentRevision.current;
-        if (reset)
-          e = await call<typeof e>("session_transcript_events", {
-            target_session_id: session.id,
-            after: 0,
-            limit: 200,
-          });
+      .then(([r, c, q]) => {
         if (!active) return;
         setRuntime(r.runtime);
         setCheckout(r.checkout);
-        contentRevision.current = e.content_revision;
-        setLastDeletedAt(e.last_deleted_at);
-        setEvents((previous) => {
-          const old = reset ? [] : previous;
-          return [...old, ...e.items.filter((item) => !old.some((o) => o.id === item.id))];
-        });
-        cursor.current = e.next_sequence;
-        setHasMore(e.has_more);
         setCommands(c.items);
         setRequests(q);
-        setSources(s);
-        setError("");
+        loaded("state");
       })
-      .catch((e) => active && setError(e.message));
+      .catch((e) => active && failed("state", e));
     return () => {
       active = false;
     };
-  }, [session.id, refresh, batch]);
+  }, [session.id, stateRevision]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Refetch on server invalidation.
+  useEffect(() => {
+    let active = true;
+    void call<Data[]>("session_transcript_sources", { target_session_id: session.id })
+      .then((rows) => {
+        if (!active) return;
+        setSources(rows);
+        loaded("sources");
+      })
+      .catch((e) => active && failed("sources", e));
+    return () => {
+      active = false;
+    };
+  }, [session.id, sourcesRevision]);
   const rendered: { key: string; role: string; at: string; content: unknown; detail?: unknown }[] =
     [];
   const echoed = new Set(
@@ -1037,15 +1080,7 @@ function MachineManager({
     </Dialog>
   );
 }
-export function SessionsView({
-  scope,
-  refresh,
-  changed,
-}: {
-  scope: string[];
-  refresh: number;
-  changed: () => void;
-}) {
+export function SessionsView({ scope, changed }: { scope: string[]; changed: () => void }) {
   const project = singleProject(scope);
   const [page, setPage] = useState<Page<AgentSession>>({ items: [], total: 0, next_cursor: null }),
     [machines, setMachines] = useState<Machine[]>([]),
@@ -1076,35 +1111,55 @@ export function SessionsView({
     if (action === "machines") setManage(true);
     else setLaunch(true);
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
+  const sessionsRevision = useLive({ normal: ["sessions"] }),
+    machinesRevision = useLive({ normal: ["machines"] }),
+    rolesRevision = useLive({ normal: ["roles"] }),
+    selectedRevision = useLive({
+      normal: selected ? ["sessions", `session:${selected}`] : [],
+    });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
   useEffect(() => {
-    let live = true;
-    void Promise.all([
-      call<Page<AgentSession>>("sessions_search", {
-        query,
-        cursor,
-        ...scopeFilter(scope),
-        task_id: taskFilter || undefined,
-        machine_id: machineFilter || undefined,
-        since: since ? new Date(since).toISOString() : undefined,
-        until: until ? new Date(until).toISOString() : undefined,
-      }),
-      call<Machine[]>("machines_list"),
-      call<Role[]>("roles_list"),
-    ])
-      .then(([s, m, r]) => {
-        if (live) {
+    let active = true;
+    void call<Page<AgentSession>>("sessions_search", {
+      query,
+      cursor,
+      ...scopeFilter(scope),
+      task_id: taskFilter || undefined,
+      machine_id: machineFilter || undefined,
+      since: since ? new Date(since).toISOString() : undefined,
+      until: until ? new Date(until).toISOString() : undefined,
+    })
+      .then((s) => {
+        if (active) {
           setPage(s);
-          setMachines(m);
-          setRoles(r);
           setLoadError("");
         }
       })
-      .catch((e) => live && setLoadError(e.message));
+      .catch((e) => active && setLoadError(e.message));
     return () => {
-      live = false;
+      active = false;
     };
-  }, [query, cursor, refresh, scope, taskFilter, machineFilter, since, until]);
+  }, [query, cursor, sessionsRevision, scope, taskFilter, machineFilter, since, until]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
+  useEffect(() => {
+    let active = true;
+    void call<Machine[]>("machines_list")
+      .then((m) => active && setMachines(m))
+      .catch((e) => active && setLoadError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [machinesRevision]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
+  useEffect(() => {
+    let active = true;
+    void call<Role[]>("roles_list")
+      .then((r) => active && setRoles(r))
+      .catch((e) => active && setLoadError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [rolesRevision]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Keep direct session links and current selection independent of result-page membership.
   useEffect(() => {
     let active = true;
@@ -1126,7 +1181,7 @@ export function SessionsView({
     return () => {
       active = false;
     };
-  }, [selected, refresh]);
+  }, [selected, selectedRevision]);
   const selectSession = (id: string) => {
     setSelected(id);
     updateRoute((route) => {
@@ -1299,7 +1354,6 @@ export function SessionsView({
               key={current.id}
               session={current}
               machines={machines}
-              refresh={refresh}
               changed={changed}
               back={() => selectSession("")}
             />

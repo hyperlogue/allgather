@@ -6,6 +6,7 @@ import { ContextLink } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { Banner, Button, Checkbox, Dialog, ErrorText, Select, useAction } from "./ui.tsx";
 export interface Repo extends Repository {
@@ -357,15 +358,15 @@ export function HistoryView({
   scope,
   projects,
   repos,
-  refresh,
   changed,
 }: {
   scope: string[];
   projects: Project[];
   repos: Repo[];
-  refresh: number;
   changed: () => void;
 }) {
+  const refresh = useLive({ normal: ["repositories"] }),
+    storageRevision = useLive({ normal: ["storage", "repositories"] });
   const project = singleProject(scope);
   const [summary, setSummary] = useState<Summary | null>(null),
     [page, setPage] = useState<Page<IndexedCommit>>({
@@ -389,13 +390,11 @@ export function HistoryView({
     void Promise.all([
       call<Summary>("history_summary", scopeFilter(scope)),
       call<typeof page>("history_search", { ...scopeFilter(scope), query, cursor }),
-      call<Storage>("storage_get"),
     ])
-      .then(([s, p, d]) => {
+      .then(([s, p]) => {
         if (live) {
           setSummary(s);
           setPage(p);
-          setStorage(d);
           setLoadError("");
         }
       })
@@ -404,6 +403,16 @@ export function HistoryView({
       live = false;
     };
   }, [scope, refresh, query, cursor]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload the storage sample.
+  useEffect(() => {
+    let live = true;
+    void call<Storage>("storage_get")
+      .then((d) => live && setStorage(d))
+      .catch((e) => live && setLoadError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [storageRevision]);
   const action = (name: "repositories_sync" | "repositories_clear_cache", id: string) =>
     void run(async () => {
       await call(name, { repository_id: id, ...mutation() });
@@ -593,7 +602,7 @@ export function HistoryView({
           <p className="list-empty">Connect an SSH or HTTPS upstream to collect commits.</p>
         )}
       </section>
-      <Checkouts repositories={repos} filtered={!!scope.length} refresh={refresh} />
+      <Checkouts repositories={repos} filtered={!!scope.length} />
       <section className="page-section history-section">
         <div className="section-head">
           <div>

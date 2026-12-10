@@ -7,6 +7,7 @@ import { ContextDialog, ContextLink } from "./context.tsx";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { docHref, routeParams, updateRoute } from "./route.ts";
 import {
@@ -127,15 +128,8 @@ const artifactStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
 ];
-export function LibraryView({
-  scope,
-  refresh,
-  changed,
-}: {
-  scope: string[];
-  refresh: number;
-  changed: () => void;
-}) {
+export function LibraryView({ scope, changed }: { scope: string[]; changed: () => void }) {
+  const refresh = useLive({ normal: ["docs"] });
   const project = singleProject(scope);
   const [page, setPage] = useState<Page<Artifact>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),

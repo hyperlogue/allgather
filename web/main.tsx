@@ -16,7 +16,7 @@ import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { HistoryView, type Repo } from "./history.tsx";
 import { LibraryView } from "./library.tsx";
-import { liveEvents } from "./live-events.ts";
+import { connectLive, invalidateLive, useLive } from "./live.ts";
 import { Login } from "./login.tsx";
 import { MachineConnections } from "./machine-connections.tsx";
 import { McpPairing } from "./mcp-pairing.tsx";
@@ -114,15 +114,8 @@ function NewProject({ close, created }: { close: () => void; created: (p: Projec
     </Dialog>
   );
 }
-function Connections({
-  mcp,
-  refresh,
-  manageMachines,
-}: {
-  mcp: string;
-  refresh: number;
-  manageMachines: () => void;
-}) {
+function Connections({ mcp, manageMachines }: { mcp: string; manageMachines: () => void }) {
+  const refresh = useLive({ normal: ["access"] });
   const [clients, setClients] = useState<RegisteredClient[]>([]);
   const [editing, setEditing] = useState<RegisteredClient | null>(null);
   const { busy, error, run } = useAction();
@@ -254,7 +247,7 @@ function Connections({
       {selected && (
         <ClientGrants client={selected} close={() => setEditing(null)} saved={reloadAccess} />
       )}
-      <MachineConnections refresh={refresh} manage={manageMachines} />
+      <MachineConnections manage={manageMachines} />
       <section className="page-section" aria-labelledby="add-title">
         <div className="section-head">
           <div>
@@ -328,7 +321,6 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     [routeRevision, setRouteRevision] = useState(0),
     [newProject, setNewProject] = useState(false),
     [editingProject, setEditingProject] = useState<Project | null>(null),
-    [refresh, setRefresh] = useState(0),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(true);
   const projectList = useRef<Project[]>([]);
@@ -409,21 +401,19 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     };
   }, []);
   const closePalette = useCallback(() => setPalette(false), []);
-  const approvals = useApprovals(refresh);
+  const approvals = useApprovals();
   const pendingApprovals = approvals.filter((row) => row.state === "needs_approval");
   const initialized = useRef(false);
-  const changed = useCallback(() => setRefresh((x) => x + 1), []);
+  const changed = invalidateLive;
+  const projectsRevision = useLive({ normal: ["projects"] }),
+    repositoriesRevision = useLive({ normal: ["repositories", "projects"] });
   // biome-ignore lint/correctness/useExhaustiveDependencies: Server events invalidate this snapshot.
   useEffect(() => {
     let live = true;
-    void Promise.all([
-      call<Project[]>("projects_list"),
-      call<Repo[]>("repositories_list", scopeFilter(scope)),
-    ])
-      .then(([ps, rs]) => {
+    void call<Project[]>("projects_list")
+      .then((ps) => {
         if (!live) return;
         setProjects(ps);
-        setRepos(rs);
         setError("");
         if (!initialized.current) {
           initialized.current = true;
@@ -442,19 +432,22 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     return () => {
       live = false;
     };
-  }, [scope, refresh]);
-  useEffect(
-    () =>
-      liveEvents({
-        ready: () => {
-          setConnected(true);
-          changed();
-        },
-        change: changed,
-        error: () => setConnected(false),
-      }),
-    [changed],
-  );
+  }, [projectsRevision]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events invalidate this snapshot.
+  useEffect(() => {
+    let live = true;
+    void call<Repo[]>("repositories_list", scopeFilter(scope))
+      .then((rs) => {
+        if (live) setRepos(rs);
+      })
+      .catch((e) => {
+        if (live) setError(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [scope, repositoriesRevision]);
+  useEffect(() => connectLive(setConnected), []);
   return (
     <div className={`workspace-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
       <Sidebar
@@ -464,7 +457,6 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
         pending={pendingApprovals.length}
         connected={connected}
         collapsed={collapsed}
-        refresh={refresh}
         navigate={navigate}
         choose={choose}
         newProject={() => setNewProject(true)}
@@ -536,32 +528,24 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
                 scope.length ? scopeName(projects.filter((p) => scope.includes(p.id))) : "All tasks"
               }
               repos={repos}
-              refresh={refresh}
               changed={changed}
               newProject={() => setNewProject(true)}
             />
           ) : view === "library" ? (
-            <LibraryView key={routeRevision} scope={scope} refresh={refresh} changed={changed} />
+            <LibraryView key={routeRevision} scope={scope} changed={changed} />
           ) : view === "sessions" ? (
-            <SessionsView key={routeRevision} scope={scope} refresh={refresh} changed={changed} />
+            <SessionsView key={routeRevision} scope={scope} changed={changed} />
           ) : view === "history" ? (
-            <HistoryView
-              scope={scope}
-              projects={projects}
-              repos={repos}
-              refresh={refresh}
-              changed={changed}
-            />
+            <HistoryView scope={scope} projects={projects} repos={repos} changed={changed} />
           ) : view === "approvals" ? (
             <ApprovalsView rows={approvals} changed={changed} />
           ) : view === "settings" ? (
             <SettingsView />
           ) : view === "activity" ? (
-            <Activity scope={scope} refresh={refresh} />
+            <Activity scope={scope} />
           ) : (
             <Connections
               mcp={mcp}
-              refresh={refresh}
               manageMachines={() => navigate("sessions", { action: "machines" })}
             />
           )}

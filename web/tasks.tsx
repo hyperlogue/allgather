@@ -17,6 +17,7 @@ import { ContextLink, LinkTarget } from "./context.tsx";
 import { CopyId } from "./copy-id.tsx";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLive } from "./live.ts";
 import { LoadingIndicator } from "./loading-indicator.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { routeParams, updateRoute } from "./route.ts";
@@ -286,7 +287,6 @@ function AddPlan({
 }
 function TaskDetail({
   id,
-  refresh,
   changed,
   select,
   close,
@@ -295,7 +295,6 @@ function TaskDetail({
   sessions,
 }: {
   id: string;
-  refresh: number;
   changed: () => void;
   select: (id: string) => void;
   close: () => void;
@@ -320,6 +319,7 @@ function TaskDetail({
     [guards, setGuards] = useState({ revision: 0, sequence: 0 });
   const [comment, setComment, clearComment] = useDraft("comment-draft:" + id, ""),
     { busy, error, run } = useAction();
+  const refresh = useLive({ fast: [`task:${id}`], normal: ["tasks"] });
   useEffect(() => {
     if (routeParams().get("action") === "edit-task") updateRoute((route) => route.delete("action"));
   }, []);
@@ -834,13 +834,11 @@ export function TasksView({
   scope,
   title,
   repos,
-  refresh,
   changed,
 }: {
   scope: string[];
   title: string;
   repos: Repository[];
-  refresh: number;
   changed: () => void;
   newProject: () => void;
 }) {
@@ -873,43 +871,60 @@ export function TasksView({
     cursor,
   ]);
   const loading = loadedKey !== viewKey;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
+  const tasksRevision = useLive({ normal: ["tasks"] }),
+    rolesRevision = useLive({ normal: ["roles"] }),
+    sessionsRevision = useLive({ normal: ["sessions"] });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
   useEffect(() => {
-    let live = true;
-    void Promise.all([
-      call<Page<Task>>(view === "available" ? "tasks_ready" : "tasks_search", {
-        ...scopeFilter(scope),
-        query,
-        status: ["open", "blocked", "closed"].includes(view) ? view : undefined,
-        needs_owner: view === "owner" ? true : undefined,
-        labels_all: parseLabels(labels),
-        assignee: assignedRole ? { kind: "role", id: assignedRole } : undefined,
-        sort,
-        deferred_before: before ? new Date(before).toISOString() : undefined,
-        include_undated: undated,
-        cursor,
-      }),
-      call<Role[]>("roles_list"),
-      call<Page<AgentSession>>("sessions_list", { limit: 100 }),
-    ])
-      .then(([p, r, s]) => {
-        if (live) {
+    let active = true;
+    void call<Page<Task>>(view === "available" ? "tasks_ready" : "tasks_search", {
+      ...scopeFilter(scope),
+      query,
+      status: ["open", "blocked", "closed"].includes(view) ? view : undefined,
+      needs_owner: view === "owner" ? true : undefined,
+      labels_all: parseLabels(labels),
+      assignee: assignedRole ? { kind: "role", id: assignedRole } : undefined,
+      sort,
+      deferred_before: before ? new Date(before).toISOString() : undefined,
+      include_undated: undated,
+      cursor,
+    })
+      .then((p) => {
+        if (active) {
           setPage(p);
-          setRoles(r);
-          setSessions(s.items);
           setError("");
           setLoadedKey(viewKey);
         }
       })
       .catch((e) => {
-        if (!live) return;
+        if (!active) return;
         setError(e.message);
         setLoadedKey(viewKey);
       });
     return () => {
-      live = false;
+      active = false;
     };
-  }, [viewKey, refresh]);
+  }, [viewKey, tasksRevision]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
+  useEffect(() => {
+    let active = true;
+    void call<Role[]>("roles_list")
+      .then((r) => active && setRoles(r))
+      .catch((e) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [rolesRevision]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Server events reload committed server state.
+  useEffect(() => {
+    let active = true;
+    void call<Page<AgentSession>>("sessions_list", { limit: 100 })
+      .then((s) => active && setSessions(s.items))
+      .catch((e) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [sessionsRevision]);
   useEffect(() => {
     if (routeParams().get("action") !== "new-task") return;
     updateRoute((route) => route.delete("action"));
@@ -1118,7 +1133,6 @@ export function TasksView({
           <TaskDetail
             key={selected}
             id={selected}
-            refresh={refresh}
             changed={changed}
             select={select}
             close={() => select("")}

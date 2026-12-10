@@ -16,10 +16,12 @@ export function restoreClientSchema33(db: Database) {
 export function restoreSessionSchema31(db: Database) {
   restoreClientSchema33(db);
   db.exec(`
+    ALTER TABLE agent_sessions ADD COLUMN project_id TEXT REFERENCES projects(id);
+    CREATE TABLE session_project_scopes(session_id TEXT NOT NULL REFERENCES agent_sessions(id),project_id TEXT REFERENCES projects(id));
+    DROP TABLE session_projects;`);
+  db.exec(`
     DROP TABLE client_activity;
     DROP TRIGGER session_alias_origin;
-    DROP TRIGGER session_project_scope_insert;
-    DROP TRIGGER session_project_scope_update;
     DROP TRIGGER session_timeline_insert;
     DROP TABLE session_alias_origins;
     DROP TABLE session_identities;

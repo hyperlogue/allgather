@@ -182,7 +182,7 @@ test("existing records merge histories and relationships while retaining source 
     expect(merged.id).toBe(first.id);
     expect(merged.aliases).toContain(second.id);
     expect(merged.identity_warnings?.map((w) => w.field)).toEqual(
-      expect.arrayContaining(["label", "role_id", "project_id", "transcript_source"]),
+      expect.arrayContaining(["label", "role_id", "transcript_source"]),
     );
     expect(call<Page<AgentSession>>("sessions_list").items).toHaveLength(1);
     expect(call<Page<AgentSession>>("sessions_search", { project_id: other.id }).items[0].id).toBe(

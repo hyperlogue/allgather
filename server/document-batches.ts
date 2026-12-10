@@ -29,8 +29,9 @@ export class DocumentBatches {
     const doc = this.docs.store.get(id);
     const publishers = this.docs.store.versions(id);
     const selected = seq ? publishers.find((v) => v.seq === seq) : publishers.at(-1);
-    const sessions = this.w.all<{ id: string; label: string | null; project_id: string | null }>(
-      "SELECT id,label,project_id FROM agent_sessions",
+    const sessions = this.w.all<{ id: string; label: string | null; in_project: number }>(
+      "SELECT id,label,EXISTS(SELECT 1 FROM session_projects p JOIN session_members m ON m.member_id=p.session_id WHERE m.session_id=s.id AND p.project_id=?1)=(?1 IS NOT NULL) in_project FROM agent_sessions s",
+      doc.projectId,
     );
     const registrations = this.docs.notifications.watchers(id);
     const candidates = [];
@@ -47,7 +48,7 @@ export class DocumentBatches {
         )
       )
         continue;
-      if (!registration && session.project_id !== doc.projectId) continue;
+      if (!registration && !session.in_project) continue;
       const version = publishers.findLast((v) => v.publishedBy.sessionId === session.id),
         ready = registration?.connectionState === "connected";
       const contribution = this.w.one<{ at: string }>(

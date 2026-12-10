@@ -32,7 +32,7 @@ import { migrateFallbackProject } from "./fallback-project-migration.ts";
 import { migrateGraphTombstones } from "./graph-migration.ts";
 import { migrateLibraryTrash, migratePages, migrateTaskWatches } from "./library-migration.ts";
 import { migrateNotifications } from "./notification-migration.ts";
-import { migrateSessionIdentity } from "./session-identity-migration.ts";
+import { migrateSessionIdentity, migrateSessionProjects } from "./session-identity-migration.ts";
 import { migrateSessions } from "./session-migration.ts";
 import { migrateTaskWorkflow } from "./task-migration.ts";
 import { migrateTaskSchema } from "./task-schema-migration.ts";
@@ -40,7 +40,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 52;
+export const SCHEMA_VERSION = 53;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -395,6 +395,7 @@ function initializeDatabase(db: Database, path: string) {
         `CREATE TABLE IF NOT EXISTS doc_trash_notices(doc_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,event_id TEXT NOT NULL,session_id TEXT NOT NULL,registration_id TEXT NOT NULL,envelope TEXT NOT NULL,state TEXT NOT NULL,error TEXT,notification_id TEXT,PRIMARY KEY(event_id,session_id)); PRAGMA user_version=52;`,
       ),
     ).immediate();
+  if (version < 53) db.transaction(() => migrateSessionProjects(db)).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

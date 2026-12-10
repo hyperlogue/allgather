@@ -1,7 +1,10 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { resolveSession, SessionIdentity } from "../server/session-identity.ts";
-import { migrateSessionIdentity } from "../server/session-identity-migration.ts";
+import {
+  migrateSessionIdentity,
+  migrateSessionProjects,
+} from "../server/session-identity-migration.ts";
 
 function previous() {
   const db = new Database(":memory:");
@@ -42,6 +45,7 @@ test("v31 sessions reconcile without rewriting retained event, alias-source or f
     const before = db.query("SELECT * FROM session_events ORDER BY id").all();
     migrateSessionIdentity(db);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
+    migrateSessionProjects(db);
     expect(resolveSession(db, "imported")).toBe("codex:native");
     expect(resolveSession(db, "old-import-alias")).toBe("codex:native");
     const identity = new SessionIdentity(
@@ -95,6 +99,43 @@ test("failed reconciliation upgrade rolls back the original schema and data", ()
     ).toBeNull();
     expect(db.query("SELECT COUNT(*) n FROM agent_sessions").get()).toEqual({ n: 2 });
     expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+  } finally {
+    db.close();
+  }
+});
+
+test("v53 keeps every known session project and forgets the unassigned marker", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE projects(id TEXT PRIMARY KEY);
+      CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,label TEXT,project_id TEXT REFERENCES projects(id));
+      CREATE TABLE session_project_scopes(session_id TEXT NOT NULL REFERENCES agent_sessions(id),project_id TEXT REFERENCES projects(id));
+      CREATE TRIGGER session_project_scope_insert AFTER INSERT ON agent_sessions BEGIN INSERT INTO session_project_scopes VALUES(NEW.id,NEW.project_id); END;
+      CREATE TRIGGER session_project_scope_update AFTER UPDATE OF project_id ON agent_sessions BEGIN INSERT INTO session_project_scopes VALUES(NEW.id,NEW.project_id); END;
+      INSERT INTO projects VALUES('a'),('b');
+      INSERT INTO agent_sessions VALUES('both','Both','a'),('unassigned','None',NULL),('late','Late',NULL);
+      INSERT INTO session_project_scopes VALUES('both','b');
+      UPDATE agent_sessions SET project_id='b' WHERE id='late';
+    `);
+    migrateSessionProjects(db);
+    expect(
+      db.query("SELECT session_id,project_id FROM session_projects ORDER BY 1,2").all(),
+    ).toEqual([
+      { session_id: "both", project_id: "a" },
+      { session_id: "both", project_id: "b" },
+      { session_id: "late", project_id: "b" },
+    ]);
+    expect(db.query("SELECT * FROM agent_sessions ORDER BY id").all()).toEqual([
+      { id: "both", label: "Both" },
+      { id: "late", label: "Late" },
+      { id: "unassigned", label: "None" },
+    ]);
+    expect(
+      db.query("SELECT name FROM sqlite_master WHERE name LIKE 'session_project_scope%'").all(),
+    ).toEqual([]);
+    migrateSessionProjects(db);
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 53 });
   } finally {
     db.close();
   }

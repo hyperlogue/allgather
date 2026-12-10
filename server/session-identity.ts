@@ -212,15 +212,11 @@ export class SessionIdentity {
       canonical = this.resolve(id);
     this.authorize(canonical);
     const row = this.db.query("SELECT * FROM agent_sessions WHERE id=?").get(physical) as Row;
-    if (metadata.project_id) {
+    if (metadata.project_id)
       this.db
-        .query("INSERT OR IGNORE INTO session_project_scopes VALUES(?,?)")
+        .query("INSERT OR IGNORE INTO session_projects VALUES(?,?)")
         .run(physical, metadata.project_id);
-      this.db
-        .query("DELETE FROM session_project_scopes WHERE session_id=? AND project_id IS NULL")
-        .run(physical);
-    }
-    for (const field of ["label", "project_id", "role_id", "source_namespace"] as const) {
+    for (const field of ["label", "role_id", "source_namespace"] as const) {
       const value = metadata[field];
       if (value === undefined) continue;
       if (field === "label" && !this.meaningful({ ...row, label: value })) continue;
@@ -298,20 +294,11 @@ export class SessionIdentity {
   }
   private conflicts(id: string) {
     const rows = this.members(id);
-    for (const field of ["label", "role_id", "project_id"] as const) {
+    for (const field of ["label", "role_id"] as const) {
       const present = rows.filter((row) =>
         field === "label" ? this.meaningful(row) : row[field] !== null,
       );
-      const values =
-        field === "project_id"
-          ? (
-              this.db
-                .query(
-                  "SELECT DISTINCT project_id FROM session_project_scopes WHERE project_id IS NOT NULL AND session_id IN (SELECT member_id FROM session_members WHERE session_id=?) ORDER BY project_id",
-                )
-                .all(id) as { project_id: string }[]
-            ).map((row) => row.project_id)
-          : [...new Set(present.map((row) => row[field]))];
+      const values = [...new Set(present.map((row) => row[field]))];
       if (values.length > 1)
         this.warn(
           id,
@@ -357,7 +344,6 @@ export class SessionIdentity {
       source_namespace:
         row.source_namespace ?? rows.find((r) => r.source_namespace)?.source_namespace ?? null,
       role_id: row.role_id ?? rows.find((r) => r.role_id)?.role_id ?? null,
-      project_id: row.project_id ?? rows.find((r) => r.project_id)?.project_id ?? null,
       native_provider: native?.provider ?? row.native_provider,
       native_session_id: native?.native_id ?? row.native_session_id,
       aliases: [
@@ -389,9 +375,9 @@ export class SessionIdentity {
       project_ids: (
         this.db
           .query(
-            "SELECT DISTINCT project_id FROM session_project_scopes WHERE session_id IN (SELECT member_id FROM session_members WHERE session_id=?) ORDER BY project_id",
+            "SELECT DISTINCT project_id FROM session_projects WHERE session_id IN (SELECT member_id FROM session_members WHERE session_id=?) ORDER BY project_id",
           )
-          .all(canonical) as { project_id: string | null }[]
+          .all(canonical) as { project_id: string }[]
       ).map((r) => r.project_id),
       observations: this.db
         .query(

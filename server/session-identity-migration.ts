@@ -140,3 +140,22 @@ export function migrateSessionIdentity(db: Database) {
     db.exec("PRAGMA foreign_keys=ON");
   }
 }
+
+export function migrateSessionProjects(db: Database) {
+  const scopes = db
+    .query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_project_scopes'")
+    .get();
+  const column = (db.query("PRAGMA table_info(agent_sessions)").all() as { name: string }[]).some(
+    (c) => c.name === "project_id",
+  );
+  db.exec(`DROP TRIGGER IF EXISTS session_project_scope_insert;
+    DROP TRIGGER IF EXISTS session_project_scope_update;
+    CREATE TABLE IF NOT EXISTS session_projects(session_id TEXT NOT NULL REFERENCES agent_sessions(id),project_id TEXT NOT NULL REFERENCES projects(id),PRIMARY KEY(session_id,project_id));`);
+  if (scopes)
+    db.exec(`INSERT OR IGNORE INTO session_projects SELECT session_id,project_id FROM session_project_scopes WHERE project_id IS NOT NULL;
+      DROP TABLE session_project_scopes;`);
+  if (column)
+    db.exec(`INSERT OR IGNORE INTO session_projects SELECT id,project_id FROM agent_sessions WHERE project_id IS NOT NULL;
+      ALTER TABLE agent_sessions DROP COLUMN project_id;`);
+  db.exec("PRAGMA user_version=53");
+}

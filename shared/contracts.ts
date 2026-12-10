@@ -67,7 +67,7 @@ export interface Role {
 export interface AgentSession {
   native_provider?: string | null;
   aliases?: string[];
-  project_ids?: (string | null)[];
+  project_ids?: string[];
   identity_warnings?: {
     id: string;
     field: string;
@@ -77,7 +77,6 @@ export interface AgentSession {
     created_at: string;
   }[];
   observations?: { machine_id: string; tower_id: string; record: Record<string, unknown> | null }[];
-  project_id: string | null;
   id: string;
   agent_type: string;
   source_namespace: string | null;

@@ -42,16 +42,14 @@ export class Sessions {
     const existing = this.w.one<AgentSession>("SELECT * FROM agent_sessions WHERE id=?", id);
     if (existing) this.w.access.require(this.w.access.session(id));
     else {
-      this.w.access.require(this.w.access.project(projectId));
-      this.w.graph.ensure(id, "session", projectId);
+      this.w.graph.ensure(id, "session", null);
       this.w.run(
-        "INSERT INTO agent_sessions(id,agent_type,label,created_at,updated_at,project_id) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO agent_sessions(id,agent_type,label,created_at,updated_at) VALUES(?,?,?,?,?)",
         id,
         harness,
         label ?? null,
         this.w.now(),
         this.w.now(),
-        projectId,
       );
     }
     const native = inferredSessionIdentity(original, harness);
@@ -186,7 +184,7 @@ export class Sessions {
     if (a.until) filter("s.created_at<=?", String(a.until));
     if (projects)
       filter(
-        `(EXISTS(SELECT 1 FROM session_project_scopes ps JOIN session_members sm ON sm.member_id=ps.session_id WHERE sm.session_id=s.id AND ps.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM relations r JOIN entities e ON e.id=CASE WHEN r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) THEN r.target_id ELSE r.source_id END WHERE (r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) OR r.target_id IN (SELECT member_id FROM session_members WHERE session_id=s.id)) AND e.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND c.project_id IN (SELECT value FROM json_each(?))))`,
+        `(EXISTS(SELECT 1 FROM session_projects ps JOIN session_members sm ON sm.member_id=ps.session_id WHERE sm.session_id=s.id AND ps.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM relations r JOIN entities e ON e.id=CASE WHEN r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) THEN r.target_id ELSE r.source_id END WHERE (r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) OR r.target_id IN (SELECT member_id FROM session_members WHERE session_id=s.id)) AND e.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND c.project_id IN (SELECT value FROM json_each(?))))`,
         JSON.stringify(projects),
         JSON.stringify(projects),
         JSON.stringify(projects),

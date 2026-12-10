@@ -484,7 +484,6 @@ export class Executions {
         throw new AppError("unsupported_control", "Remote terminal resume is not supported", 409);
       this.supports(machine, session.agent_type, true);
       return {
-        project_id: session.project_id,
         machine_id: machine.id,
         machine_credential_id: credential(machine.id),
         session_id: session.id,
@@ -502,7 +501,6 @@ export class Executions {
     if (runtime.state !== "starting" || kind !== "cancel")
       this.requireCommand(runtime, kind, kind === "prompt" ? { content: a.content } : {});
     return {
-      project_id: session.project_id,
       machine_id: runtime.machine_id,
       machine_credential_id: credential(runtime.machine_id),
       session_id: session.id,
@@ -771,8 +769,7 @@ export class Executions {
         if (!can(p, "tasks:read"))
           throw new AppError("forbidden", "Task links require tasks:read", 403);
         const task = this.w.task(String(a.task_id));
-        if (task.project_id !== session.project_id)
-          throw new AppError("project_conflict", "Session and task projects must match");
+        this.w.sessions.identity.enrich(session.id, { project_id: task.project_id });
         this.w.graph.add("works_on", session.id, String(a.task_id));
       }
       for (const old of unresolved) {

@@ -197,7 +197,7 @@ test("machine grants alone gate sessions and are rechecked before command dispat
       { task_id: f.ta.id, machine_id: f.machines[0].id, harness: "fixture", cwd: "/work/a" },
       p,
     );
-    expect(launched.session.project_id).toBe(f.a.id);
+    expect(launched.session.project_ids).toEqual([f.a.id]);
     expect(f.w.executions.managed.authority(launched.command.id)).not.toBeNull();
     f.w.run("UPDATE oauth_grants SET revoked=1 WHERE id=?", p.grant_id!);
     expect(f.w.executions.managed.authority(launched.command.id)).toBeNull();
@@ -383,7 +383,7 @@ test("agent contributions inherit their task project without an Unassigned grant
       p,
     );
     expect(artifact.projectId).toBe(f.a.id);
-    expect(f.w.sessions.get("project-agent").project_id).toBe(f.a.id);
+    expect(f.w.sessions.get("project-agent").project_ids).toEqual([f.a.id]);
     await f.write("sessions_declare", { target_session_id: "other-agent", project_id: f.b.id });
     await f.write(
       "task_comments_add",

@@ -651,13 +651,13 @@ test("observed sessions take their checkout's project once it is known", () => {
     )?.session_id ?? "";
   const scopes = () =>
     f.w
-      .all<{ project_id: string | null }>(
-        "SELECT project_id FROM session_project_scopes WHERE session_id=?",
+      .all<{ project_id: string }>(
+        "SELECT project_id FROM session_projects WHERE session_id=?",
         session(),
       )
       .map((r) => r.project_id);
   push(0);
-  expect(scopes()).toEqual([null]);
+  expect(scopes()).toEqual([]);
   c.send({
     method: "checkout.snapshot",
     params: { seq: 0, full: true, records: [f.record("co")] },

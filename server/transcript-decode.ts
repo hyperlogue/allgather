@@ -77,6 +77,7 @@ export function openTranscriptIndex(path: string) {
         tool_name TEXT, tool_call_id TEXT, is_error INTEGER, model TEXT, input_tokens INTEGER, output_tokens INTEGER,
         text TEXT, meta TEXT, UNIQUE(file_id,line,part));
       CREATE INDEX transcript_entries_at ON transcript_entries(at);
+      CREATE INDEX transcript_entries_file_at ON transcript_entries(file_id,at,id);
       CREATE INDEX transcript_entries_tool ON transcript_entries(tool_name,at) WHERE tool_name IS NOT NULL;
       CREATE INDEX transcript_entries_call ON transcript_entries(tool_call_id) WHERE tool_call_id IS NOT NULL;
       CREATE VIRTUAL TABLE transcript_fts USING fts5(text, tool_name, content='transcript_entries', content_rowid='id');

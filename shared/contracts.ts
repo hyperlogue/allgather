@@ -14,6 +14,7 @@ import type {
 } from "./tower-acp.ts";
 import type { CatalogSyncStatus } from "./tower-catalog.ts";
 import { type TowerPolicyReport, type TowerPolicyRule, towerPolicy } from "./tower-policy.ts";
+import { TRANSCRIPT_ENTRY_TEXT_MAX, transcriptEntryKinds } from "./transcript-entries.ts";
 
 export const VERSION = "0.2.0";
 export { type Scope, scopes } from "./permissions.ts";
@@ -907,6 +908,49 @@ export const operations = {
     }),
     "transcripts:read",
     "Read stored session events after a stable sequence, regardless of harness protocol. Terminal sources contain lifecycle metadata only.",
+  ),
+  session_transcript_entries: spec(
+    z.object({
+      ...sessionTarget,
+      cursor: z.string().max(80).optional(),
+      limit: z.number().int().min(1).max(500).default(200),
+      order: z.enum(["asc", "desc"]).default("asc"),
+      kinds: z
+        .array(z.enum(transcriptEntryKinds))
+        .min(1)
+        .max(transcriptEntryKinds.length)
+        .optional(),
+      text_limit: z.number().int().min(0).max(TRANSCRIPT_ENTRY_TEXT_MAX).default(16384),
+    }),
+    "transcripts:read",
+    "Read a session's native transcript as synced from its machine: messages, thinking, tool calls and results in time order, across the session's files (subagents included). Bookkeeping records are left out unless kinds names 'other'. Long text is clipped to text_limit; read one entry with transcripts_entry for the rest.",
+  ),
+  transcripts_entry: spec(
+    z.object({ entry_id: z.number().int().positive(), raw: z.boolean().default(false) }),
+    "transcripts:read",
+    "Read one transcript entry in full. raw adds the native record it was decoded from, as the harness wrote it.",
+  ),
+  transcripts_search: spec(
+    z.object({
+      query: z.string().trim().min(1).max(500),
+      project_id: id.optional(),
+      machine_id: id.optional(),
+      target_session_id: id.optional(),
+      harness: z.string().min(1).max(64).optional(),
+      tool_name: z.string().min(1).max(200).optional(),
+      kinds: z
+        .array(z.enum(transcriptEntryKinds))
+        .min(1)
+        .max(transcriptEntryKinds.length)
+        .optional(),
+      after: dateTime.optional(),
+      before: dateTime.optional(),
+      sort: z.enum(["relevance", "recent"]).default("relevance"),
+      cursor: z.number().int().nonnegative().max(10000).default(0),
+      limit: z.number().int().min(1).max(100).default(20),
+    }),
+    "transcripts:read",
+    'Search the text of all synced agent sessions: prompts, replies, tool inputs and tool outputs. query is full-text (words, "phrases", prefix*, OR, NOT, tool_name:Bash). Narrow by project, machine, session, harness, tool, entry kind or time. Returns matching entries with their session; read around a hit with session_transcript_entries.',
   ),
   session_transcript_import: spec(
     z.object({

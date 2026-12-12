@@ -521,6 +521,15 @@ export class Workspace {
   private read(name: Operation, a: Input, principal: Principal): unknown {
     if (name === "tasks_updates") return this.taskWatches.updates(a, principal);
     if (name.startsWith("transcript_")) return this.transcripts.read(name, a);
+    if (
+      name === "session_transcript_entries" ||
+      name === "transcripts_entry" ||
+      name === "transcripts_search"
+    ) {
+      if (!this.transcriptIndex)
+        throw new AppError("unavailable", "Transcript storage is not configured", 503);
+      return this.transcriptIndex.read(name, a);
+    }
     if (name === "requests_get") return this.approvals.get(String(a.request_id), principal);
     if (name === "requests_list") return this.approvals.list(a, principal);
     if (/^(machines_|checkouts_|session_)/.test(name))

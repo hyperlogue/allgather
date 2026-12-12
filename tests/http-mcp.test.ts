@@ -105,7 +105,7 @@ test("public MCP exposes work tools and rejects private operations before dispat
     );
     const inventory = await client.listTools();
     const names = inventory.tools.map((tool) => tool.name);
-    expect(names).toHaveLength(84);
+    expect(names).toHaveLength(87);
     for (const name of [
       "docs_trash",
       "docs_restore",
@@ -123,6 +123,9 @@ test("public MCP exposes work tools and rejects private operations before dispat
       "doc_threads_add",
       "doc_comments_add",
       "session_transcript_events",
+      "session_transcript_entries",
+      "transcripts_search",
+      "transcripts_entry",
     ])
       expect(names).toContain(name);
     expect(names).not.toContain("session_takeover");

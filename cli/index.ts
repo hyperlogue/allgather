@@ -50,6 +50,10 @@ const taskGuide = [
   "For handoff, pass --expected-revision and --expected-log-sequence from context.",
   "Use allgather task resolve ID only when the requested work is complete.",
 ];
+const pastWorkGuide = [
+  "Look up earlier agent sessions → allgather transcript search QUERY [--project ID]",
+  "Read around a hit → allgather session transcript entries SESSION_ID or allgather transcript entry ENTRY_ID",
+];
 const commonGuide = [
   "Use --json for structured output and --body-file for multiline text.",
   "Retry uncertain writes with the same --key, input and revision guards.",
@@ -121,6 +125,10 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   session configure ID --config JSON | resume ID --machine ID --cwd PATH [--force]
   session reconcile --command ID --decision acknowledged|failed --reason TEXT
   session transcript events ID [--after N] | sources ID | import ID --input FILE
+  session transcript entries ID [--cursor CURSOR] [--order asc|desc] [--kind KIND ...] [--limit N] [--text-limit N]
+  transcript search QUERY [--project ID] [--machine ID] [--session ID] [--harness NAME] [--tool NAME]
+                          [--kind KIND ...] [--after TIME] [--before TIME] [--sort relevance|recent]
+  transcript entry ENTRY_ID [--raw]
   request show ID | list
   api OPERATION --input FILE
 
@@ -173,7 +181,11 @@ export async function main(argv = process.argv.slice(2)) {
   if (p[0] === "guide") {
     if (p.length > 1 || Object.keys(f).some((key) => key !== "json"))
       throw new Error("Use allgather guide without a project; task ready --project selects work.");
-    if (f.json) print({ workflow, guidance: [...libraryGuide, ...taskGuide, ...commonGuide] });
+    if (f.json)
+      print({
+        workflow,
+        guidance: [...libraryGuide, ...taskGuide, ...pastWorkGuide, ...commonGuide],
+      });
     else
       console.log(
         [
@@ -184,6 +196,9 @@ export async function main(argv = process.argv.slice(2)) {
           "",
           `Tasks · ${workflow}`,
           ...taskGuide,
+          "",
+          "Past sessions",
+          ...pastWorkGuide,
           "",
           ...commonGuide,
         ].join("\n"),
@@ -248,6 +263,7 @@ export async function main(argv = process.argv.slice(2)) {
       request: "requests",
       machine: "machines",
       checkout: "checkouts",
+      transcript: "transcripts",
     };
     const verbs: Record<string, string> = {
       list: ["task", "history"].includes(p[0]) ? "search" : "list",
@@ -314,6 +330,8 @@ export async function main(argv = process.argv.slice(2)) {
       upstream: "upstream_url",
       alias: "url_aliases",
       "path-prefix": "path_prefixes",
+      kind: "kinds",
+      tool: "tool_name",
     };
     const omitted = new Set([
       "url",
@@ -342,6 +360,7 @@ export async function main(argv = process.argv.slice(2)) {
       "max_indexed_commits",
       "count",
       "after",
+      "text_limit",
     ]);
     for (const [flag, value] of Object.entries(f)) {
       if (omitted.has(flag)) continue;
@@ -364,6 +383,14 @@ export async function main(argv = process.argv.slice(2)) {
         };
       }
     }
+    if (name === "session_transcript_entries" && f.cursor !== undefined)
+      input.cursor = String(f.cursor);
+    if (name === "transcripts_search") {
+      if (f.after !== undefined) input.after = String(f.after);
+      if (input.session_id !== undefined) input.target_session_id = input.session_id;
+      delete input.session_id;
+    }
+    if (name === "transcripts_entry") input.entry_id = Number(p[2]);
     if (f["body-file"]) input.body = readFileSync(String(f["body-file"]), "utf8");
     if (f["clear-labels"]) input.labels = [];
     if (f["clear-aliases"]) input.url_aliases = [];

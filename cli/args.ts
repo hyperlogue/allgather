@@ -42,6 +42,7 @@ export function parse(argv: string[]) {
         "is-done",
         "unassigned",
         "request-review",
+        "raw",
       ].includes(name)
     ) {
       if (inline !== undefined && inline !== "true" && inline !== "false")
@@ -65,6 +66,7 @@ export function parse(argv: string[]) {
         "labels-any",
         "add-label",
         "remove-label",
+        "kind",
       ].includes(name)
     ) {
       const values = flags[name] as string[] | undefined;

@@ -10,8 +10,13 @@ import { openDatabase } from "../server/storage.ts";
 import type { TranscriptEntryRow } from "../server/transcript-decode.ts";
 import { type DecodeContext, transcriptDecoder } from "../server/transcript-decoders.ts";
 import { Workspace } from "../server/workspace.ts";
-import type { Machine, Project, Repository } from "../shared/contracts.ts";
-import { TRANSCRIPT_ENTRY_TEXT_MAX } from "../shared/transcript-entries.ts";
+import type { Machine, Operation, Principal, Project, Repository } from "../shared/contracts.ts";
+import {
+  TRANSCRIPT_ENTRY_TEXT_MAX,
+  type TranscriptEntryDetail,
+  type TranscriptEntryPage,
+  type TranscriptSearchPage,
+} from "../shared/transcript-entries.ts";
 import { fixtureOwner } from "./fixtures/tower-controls.ts";
 
 const session = "11111111-2222-4333-8444-555555555555",
@@ -561,6 +566,196 @@ test("a replaced file, a stale decoder and long text are each indexed once", asy
     expect(entries.map((entry) => entry.text)).toEqual(["rewritten history"]);
     expect(f.search("word")).toEqual([]);
     expect(f.index.db.query("SELECT COUNT(*) n FROM transcript_decode").get()).toEqual({ n: 1 });
+  } finally {
+    f.close();
+  }
+});
+
+test("synced sessions can be read back in order and searched within what a principal may see", async () => {
+  const f = setup();
+  try {
+    f.index.start();
+    const body = lines(...claudeRecords),
+      subagent = `projects/-work-project/${session}/subagents/agent-a1.jsonl`,
+      rollout =
+        "sessions/2026/12/11/rollout-2026-12-11T08-48-12-99999999-2222-4333-8444-555555555555.jsonl";
+    await f.put(`claude-code/${claudeLog}`, "offset=0", body);
+    await f.put(
+      `claude-code/${subagent}`,
+      "offset=0",
+      lines({
+        type: "assistant",
+        uuid: "sub1",
+        isSidechain: true,
+        agentId: "a1",
+        timestamp: "2026-12-10T15:16:08.500Z",
+        message: {
+          id: "msg_s",
+          model: "claude-haiku-5-5",
+          content: [{ type: "text", text: "Subagent checked the checkout fixtures" }],
+        },
+      }),
+    );
+    await f.put(
+      `codex/${rollout}`,
+      "offset=0",
+      lines({
+        timestamp: "2026-12-11T09:00:00.000Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "The checkout page renders" }],
+        },
+      }),
+    );
+    await f.index.flush();
+    const read = <T>(name: Operation, input: Record<string, unknown>, principal = f.owner) =>
+        f.w.execute(name, input, principal) as T,
+      target = f.w.one<{ session_id: string }>(
+        "SELECT session_id FROM transcript_files WHERE harness='claude-code' LIMIT 1",
+      )!.session_id;
+
+    const page = read<TranscriptEntryPage>("session_transcript_entries", {
+      target_session_id: target,
+      limit: 4,
+      text_limit: 9,
+    });
+    expect(page.items.map((item) => [item.kind, item.text])).toEqual([
+      ["user_message", "Find the "],
+      ["thinking", "Search th"],
+      ["agent_message", "Looking f"],
+      ["tool_call", '{"command'],
+    ]);
+    expect(page.items[0]).toMatchObject({ text_length: 28, is_error: null });
+    expect(page.files.map((file) => [file.path, file.decoded_through === file.length])).toEqual([
+      [claudeLog, true],
+      [subagent, true],
+    ]);
+    const rest = read<TranscriptEntryPage>("session_transcript_entries", {
+      target_session_id: target,
+      cursor: page.next_cursor,
+    });
+    expect(rest.items.map((item) => item.kind)).toEqual([
+      "agent_message",
+      "tool_result",
+      "compaction",
+      "summary",
+    ]);
+    expect(rest.items[0]).toMatchObject({
+      text: "Subagent checked the checkout fixtures",
+      meta: { sidechain: true, agent_id: "a1" },
+    });
+    expect(rest.next_cursor).toBeNull();
+    const newest = read<TranscriptEntryPage>("session_transcript_entries", {
+      target_session_id: target,
+      order: "desc",
+      limit: 3,
+    });
+    expect(newest.items.map((item) => item.kind)).toEqual(["summary", "compaction", "tool_result"]);
+    const older = read<TranscriptEntryPage>("session_transcript_entries", {
+      target_session_id: target,
+      order: "desc",
+      cursor: newest.next_cursor,
+      kinds: ["agent_message", "other"],
+    });
+    expect(older.items.map((item) => [item.kind, item.at])).toEqual([
+      ["agent_message", "2026-12-10T15:16:08.500Z"],
+      ["agent_message", "2026-12-10T15:16:08.000Z"],
+      ["other", "2026-12-10T15:16:06.032Z"],
+      ["other", null],
+    ]);
+    expect(() =>
+      read("session_transcript_entries", { target_session_id: target, cursor: "nonsense" }),
+    ).toThrow();
+
+    const call = page.items[3]!,
+      detail = read<TranscriptEntryDetail>("transcripts_entry", { entry_id: call.id, raw: true });
+    expect(detail).toMatchObject({
+      session_id: target,
+      text: '{"command":"rg checkout tests"}',
+      file: { path: claudeLog },
+    });
+    expect(JSON.parse(detail.raw!)).toMatchObject({
+      uuid: "a1",
+      message: { model: "claude-opus-5-5" },
+    });
+    expect(
+      read<TranscriptEntryDetail>("transcripts_entry", { entry_id: call.id }).raw,
+    ).toBeUndefined();
+    expect(() => read("transcripts_entry", { entry_id: 99999 })).toThrow(
+      "Transcript entry not found",
+    );
+
+    const search = (input: Record<string, unknown>, principal = f.owner) =>
+      read<TranscriptSearchPage>("transcripts_search", input, principal).items.map((hit) => [
+        hit.harness,
+        hit.kind,
+      ]);
+    expect(search({ query: "checkout" })).toHaveLength(4);
+    expect(search({ query: "checkout", sort: "recent" })[0]).toEqual(["codex", "agent_message"]);
+    expect(search({ query: "checkout", harness: "codex" })).toEqual([["codex", "agent_message"]]);
+    expect(search({ query: "checkout", kinds: ["tool_call"] })).toEqual([
+      ["claude-code", "tool_call"],
+    ]);
+    expect(search({ query: "checkout", tool_name: "Bash" })).toEqual([
+      ["claude-code", "tool_call"],
+    ]);
+    expect(search({ query: "checkout", before: "2026-12-10T15:16:07.000Z" })).toEqual([
+      ["claude-code", "user_message"],
+    ]);
+    expect(search({ query: "checkout", after: "2026-12-11T00:00:00.000Z" })).toEqual([
+      ["codex", "agent_message"],
+    ]);
+    expect(search({ query: "checkout", target_session_id: target })).toHaveLength(3);
+    expect(search({ query: "checkout", machine_id: f.machine.id })).toHaveLength(4);
+    expect(search({ query: "check*  NOT renders" })).toHaveLength(3);
+    expect(search({ query: 'rg "checkout tests' })).toEqual([["claude-code", "tool_call"]]);
+    expect(search({ query: "nothingmatches" })).toEqual([]);
+    const hits = read<TranscriptSearchPage>("transcripts_search", { query: "subagent", limit: 1 });
+    expect(hits).toMatchObject({
+      items: [
+        {
+          session_id: target,
+          session_label: "Flaky checkout test",
+          path: subagent,
+          snippet: "Subagent checked the checkout fixtures",
+        },
+      ],
+      next_cursor: null,
+    });
+    expect(
+      read<TranscriptSearchPage>("transcripts_search", { query: "checkout", limit: 3 }).next_cursor,
+    ).toBe(3);
+
+    expect(
+      read<Record<string, unknown>[]>("session_transcript_sources", { target_session_id: target }),
+    ).toMatchObject([
+      {
+        kind: "native_mirror",
+        machine_id: f.machine.id,
+        harness: "claude-code",
+        files: 2,
+        coverage: "complete",
+      },
+    ]);
+
+    const client = (machine_ids: string[]): Principal => ({
+      ...f.owner,
+      kind: "client",
+      resources: { project_ids: "*", machine_ids, unassigned: true },
+    });
+    expect(search({ query: "checkout" }, client([f.machine.id]))).toHaveLength(4);
+    expect(search({ query: "checkout" }, client([]))).toEqual([]);
+    expect(() =>
+      read("session_transcript_entries", { target_session_id: target }, client([])),
+    ).toThrow();
+    expect(() => read("transcripts_entry", { entry_id: call.id }, client([]))).toThrow(
+      "Transcript entry not found",
+    );
+    expect(() =>
+      read("transcripts_search", { query: "checkout" }, { ...f.owner, scopes: ["tasks:read"] }),
+    ).toThrow("Scope transcripts:read is required");
   } finally {
     f.close();
   }

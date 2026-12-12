@@ -555,10 +555,13 @@ export class Executions {
       return { session, runtime, checkout };
     }
     if (name === "session_transcript_sources")
-      return this.w.all(
-        "SELECT * FROM transcript_sources WHERE session_id IN (SELECT member_id FROM session_members WHERE session_id=?) ORDER BY created_at,id",
-        session.id,
-      );
+      return [
+        ...this.w.all(
+          "SELECT * FROM transcript_sources WHERE session_id IN (SELECT member_id FROM session_members WHERE session_id=?) ORDER BY created_at,id",
+          session.id,
+        ),
+        ...(this.w.transcriptIndex?.sources(session.id) ?? []),
+      ];
     if (name === "session_transcript_events") {
       const rows = this.w.all<
           Stored<SessionEvent, "payload"> & { payload_hash: string; timeline_sequence: number }

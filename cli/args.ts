@@ -77,5 +77,12 @@ export function parse(argv: string[]) {
     if (flags.label.length !== 1) throw new Error("--label is repeatable only for tasks");
     flags.label = flags.label[0];
   }
+  const transcripts =
+    positional[0] === "transcript" ||
+    (positional[0] === "session" && positional[1] === "transcript");
+  if (Array.isArray(flags.kind) && !transcripts) {
+    if (flags.kind.length !== 1) throw new Error("--kind is repeatable only for transcripts");
+    flags.kind = flags.kind[0];
+  }
   return { positional, flags };
 }

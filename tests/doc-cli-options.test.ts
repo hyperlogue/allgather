@@ -15,6 +15,16 @@ test("doc flags retain repeated images and metadata and reject incompatible targ
     x: "y",
   });
   expect(parse(["doc", "search", "text", "--attention"]).flags.attention).toBe(true);
+  expect(parse(["doc", "create", "--kind", "diff"]).flags.kind).toBe("diff");
+  expect(() => parse(["doc", "list", "--kind", "page", "--kind", "html"])).toThrow(
+    "--kind is repeatable only for transcripts",
+  );
+  expect(
+    parse(["transcript", "search", "text", "--kind", "message", "--kind", "tool_call"]).flags.kind,
+  ).toEqual(["message", "tool_call"]);
+  expect(parse(["session", "transcript", "entries", "s", "--kind", "message"]).flags.kind).toEqual([
+    "message",
+  ]);
   const invalid: DocFlags[] = [
     { file: "a", version: "1", view: "source", line: "0", quote: "a" },
     { file: "a", version: "1", view: "source", line: "2-1", quote: "a" },

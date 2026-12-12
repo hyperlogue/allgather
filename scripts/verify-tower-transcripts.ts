@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -45,6 +46,8 @@ const ids = {
     excluded: "33333333-2222-4333-8444-555555555555",
     codex: "99999999-2222-4333-8444-555555555555",
     antigravity: "77777777-2222-4333-8444-555555555555",
+    unlisted: "88888888-2222-4333-8444-555555555555",
+    late: "66666666-2222-4333-8444-555555555555",
   },
   lines = (...records: unknown[]) =>
     records.map((record) => `${JSON.stringify(record)}\n`).join(""),
@@ -78,6 +81,16 @@ const claudeLog = `projects/-work-harbor/${ids.claude}.jsonl`,
   excludedLog = `projects/-private-notes/${ids.excluded}.jsonl`,
   rollout = `sessions/2026/12/11/rollout-2026-12-11T08-48-12-${ids.codex}.jsonl`,
   brain = `brain/${ids.antigravity}/.system_generated`,
+  brainLog = (id: string) => `brain/${id}/.system_generated/logs/transcript_full.jsonl`,
+  step = (content: string) =>
+    lines({
+      step_index: 0,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      status: "DONE",
+      created_at: new Date().toISOString(),
+      content,
+    }),
   large = Buffer.alloc(9 * 1024 * 1024, "heron output line\n");
 write(
   "claude-code",
@@ -123,18 +136,28 @@ write(
     },
   ),
 );
-write(
-  "antigravity",
-  `${brain}/logs/transcript_full.jsonl`,
-  lines({
-    step_index: 0,
-    source: "USER_EXPLICIT",
-    type: "USER_INPUT",
-    status: "DONE",
-    created_at: new Date().toISOString(),
-    content: "Audit the gannet ingress",
-  }),
-);
+write("antigravity", brainLog(ids.antigravity), step("Audit the gannet ingress"));
+write("antigravity", brainLog(ids.unlisted), step("An unlisted skua question"));
+write("antigravity", brainLog(ids.late), step("A late dunlin question"));
+function summarize(id: string, workspace: string) {
+  const db = new Database(join(local.antigravity![1], "conversation_summaries.db"));
+  try {
+    db.exec(`PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS conversation_summaries(conversation_id text PRIMARY KEY,
+        title text NOT NULL DEFAULT '',preview text NOT NULL DEFAULT '',
+        step_count integer NOT NULL DEFAULT 0,last_modified_time datetime NOT NULL,
+        workspace_uris text NOT NULL,status text NOT NULL DEFAULT '',
+        parent_conversation_id text NOT NULL DEFAULT '',nesting_depth integer NOT NULL DEFAULT 0,
+        last_user_input_time datetime NOT NULL,raw_summary blob)`);
+    const now = new Date().toISOString().replace("T", " ").replace("Z", "+00:00");
+    db.query(
+      "INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,workspace_uris,last_user_input_time) VALUES(?,?,?,?,?)",
+    ).run(id, "Synthetic conversation", now, JSON.stringify([`file://${workspace}`]), now);
+  } finally {
+    db.close();
+  }
+}
+summarize(ids.antigravity, "/work/harbor");
 write("antigravity", `${brain}/logs/chunks/transcript_full/00000000.jsonl`, "duplicate of the log");
 write("antigravity", `brain/${ids.antigravity}/scratch/notes.md`, "working file");
 
@@ -232,7 +255,7 @@ try {
     ["claude-code", meta],
     ["claude-code", output],
     ["codex", rollout],
-    ["antigravity", `${brain}/logs/transcript_full.jsonl`],
+    ["antigravity", brainLog(ids.antigravity)],
   ];
   await until(
     () => first.every(([harness, path]) => same(harness, path)),
@@ -244,8 +267,21 @@ try {
     ["claude-code", excludedLog],
     ["antigravity", `${brain}/logs/chunks/transcript_full/00000000.jsonl`],
     ["antigravity", `brain/${ids.antigravity}/scratch/notes.md`],
+    ["antigravity", brainLog(ids.unlisted)],
+    ["antigravity", brainLog(ids.late)],
   ] as const)
     assert(!existsSync(mirrored(harness, path)), `${path} must not be uploaded`);
+  summarize(ids.late, "/work/harbor");
+  await until(
+    async () => same("antigravity", brainLog(ids.late)) && (await found("dunlin")).length === 1,
+    "upload of an Antigravity session once its summary row appears",
+    15,
+  );
+  assert(
+    !existsSync(mirrored("antigravity", brainLog(ids.unlisted))) &&
+      (await found("skua")).length === 0,
+    "An Antigravity directory with no summary row was uploaded",
+  );
   await until(
     async () => (await found("osprey")).length === 2,
     "decoded entries from two harnesses",
@@ -422,7 +458,7 @@ try {
     "the report to count the file the owner deleted",
   );
   console.log(
-    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, a health report on the machine record equal to Tower's own status, verification against the server's content hash without a re-upload, a file rewritten in place past its first 4 KiB as a new generation with a content_mismatch issue, and owner deletion. Tower status: ${JSON.stringify(status)}`,
+    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, Antigravity sessions found through its summaries database (one listed, one listed late, one unlisted directory left alone), a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, a health report on the machine record equal to Tower's own status, verification against the server's content hash without a re-upload, a file rewritten in place past its first 4 KiB as a new generation with a content_mismatch issue, and owner deletion. Tower status: ${JSON.stringify(status)}`,
   );
 } catch (error) {
   if (running) console.error("Server files", JSON.stringify(rows()));

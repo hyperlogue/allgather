@@ -77,11 +77,11 @@ const quoted = (query: string) =>
     .map((term) => `"${term.replaceAll('"', '""')}"`)
     .join(" ");
 
-function workerSpecifier(): string | URL {
+function workerSpecifiers(): (string | URL)[] {
   const path = import.meta.path;
-  if (path.includes("$bunfs") || path.includes("~BUN"))
-    return "./server/transcript-index-worker.ts";
-  return new URL("./transcript-index-worker.ts", import.meta.url);
+  return path.includes("$bunfs") || path.includes("~BUN")
+    ? ["./transcript-index-worker.ts", "./server/transcript-index-worker.ts"]
+    : [new URL("./transcript-index-worker.ts", import.meta.url)];
 }
 
 export class TranscriptIndex {
@@ -90,7 +90,9 @@ export class TranscriptIndex {
   private quiet = new Map<string, ReturnType<typeof setTimeout>>();
   private queue = new Set<string>();
   private forgetting: string[] = [];
-  private running: { id: number; file: IndexedFile | null } | null = null;
+  private running: { request: IndexRequest; file: IndexedFile | null } | null = null;
+  private specifiers = workerSpecifiers();
+  private answered = false;
   private settled: (() => void)[] = [];
   private sequence = 0;
   private started = false;
@@ -451,17 +453,22 @@ export class TranscriptIndex {
     work: { decode: Extract<IndexRequest, { decode: unknown }>["decode"] } | { forget: string[] },
     file: IndexedFile | null,
   ) {
-    const id = ++this.sequence;
-    this.running = { id, file };
+    this.running = { request: { id: ++this.sequence, index: this.path, ...work }, file };
+    this.send();
+  }
+  private send() {
+    if (!this.running) return;
     try {
       this.worker ??= this.spawn();
-      this.worker.postMessage({ id, index: this.path, ...work } satisfies IndexRequest);
+      this.worker.postMessage(this.running.request);
     } catch (error) {
       this.failed(error);
     }
   }
   private spawn() {
-    const worker = new Worker(workerSpecifier()) as Worker & { unref(): void };
+    const [specifier] = this.specifiers;
+    if (specifier === undefined) throw new Error("No transcript index worker is available");
+    const worker = new Worker(specifier) as Worker & { unref(): void };
     worker.addEventListener("message", (event) => {
       const reply = (event as MessageEvent).data as {
           id: number;
@@ -469,7 +476,8 @@ export class TranscriptIndex {
           error?: string;
         },
         running = this.running;
-      if (running?.id !== reply.id) return;
+      this.answered = true;
+      if (running?.request.id !== reply.id) return;
       this.running = null;
       if (reply.error) console.error(`Transcript decode failed: ${reply.error}`);
       else if (reply.result && running.file) this.decoded(running.file, reply.result);
@@ -478,6 +486,9 @@ export class TranscriptIndex {
     worker.addEventListener("error", (event) => {
       if (this.worker !== worker) return;
       this.worker = null;
+      if (this.answered) return this.failed((event as ErrorEvent).message);
+      this.specifiers.shift();
+      if (this.specifiers.length) return this.send();
       this.failed((event as ErrorEvent).message);
     });
     worker.unref();
@@ -489,7 +500,8 @@ export class TranscriptIndex {
     );
     if (!this.running) return;
     this.running = null;
-    queueMicrotask(() => this.pump());
+    if (this.answered) queueMicrotask(() => this.pump());
+    else this.stop();
   }
   private decoded(file: IndexedFile, result: DecodeResult) {
     try {

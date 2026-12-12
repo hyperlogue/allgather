@@ -541,7 +541,7 @@ export const DocThreadCard = memo(function DocThreadCard({
           editForm
         ) : (
           <MessageProse
-            className="text-md"
+            className="text-sm"
             source={thread.comments[0]!.body}
             onJumpRef={(ref) => onJumpRef(ref, originalContext)}
           />
@@ -585,7 +585,7 @@ export const DocThreadCard = memo(function DocThreadCard({
               editForm
             ) : (
               <MessageProse
-                className="text-md"
+                className="text-sm"
                 source={comment.body}
                 onJumpRef={(ref) => onJumpRef(ref, comment.context)}
               />

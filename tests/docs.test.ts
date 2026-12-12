@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureResources } from "../scripts/fixture-auth.ts";
+import { sessionIdFor } from "../server/session-identity.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import {
@@ -61,7 +62,9 @@ test("multiple agents publish shared docs and reply across human and agent threa
       },
       first,
     );
-    expect(version.publishedBy).toMatchObject({ role: "agent", sessionId: "first-run" });
+    const firstId = sessionIdFor("first-run");
+    const secondId = sessionIdFor("second-run");
+    expect(version.publishedBy).toMatchObject({ role: "agent", sessionId: firstId });
     await expect(
       call(
         "docs_publish",
@@ -88,7 +91,7 @@ test("multiple agents publish shared docs and reply across human and agent threa
     );
     expect(updated).toMatchObject({
       seq: 2,
-      publishedBy: { role: "agent", sessionId: "second-run" },
+      publishedBy: { role: "agent", sessionId: secondId },
     });
     const humanThread = await call<DocThread>("doc_threads_add", {
       doc_id: doc.id,
@@ -108,7 +111,7 @@ test("multiple agents publish shared docs and reply across human and agent threa
       },
       second,
     );
-    expect(w.docs!.conversations.get(humanThread.id).claim?.sessionId).toBe("first-run");
+    expect(w.docs!.conversations.get(humanThread.id).claim?.sessionId).toBe(firstId);
     const firstReply = await call<DocComment>(
       "doc_comments_add",
       {
@@ -118,8 +121,8 @@ test("multiple agents publish shared docs and reply across human and agent threa
       },
       first,
     );
-    expect(firstReply.author).toMatchObject({ role: "agent", sessionId: "first-run" });
-    expect(secondReply.author).toMatchObject({ role: "agent", sessionId: "second-run" });
+    expect(firstReply.author).toMatchObject({ role: "agent", sessionId: firstId });
+    expect(secondReply.author).toMatchObject({ role: "agent", sessionId: secondId });
     for (const [principal, session] of [
       [first, "first-run"],
       [second, "second-run"],
@@ -367,7 +370,7 @@ test("parallel doc preparation keeps each audit/receipt atomic and rolls back fa
         "SELECT id,session_id FROM audit_operations WHERE operation_key=?",
         `parallel-${i}`,
       )!;
-      expect(audit.session_id).toBe(`publisher-${i}`);
+      expect(audit.session_id).toBe(sessionIdFor(`publisher-${i}`));
       const changes = w.all<{ entity_id: string }>(
         "SELECT entity_id FROM audit_changes WHERE operation_id=? AND entity_type='doc_versions'",
         audit.id,

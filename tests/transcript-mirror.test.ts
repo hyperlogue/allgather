@@ -49,7 +49,11 @@ function setup() {
           : { authorization: `Bearer ${options.key ?? machines[0]!.key}` }),
         ...options.headers,
       },
-      ...(options.body === undefined ? {} : { body: options.body }),
+      ...(options.body === undefined
+        ? {}
+        : {
+            body: typeof options.body === "string" ? options.body : Uint8Array.from(options.body),
+          }),
     });
   const put = (path: string, query: string, body: Uint8Array | string, key?: string) =>
     request("PUT", `${path}?${query}`, { key, body });

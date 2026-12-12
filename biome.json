@@ -30,7 +30,6 @@
       "cli/**",
       "web/**",
       "scripts/**",
-      ".agents/skills/*/scripts/**",
       "tests/**"
     ]
   },

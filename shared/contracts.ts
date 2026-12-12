@@ -890,9 +890,10 @@ export const operations = {
       ...sessionTarget,
       through_sequence: z.number().int().nonnegative(),
       through_asset_sequence: z.number().int().nonnegative(),
+      through_mirror_created_at: dateTime.nullable().default(null),
     }),
     "admin",
-    "Owner browser only: delete captured event bodies and unused assets through a preview boundary. Task, execution and audit records remain.",
+    "Owner browser only: delete captured event bodies, unused assets and synced session files through a preview boundary. Task, execution and audit records remain.",
     true,
   ),
   session_transcript_sources: spec(

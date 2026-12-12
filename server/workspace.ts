@@ -18,7 +18,7 @@ import { Access } from "./access.ts";
 import { Approvals } from "./approvals.ts";
 import { Audit } from "./audit.ts";
 import { BlobStore, hashBytes } from "./blobs.ts";
-import { writeTopics } from "./change-topics.ts";
+import { sessionTopic, transcriptTopic, writeTopics } from "./change-topics.ts";
 import { connectionIdentity } from "./client-access.ts";
 import { Docs } from "./docs.ts";
 import { Executions } from "./executions.ts";
@@ -260,7 +260,23 @@ export class Workspace {
     }
     if (name.startsWith("transcript_")) {
       const result = this.execute(name, input, principal);
-      if (name === "transcript_delete") await this.docs?.collectBlobs();
+      if (name === "transcript_delete") {
+        const erased = result as { target_session_id: string; deleted_mirrored_files?: number },
+          through = (input as Input).through_mirror_created_at;
+        if (typeof through === "string" && this.mirror) {
+          erased.deleted_mirrored_files = await this.mirror.erase(
+            erased.target_session_id,
+            through,
+          );
+          if (erased.deleted_mirrored_files)
+            this.onChange(
+              "sessions",
+              sessionTopic(this, erased.target_session_id),
+              transcriptTopic(this, erased.target_session_id),
+            );
+        }
+        await this.docs?.collectBlobs();
+      }
       if (name === "transcript_retention_update") await this.transcripts.sweep();
       return result;
     }

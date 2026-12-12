@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureApiToken, fixtureLogin } from "../scripts/fixture-auth.ts";
@@ -31,7 +31,8 @@ test("the CLI searches and reads transcripts synced to a running server", async 
       ALLGATHER_CONFIG_DIR: join(root, "config"),
     };
   const invoke = async <T>(...args: string[]): Promise<T> => {
-    const p = Bun.spawn([process.execPath, "--no-env-file", "cli/index.ts", ...args, "--json"], {
+    const entry = ["backup", "restore"].includes(args[0] ?? "") ? "server/cli.ts" : "cli/index.ts";
+    const p = Bun.spawn([process.execPath, "--no-env-file", entry, ...args, "--json"], {
       env,
       stdout: "pipe",
       stderr: "pipe",
@@ -152,6 +153,61 @@ test("the CLI searches and reads transcripts synced to a running server", async 
     expect(JSON.parse(entry.raw!).uuid).toBe("r2");
     const guide = await invoke<{ guidance: string[] }>("guide");
     expect(guide.guidance.join("\n")).toContain("allgather transcript search QUERY");
+
+    const archive = join(root, "backup.zip"),
+      restored = join(root, "restored");
+    await invoke("backup", archive, "--data-dir", join(root, "state"));
+    await invoke("restore", archive, "--data-dir", restored);
+    expect(existsSync(join(root, "state", "transcripts", machine.id))).toBe(true);
+    expect(existsSync(join(restored, "transcripts"))).toBe(false);
+    expect(existsSync(join(restored, "transcripts.sqlite"))).toBe(false);
+    const second = await startServer({
+      dataDir: restored,
+      port: 0,
+      ownerUrl: "http://localhost:0",
+    });
+    try {
+      const again = second.workspace,
+        url = `${second.settings.ownerUrl}/api/tower/transcripts/claude-code`,
+        paired = again.executions.issueCredential(machine.id, "Paired again"),
+        headers = { authorization: `Bearer ${paired.access_key}` };
+      expect(
+        (
+          await fetch(`${url}?session=${session}`, {
+            headers: { authorization: `Bearer ${credential.access_key}` },
+          })
+        ).status,
+      ).toBe(401);
+      again.run(
+        "UPDATE machines SET connected=1,active_credential_id=? WHERE id=?",
+        paired.id,
+        machine.id,
+      );
+      const status = (await (await fetch(`${url}?session=${session}`, { headers })).json()) as {
+        sessions: { files: { length: number }[] }[];
+      };
+      expect(status).toMatchObject({ sessions: [{ files: [{ length: 0 }] }] });
+      const search = () =>
+        (
+          again.execute(
+            "transcripts_search",
+            { query: "pelican" },
+            fixtureOwner(again),
+          ) as TranscriptSearchPage
+        ).items.length;
+      await again.transcriptIndex!.flush();
+      expect(search()).toBe(0);
+      const resent = await fetch(`${url}/projects/-work/${session}.jsonl?offset=0`, {
+        method: "PUT",
+        headers,
+        body: record(1, "user", "Why does the pelican importer stall?"),
+      });
+      expect(resent.status).toBe(200);
+      await again.transcriptIndex!.flush();
+      expect(search()).toBe(1);
+    } finally {
+      await second.stop();
+    }
   } finally {
     await running.stop();
     rmSync(root, { recursive: true, force: true });

@@ -360,3 +360,94 @@ test("a synced session joins an observed one and is gated by every uploading mac
     f.close();
   }
 });
+
+test("owner deletion removes a session's mirrored files and stops their sync", async () => {
+  const f = setup();
+  try {
+    f.w.transcriptIndex!.start();
+    const side = `projects/-work-project/${session}/tool-results/out.txt`,
+      later = `projects/-work-project/${session}/subagents/agent-late.jsonl`,
+      record = `${JSON.stringify({ type: "user", uuid: "u1", message: { role: "user", content: "forgettable words" } })}\n`;
+    await f.put(`claude-code/${log}`, "offset=0", "{}\n");
+    await f.put(`claude-code/${log}`, "generation=1&offset=0", record);
+    await f.put(`claude-code/${side}`, "offset=0", "forgettable output");
+    await f.w.transcriptIndex!.flush();
+    const target = f.w.one<{ session_id: string }>(
+        "SELECT session_id FROM transcript_files LIMIT 1",
+      )!.session_id,
+      matches = () =>
+        (
+          f.w.execute("transcripts_search", { query: "forgettable" }, f.owner) as {
+            items: unknown[];
+          }
+        ).items.length;
+    expect(matches()).toBe(2);
+    const preview = (await f.w.dispatch(
+      "transcript_delete_preview",
+      { target_session_id: target },
+      f.owner,
+    )) as {
+      through_sequence: number;
+      through_asset_sequence: number;
+      through_mirror_created_at: string;
+    };
+    expect(preview).toMatchObject({ mirrored_files: 3, mirrored_bytes: record.length + 3 + 18 });
+    await Bun.sleep(5);
+    await f.put(`claude-code/${later}`, "offset=0", "{}\n");
+    expect(
+      await f.w.dispatch(
+        "transcript_delete",
+        {
+          target_session_id: target,
+          through_sequence: preview.through_sequence,
+          through_asset_sequence: preview.through_asset_sequence,
+          through_mirror_created_at: preview.through_mirror_created_at,
+          operation_key: randomUUID(),
+        },
+        f.owner,
+      ),
+    ).toMatchObject({ deleted_mirrored_files: 3 });
+    for (const path of [log, `.replaced/0/${log}`, side])
+      expect(existsSync(f.stored(0, "claude-code", path))).toBe(false);
+    expect(existsSync(f.stored(0, "claude-code", later))).toBe(true);
+    const status = await (await f.request("GET", `claude-code?session=${session}`)).json();
+    expect(
+      status.sessions[0].files.map((file: { path: string; deleted: boolean }) => [
+        file.path,
+        file.deleted,
+      ]),
+    ).toEqual([
+      [log, true],
+      [later, false],
+      [side, true],
+    ]);
+    const refused = await f.put(`claude-code/${log}`, "generation=1&offset=0", record);
+    expect(refused.status).toBe(410);
+    expect((await refused.json()).error.code).toBe("transcript_deleted");
+    expect((await f.put(`claude-code/${log}`, "generation=2&offset=0", record)).status).toBe(410);
+    await f.w.transcriptIndex!.flush();
+    expect(matches()).toBe(0);
+  } finally {
+    f.w.transcriptIndex!.stop();
+    f.close();
+  }
+});
+
+test("files lost from disk are reported empty so Tower uploads them again", async () => {
+  const f = setup();
+  try {
+    await f.put(`claude-code/${log}`, "offset=0", "one\ntwo\n");
+    rmSync(f.stored(0, "claude-code", log));
+    f.w.mirror!.start();
+    const status = await (await f.request("GET", `claude-code?session=${session}`)).json();
+    expect(status.sessions[0].files).toMatchObject([{ path: log, length: 0, sha256: null }]);
+    const gap = await f.put(`claude-code/${log}`, "offset=8", "three\n");
+    expect((await gap.json()).error.details).toEqual({ generation: 0, offset: 0 });
+    expect(await (await f.put(`claude-code/${log}`, "offset=0", "one\ntwo\n")).json()).toEqual({
+      generation: 0,
+      offset: 8,
+    });
+  } finally {
+    f.close();
+  }
+});

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { type FileHandle, mkdir, open, rename, statfs } from "node:fs/promises";
+import { constants, statSync } from "node:fs";
+import { type FileHandle, mkdir, open, rename, rm, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { AppError } from "../shared/contracts.ts";
 import {
@@ -115,6 +115,50 @@ export class TranscriptMirror {
         : this.append(u, identity, current);
     });
   }
+  start() {
+    for (const row of this.w.all<FileRow>(
+      "SELECT * FROM transcript_files WHERE deleted_at IS NULL AND length>0",
+    )) {
+      const size = statSync(this.locate(row), { throwIfNoEntry: false })?.size ?? 0;
+      if (size < row.length)
+        this.w.run("UPDATE transcript_files SET length=?,sha256=NULL WHERE id=?", size, row.id);
+    }
+  }
+  preview(session: string) {
+    return this.w.one<{
+      mirrored_files: number;
+      mirrored_bytes: number;
+      through_mirror_created_at: string | null;
+    }>(
+      `SELECT COUNT(*) mirrored_files,COALESCE(SUM(length),0) mirrored_bytes,MAX(created_at) through_mirror_created_at
+       FROM transcript_files WHERE deleted_at IS NULL AND session_id IN (SELECT member_id FROM session_members WHERE session_id=?)`,
+      session,
+    )!;
+  }
+  async erase(session: string, through: string) {
+    const paths = new Map<string, FileRow[]>();
+    for (const row of this.w.all<FileRow>(
+      "SELECT * FROM transcript_files WHERE deleted_at IS NULL AND created_at<=? AND session_id IN (SELECT member_id FROM session_members WHERE session_id=?)",
+      through,
+      session,
+    )) {
+      const key = `${row.machine_id}\0${row.harness}\0${row.path}`;
+      paths.set(key, [...(paths.get(key) ?? []), row]);
+    }
+    let files = 0;
+    for (const [key, rows] of paths)
+      await this.exclusive(key, async () => {
+        for (const row of rows) await rm(this.locate(row), { force: true });
+        this.w.run(
+          "UPDATE transcript_files SET deleted_at=?,sha256=NULL WHERE id IN (SELECT value FROM json_each(?))",
+          this.w.now(),
+          JSON.stringify(rows.map((row) => row.id)),
+        );
+        this.w.transcriptIndex?.forget(rows.map((row) => row.id));
+        files += rows.length;
+      });
+    return files;
+  }
   locate(row: Pick<FileRow, "machine_id" | "harness" | "path" | "generation">) {
     const latest = this.latest(row.machine_id, row.harness, row.path);
     return latest && latest.generation !== row.generation
@@ -198,6 +242,7 @@ export class TranscriptMirror {
         offset: current.length,
       });
     let row = current;
+    const path = this.current(u.machineId, u.harness, u.path);
     if (!row || u.generation > row.generation) {
       if (offset !== 0)
         throw new AppError("transcript_offset", "A new copy starts at offset 0", 409, {
@@ -205,8 +250,6 @@ export class TranscriptMirror {
           offset: 0,
         });
       await this.reserve(u.bytes.length);
-      const path = this.current(u.machineId, u.harness, u.path);
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
       if (row) {
         const kept = this.replaced(u.machineId, u.harness, row.generation, u.path);
         await mkdir(dirname(kept), { recursive: true, mode: 0o700 });
@@ -216,11 +259,8 @@ export class TranscriptMirror {
       }
       row = this.register(u, identity, u.generation);
     } else await this.reserve(u.bytes.length);
-    const handle = await open(
-      this.current(u.machineId, u.harness, u.path),
-      constants.O_RDWR | constants.O_CREAT,
-      0o600,
-    );
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const handle = await open(path, constants.O_RDWR | constants.O_CREAT, 0o600);
     try {
       const size = (await handle.stat()).size;
       if (offset > size)

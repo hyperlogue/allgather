@@ -426,6 +426,7 @@ export class TranscriptIndex {
     if (
       !file ||
       file.deleted_at ||
+      !file.length ||
       !this.w.mirror ||
       generations.some((other) => other.generation > file.generation)
     )

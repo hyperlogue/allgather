@@ -206,6 +206,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     workspace.approvals.recover();
     upstream.start();
     workspace.transcripts.start();
+    workspace.mirror?.start();
     workspace.transcriptIndex?.start();
     workspace.docs?.start();
     let closing: Promise<void> | undefined;

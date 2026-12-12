@@ -10,6 +10,9 @@ type Preview = {
   events: number;
   assets: number;
   retained_active_assets: number;
+  mirrored_files: number;
+  mirrored_bytes: number;
+  through_mirror_created_at: string | null;
 };
 export function TranscriptStorage({
   sessionId,
@@ -94,7 +97,7 @@ export function TranscriptStorage({
               <p className="hint">
                 Blank keeps history forever. Saving a number applies now and then checks every
                 minute. Assets used by active executions stay until safe to delete. Shared doc files
-                remain.
+                remain. Session files synced by Tower are kept until deleted per session.
               </p>
               {days !== "" && (
                 <label className="checkbox">
@@ -118,8 +121,10 @@ export function TranscriptStorage({
               <h3>Delete this session's captured history</h3>
               <p className="muted">
                 {preview.events} event bodies and up to {preview.assets} assets from this preview.{" "}
-                {preview.retained_active_assets} assets are protected by execution state. Newer
-                captures are outside this request.
+                {preview.retained_active_assets} assets are protected by execution state.{" "}
+                {preview.mirrored_files > 0 &&
+                  `${preview.mirrored_files} synced session files (${(preview.mirrored_bytes / 1048576).toFixed(1)} MiB) are removed and Tower stops syncing them. `}
+                Newer captures are outside this request.
               </p>
               <label className="checkbox">
                 <input
@@ -139,6 +144,7 @@ export function TranscriptStorage({
                         target_session_id: preview.target_session_id,
                         through_sequence: preview.through_sequence,
                         through_asset_sequence: preview.through_asset_sequence,
+                        through_mirror_created_at: preview.through_mirror_created_at,
                         ...mutation(),
                       });
                       setOpen(false);

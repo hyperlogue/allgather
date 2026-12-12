@@ -40,6 +40,11 @@ export class Transcripts {
         `SELECT COUNT(*) n FROM session_assets a WHERE a.session_id IN (SELECT member_id FROM session_members WHERE session_id=?) AND NOT (${assetSafe})`,
         session,
       )!.n,
+      ...(this.w.mirror?.preview(session) ?? {
+        mirrored_files: 0,
+        mirrored_bytes: 0,
+        through_mirror_created_at: null,
+      }),
     };
   }
   read(name: string, a: Record<string, unknown>) {

@@ -57,7 +57,6 @@ test("doc contribution, project writes and repository settings do not share broa
       expect(() => w.execute(name, {}, principal)).toThrow("Scope ");
     for (const scope of [
       "admin",
-      "docs:notify",
       "sessions:reply",
       "sessions:configure",
       "sessions:reconcile",
@@ -65,7 +64,7 @@ test("doc contribution, project writes and repository settings do not share broa
       "repositories:sync",
     ])
       expect(mcpOperationScopes).not.toContain(scope);
-    for (const scope of ["docs:purge", "docs:manage"] as const) {
+    for (const scope of ["docs:notify", "docs:purge", "docs:manage"] as const) {
       expect(mcpOperationScopes).toContain(scope);
       expect(permissions[scope].defaultAllowed).toBe(false);
     }

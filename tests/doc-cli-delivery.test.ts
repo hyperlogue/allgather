@@ -162,6 +162,6 @@ test("a sessionless watch fetches and acknowledges its batch as the same watcher
     );
   } finally {
     output.mockRestore();
-    process.exitCode = prior;
+    process.exitCode = prior ?? 0;
   }
 });

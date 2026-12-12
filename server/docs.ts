@@ -251,11 +251,11 @@ export class Docs {
         can(p, "docs:read");
       let committed = false;
       let applied = false;
-      const commit: DocCommit = <T>(work: () => T): T => {
+      const commit = <T>(work: (projectId: string | null) => T): T => {
         if (committed) throw new Error("Doc operation attempted multiple independent commits");
-        const result = this.w.execute(name, input, p, () => {
+        const result = this.w.execute(name, input, p, (projectId) => {
           applied = true;
-          const result = work() ?? null;
+          const result = work(projectId) ?? null;
           this.register(result);
           if (name === "docs_publish" && autoListen)
             this.notifications.subscribe(
@@ -354,7 +354,7 @@ export class Docs {
         value = await this.asyncWrite(name, a, actor, commit, p);
         if (!committed) value = commit(() => value);
       } else {
-        value = commit(() => this.write(name, a, actor, p));
+        value = commit((projectId) => this.write(name, a, actor, p, projectId));
       }
       if (name === "docs_delete") this.previews.revokeDoc(String(a.doc_id));
       if (name === "docs_gc" && !(a.input as Input).dryRun) await this.collectBlobs();
@@ -501,7 +501,13 @@ export class Docs {
         throw new AppError("not_found", "Unknown asynchronous doc mutation", 404);
     }
   }
-  private write(name: Operation, a: Input, actor: DocActor, p: Principal): unknown {
+  private write(
+    name: Operation,
+    a: Input,
+    actor: DocActor,
+    p: Principal,
+    projectId: string | null,
+  ): unknown {
     const id = String(a.doc_id);
     switch (name) {
       case "docs_page_edit":
@@ -531,7 +537,7 @@ export class Docs {
           tags: a.tags,
           meta: a.meta,
           actor,
-          projectId: this.w.access.initialProject(a),
+          projectId,
           remoteUrl: a.remote_url,
         });
       case "docs_edit":

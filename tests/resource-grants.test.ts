@@ -206,6 +206,42 @@ test("machine grants alone gate sessions and are rechecked before command dispat
   }
 });
 
+test("document project selection respects grants, ID precedence and retries", async () => {
+  const f = await setup();
+  try {
+    const { p } = await f.agent({ project_ids: [f.a.id], machine_ids: [], unassigned: false });
+    const create = (project_id?: string, principal = p) =>
+      f.write("docs_create", { kind: "page", project_id }, principal);
+    const input = { kind: "page", project_id: "a", operation_key: "stable" };
+    const first = await f.write("docs_create", input, p);
+    const owned = await f.write("docs_create", input);
+    expect(first.projectId).toBe(f.a.id);
+    await expect(create()).rejects.toMatchObject({ code: "resource_not_granted" });
+    await expect(create(f.b.id)).rejects.toMatchObject({ code: "resource_not_granted" });
+    await expect(create("b")).rejects.toMatchObject({ code: "project_not_found" });
+    const other = await f.write("projects_create", { name: "a", slug: "OTHER" });
+    expect((await create("a")).projectId).toBe(f.a.id);
+    await expect(create("a", f.owner)).rejects.toMatchObject({
+      code: "ambiguous_project",
+      details: { matches: [{ id: f.a.id }, { id: other.id }] },
+    });
+    expect(await f.write("docs_create", input)).toEqual(owned);
+    await f.write("projects_create", { name: f.a.id });
+    expect((await create(f.a.id, f.owner)).projectId).toBe(f.a.id);
+    expect(await f.write("docs_create", input, p)).toEqual(first);
+    const restricted = {
+      ...p,
+      grant_id: undefined,
+      resources: { project_ids: [other.id], machine_ids: [], unassigned: false },
+    };
+    await expect(f.write("docs_create", input, restricted)).rejects.toMatchObject({
+      code: "resource_not_granted",
+    });
+  } finally {
+    f.close();
+  }
+});
+
 test("doc search and raw HTTP reads cannot escape resource grants or concurrent request contexts", async () => {
   const f = await setup();
   try {

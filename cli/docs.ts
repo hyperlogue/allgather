@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { validatePublication } from "../server/publication.ts";
 import type { DocAttachment } from "../shared/attachments.ts";
-import { type Operation, operations } from "../shared/contracts.ts";
+import { AppError, type Operation, operations } from "../shared/contracts.ts";
 import { buildDocPrompt, docThreadTargetLabel } from "../shared/doc-prompt.ts";
 import type {
   Doc,
@@ -216,6 +216,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         },
       })) as { id: string };
     } catch (error) {
+      if (error instanceof AppError && error.status >= 400 && error.status < 500) throw error;
       console.error(
         `Creation not confirmed. Retry unchanged create with --key ${JSON.stringify(key)}.`,
       );

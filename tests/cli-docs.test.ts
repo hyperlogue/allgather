@@ -98,6 +98,35 @@ const withHarness =
   };
 
 test(
+  "doc create selects one project by name or slug and reports only exact matches",
+  withHarness(async ({ running, invoke, ok }) => {
+    const project = (name: string, slug: string) =>
+      running.workspace.execute(
+        "projects_create",
+        { name, slug, operation_key: slug },
+        { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] },
+      ) as { id: string };
+    const first = project("Tento", "TEN");
+    project("Tento Mobile", "MOBILE");
+    const args = ["create", "--kind", "html", "--project"];
+    expect((await ok(...args, "tEnTO")).projectId).toBe(first.id);
+    expect((await ok(...args, "tEn")).projectId).toBe(first.id);
+    const second = project("Ten", "SECOND");
+    const ambiguous = await invoke([...args, "TEN", "--json"]);
+    expect(ambiguous.code).toBe(1);
+    expect(JSON.parse(ambiguous.err).error.details.matches).toEqual([
+      { id: second.id, name: "Ten", slug: "SECOND" },
+      { id: first.id, name: "Tento", slug: "TEN" },
+    ]);
+    const unknown = await invoke([...args, "Tent"]);
+    expect(unknown.code).toBe(1);
+    expect(JSON.parse(unknown.err).error.code).toBe("project_not_found");
+    expect((await ok("list")).items).toHaveLength(2);
+    expect((await ok(...args, second.id)).projectId).toBe(second.id);
+  }),
+);
+
+test(
   "doc CLI creates idempotently, filters, reads sources, downloads and rejects conflicts",
   withHarness(async ({ root, capture, running, invoke, ok }) => {
     const created = await ok(
@@ -114,6 +143,7 @@ test(
       "session=reviewer",
     );
     const id = created.id;
+    expect(created.projectId).toBeNull();
     expect(created.publication.seq).toBe(1);
     expect(created.url).toBe(`${running.settings.ownerUrl}/?view=library&doc=${id}`);
     expect(

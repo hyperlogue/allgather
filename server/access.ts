@@ -190,6 +190,40 @@ export class Access {
       id,
     )?.doc_id;
   }
+  documentProject(a: Input): string | null {
+    const selector = a.project_id;
+    if (typeof selector !== "string") {
+      const id = this.initialProject(a);
+      this.require(this.project(id));
+      return id;
+    }
+    if (this.row("SELECT 1 FROM projects WHERE id=?", selector)) {
+      this.require(this.project(selector));
+      return selector;
+    }
+    const scope = this.projectSql("id");
+    const key = selector.toLowerCase();
+    const matches = this.db
+      .query<{ id: string; name: string; slug: string }, (string | number)[]>(
+        `SELECT id,name,slug FROM projects WHERE ${scope.sql} ORDER BY name,id`,
+      )
+      .all(...scope.args)
+      .filter(({ name, slug }) => name.toLowerCase() === key || slug.toLowerCase() === key);
+    if (!matches.length)
+      throw new AppError(
+        "project_not_found",
+        "No matching project. Check the ID, exact name or slug and your project access.",
+        404,
+      );
+    if (matches.length > 1)
+      throw new AppError(
+        "ambiguous_project",
+        "Several projects match. Retry with a project ID.",
+        409,
+        { matches },
+      );
+    return matches[0].id;
+  }
   initialProject(a: Input): string | null {
     if (a.project_id === null) return null;
     if (typeof a.project_id === "string")
@@ -237,7 +271,7 @@ export class Access {
       this.require(this.project(null));
     if (name === "projects_create") this.require(this.grants!.project_ids === "*");
     if (name === "machines_create") this.require(this.grants!.machine_ids === "*");
-    if (typeof a.project_id === "string") {
+    if (name !== "docs_create" && typeof a.project_id === "string") {
       const p = this.db
         .query("SELECT id FROM projects WHERE id=? OR name=?")
         .get(a.project_id, a.project_id) as { id: string } | null;
@@ -253,7 +287,7 @@ export class Access {
         this.row("SELECT id FROM agent_sessions WHERE id=?", a.target_session_id))
     )
       this.require(this.session(a.target_session_id));
-    if (name === "session_launch" || name === "sessions_declare" || name === "docs_create")
+    if (name === "session_launch" || name === "sessions_declare")
       this.require(this.project(this.initialProject(a)));
     if (typeof a.doc_id === "string") this.require(this.doc(a.doc_id));
     for (const [field, kind] of [

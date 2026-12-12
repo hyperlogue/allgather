@@ -299,7 +299,7 @@ export class Workspace {
     name: Operation,
     input: unknown,
     principal: Principal,
-    prepared?: () => unknown,
+    prepared?: (projectId: string | null) => unknown,
   ): unknown {
     return this.access.run(principal, (current) =>
       this.executeScoped(name, input, current, prepared),
@@ -309,7 +309,7 @@ export class Workspace {
     name: Operation,
     input: unknown,
     principal: Principal,
-    prepared?: () => unknown,
+    prepared?: (projectId: string | null) => unknown,
   ): unknown {
     const definition = operations[name];
     if (name !== "sessions_inbox" && !can(principal, definition.scope))
@@ -381,7 +381,12 @@ export class Workspace {
       work,
     );
   }
-  private recordWrite(name: string, a: Input, principal: Principal, work: () => unknown): unknown {
+  private recordWrite(
+    name: string,
+    a: Input,
+    principal: Principal,
+    work: (projectId: string | null) => unknown,
+  ): unknown {
     const inputHash =
       name === "session_reply" ? this.executions.privateFingerprint(a) : digest(canonical(a));
     let changed: LiveTopics | undefined;
@@ -399,8 +404,13 @@ export class Workspace {
               "This operation key belongs to a different request",
               409,
             );
-          return JSON.parse(old.result);
+          const result = JSON.parse(old.result);
+          if (name === "docs_create") this.access.require(this.access.project(result.projectId));
+          return result;
         }
+        const projectId =
+          name === "docs_create" ? this.access.documentProject(a) : this.access.initialProject(a);
+        if (name === "docs_create" && a.project_id !== undefined) a.project_id = projectId;
         const operator = this.identify(principal, a),
           auditId = uid("audit");
         this.writingOperator = operator;
@@ -436,8 +446,8 @@ export class Workspace {
             this.now(),
             details,
           );
-          this.ensureOperator(operator, this.access.initialProject(a));
-          const value = work();
+          this.ensureOperator(operator, projectId);
+          const value = work(projectId);
           if (name.startsWith("task")) this.taskWatches.changed(auditId);
           let final: unknown = value;
           if (

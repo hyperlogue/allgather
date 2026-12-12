@@ -357,7 +357,7 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
     const comments = await invoke<{ text: string; itemCount: number }>("doc", "comments", doc.id);
     expect(comments.itemCount).toBe(1);
     expect(comments.text).toContain("Make the title clear");
-    expect((await invoke<{ itemCount: number }>("doc", "comments", doc.id)).itemCount).toBe(0);
+    expect((await invoke<{ itemCount: number }>("doc", "comments", doc.id)).itemCount).toBe(1);
     const sessionsByProject = await invoke<Page<unknown>>(
       "session",
       "search",

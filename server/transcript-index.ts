@@ -16,6 +16,8 @@ import {
   type DecodeResult,
   type DecodeSpan,
   type DecodeState,
+  type HashJob,
+  type HashResult,
   openTranscriptIndex,
   type TranscriptEntryRow,
 } from "./transcript-decode.ts";
@@ -23,7 +25,8 @@ import { transcriptDecoder } from "./transcript-decoders.ts";
 import type { IndexRequest } from "./transcript-index-worker.ts";
 import type { Workspace } from "./workspace.ts";
 
-const quietMilliseconds = 1000;
+const quietMilliseconds = 1000,
+  settledMilliseconds = 60000;
 interface IndexedFile {
   id: string;
   machine_id: string;
@@ -89,6 +92,8 @@ export class TranscriptIndex {
   private worker: Worker | null = null;
   private quiet = new Map<string, ReturnType<typeof setTimeout>>();
   private queue = new Set<string>();
+  private settling = new Map<string, ReturnType<typeof setTimeout>>();
+  private unhashed = new Set<string>();
   private forgetting: string[] = [];
   private running: { request: IndexRequest; file: IndexedFile | null } | null = null;
   private specifiers = workerSpecifiers();
@@ -133,6 +138,10 @@ export class TranscriptIndex {
         this.queue.add(file.id);
     }
     this.forget([...decoded.keys()]);
+    for (const file of this.w.all<{ id: string }>(
+      `SELECT f.id FROM transcript_files f WHERE ${currentFiles} AND f.kind='log' AND f.length>0 AND f.content_length!=f.length ORDER BY f.received_at DESC`,
+    ))
+      this.unhashed.add(file.id);
     this.pump();
   }
   changed(fileId: string) {
@@ -145,6 +154,14 @@ export class TranscriptIndex {
     }, quietMilliseconds);
     timer.unref();
     this.quiet.set(fileId, timer);
+    clearTimeout(this.settling.get(fileId));
+    const settled = setTimeout(() => {
+      this.settling.delete(fileId);
+      this.unhashed.add(fileId);
+      this.pump();
+    }, settledMilliseconds);
+    settled.unref();
+    this.settling.set(fileId, settled);
   }
   forget(fileIds: string[]) {
     if (!this.started || !fileIds.length) return;
@@ -157,6 +174,11 @@ export class TranscriptIndex {
       this.queue.add(fileId);
     }
     this.quiet.clear();
+    for (const [fileId, timer] of this.settling) {
+      clearTimeout(timer);
+      this.unhashed.add(fileId);
+    }
+    this.settling.clear();
     return new Promise<void>((resolve) => {
       this.settled.push(resolve);
       this.pump();
@@ -166,6 +188,9 @@ export class TranscriptIndex {
     this.started = false;
     for (const timer of this.quiet.values()) clearTimeout(timer);
     this.quiet.clear();
+    for (const timer of this.settling.values()) clearTimeout(timer);
+    this.settling.clear();
+    this.unhashed.clear();
     this.queue.clear();
     this.forgetting = [];
     this.running = null;
@@ -409,6 +434,25 @@ export class TranscriptIndex {
     if (forgotten.length) return this.post({ forget: forgotten }, null);
     const [fileId] = this.queue;
     if (fileId === undefined) {
+      for (const unhashed of this.unhashed) {
+        this.unhashed.delete(unhashed);
+        const stored = this.w.one<IndexedFile>(
+          `SELECT f.id,f.machine_id,f.harness,f.path,f.generation,f.session_id,f.length,f.source_mtime,f.cwd,f.deleted_at
+           FROM transcript_files f WHERE f.id=? AND ${currentFiles} AND f.kind='log' AND f.length>0 AND f.content_length!=f.length`,
+          unhashed,
+        );
+        if (stored && this.w.mirror)
+          return this.post(
+            {
+              hash: {
+                file_id: stored.id,
+                location: this.w.mirror.locate(stored),
+                length: stored.length,
+              },
+            },
+            null,
+          );
+      }
       for (const done of this.settled.splice(0)) done();
       return;
     }
@@ -450,7 +494,10 @@ export class TranscriptIndex {
     );
   }
   private post(
-    work: { decode: Extract<IndexRequest, { decode: unknown }>["decode"] } | { forget: string[] },
+    work:
+      | { decode: Extract<IndexRequest, { decode: unknown }>["decode"] }
+      | { forget: string[] }
+      | { hash: HashJob },
     file: IndexedFile | null,
   ) {
     this.running = { request: { id: ++this.sequence, index: this.path, ...work }, file };
@@ -473,6 +520,7 @@ export class TranscriptIndex {
       const reply = (event as MessageEvent).data as {
           id: number;
           result?: DecodeResult;
+          hashed?: HashResult;
           error?: string;
         },
         running = this.running;
@@ -480,6 +528,7 @@ export class TranscriptIndex {
       if (running?.request.id !== reply.id) return;
       this.running = null;
       if (reply.error) console.error(`Transcript decode failed: ${reply.error}`);
+      else if (reply.hashed) this.w.mirror?.hashed(reply.hashed);
       else if (reply.result && running.file) this.decoded(running.file, reply.result);
       this.pump();
     });

@@ -37,6 +37,7 @@ import {
 } from "./ui.tsx";
 
 type Data = Record<string, unknown>;
+const mebibytes = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MiB`;
 const roleKind = (role: string) =>
   role.startsWith("You")
     ? "user"
@@ -1023,7 +1024,45 @@ function MachineManager({
                           ? `Policy ${m.policy_revision} rejected: ${m.policy_report?.reason ?? "review the policy"}`
                           : `Policy ${m.policy_revision} pending`}
                     </span>
+                    {m.transcript_sync && (
+                      <span>
+                        Transcripts: {m.transcript_sync.files.toLocaleString()} files ·{" "}
+                        {mebibytes(m.transcript_sync.bytes)} synced
+                        {m.transcript_sync.report
+                          ? m.transcript_sync.report.state === "disabled"
+                            ? " · sync turned off on the machine"
+                            : m.transcript_sync.report.pending_files
+                              ? ` · ${m.transcript_sync.report.pending_files.toLocaleString()} files (${mebibytes(m.transcript_sync.report.pending_bytes)}) pending`
+                              : " · up to date"
+                          : " · no report from Tower yet"}
+                      </span>
+                    )}
                   </div>
+                  {!!m.transcript_sync?.report?.issues.length && (
+                    <details className="machine-issues">
+                      <summary>
+                        <Chip tone="warning">
+                          {m.transcript_sync.report.issues.length} transcript sync{" "}
+                          {m.transcript_sync.report.issues.length === 1 ? "issue" : "issues"}
+                        </Chip>
+                      </summary>
+                      <ul>
+                        {m.transcript_sync.report.issues.map((issue) => (
+                          <li key={`${issue.kind}:${issue.harness}:${issue.path}`}>
+                            <strong>{issue.kind.replaceAll("_", " ")}</strong> · {issue.harness} ·{" "}
+                            <code>{issue.path}</code>
+                            {issue.detail && <span> — {issue.detail}</span>}{" "}
+                            <time
+                              dateTime={new Date(issue.detected_at).toISOString()}
+                              title={fullTime(new Date(issue.detected_at).toISOString())}
+                            >
+                              {relativeTime(new Date(issue.detected_at).toISOString())}
+                            </time>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </div>
                 <div className="list-actions">
                   <Button

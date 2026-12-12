@@ -22,6 +22,7 @@ import {
   type SessionControls,
 } from "../shared/tower-acp.ts";
 import type { CatalogSyncStatus } from "../shared/tower-catalog.ts";
+import type { TowerHealth, TranscriptSyncStatus } from "../shared/tower-health.ts";
 import type { TowerPolicyAck, TowerPolicyReport } from "../shared/tower-policy.ts";
 import { statusCheckoutIdSchema } from "../shared/tower-sync.ts";
 import { hash, secret } from "./auth.ts";
@@ -96,7 +97,27 @@ export class Executions {
           "SELECT catalog_revision,catalog_error,checkout_error,checkout_received_at,checkouts_current FROM machine_catalog_sync WHERE machine_id=?",
           id,
         ) ?? null,
+      transcript_sync: this.transcriptSync(id),
     };
+  }
+  private transcriptSync(id: string): TranscriptSyncStatus | null {
+    const mirrored = this.w.one<Pick<TranscriptSyncStatus, "files" | "bytes" | "last_received_at">>(
+        "SELECT COUNT(*) files,COALESCE(SUM(length),0) bytes,MAX(received_at) last_received_at FROM transcript_files WHERE machine_id=? AND deleted_at IS NULL",
+        id,
+      )!,
+      health = this.w.one<{ report: string; received_at: string }>(
+        "SELECT report,received_at FROM machine_health WHERE machine_id=?",
+        id,
+      );
+    return mirrored.files || health
+      ? {
+          ...mirrored,
+          report: health
+            ? (JSON.parse(health.report) as Pick<TowerHealth, "transcripts">).transcripts
+            : null,
+          report_received_at: health?.received_at ?? null,
+        }
+      : null;
   }
   assertUnambiguous(session: string) {
     this.w.sessions.get(session);

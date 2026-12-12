@@ -260,6 +260,44 @@ try {
     `document.querySelector('.transcript [data-current]')?.textContent.includes('settings/heron-3.toml') && [...document.querySelectorAll('.transcript > button')].some(button=>button.textContent==='Load later')`,
   );
   await shot("anchored-entry");
+  const reported = await fetch(`${origin}/api/tower/health`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${credential.access_key}` },
+    body: JSON.stringify({
+      reported_at: Date.now(),
+      transcripts: {
+        state: "syncing",
+        tracked_files: 5,
+        pending_files: 2,
+        pending_bytes: 3 * 1048576,
+        skipped_files: 0,
+        deleted_files: 0,
+        last_upload_at: Date.now(),
+        last_verified_at: Date.now(),
+        issues: [
+          {
+            kind: "content_mismatch",
+            harness: "claude-code",
+            path: `projects/-work-harbor/${claude}.jsonl`,
+            detected_at: Date.now(),
+            detail: "Local bytes differ from the uploaded copy; uploading it again",
+          },
+        ],
+      },
+    }),
+  });
+  if (!reported.ok) throw new Error(`Health report failed: ${reported.status}`);
+  await b.evaluate(
+    `[...document.querySelectorAll('.heading-actions button')].find(button=>button.textContent==='Machines').click()`,
+  );
+  await b.until(
+    `/Transcripts: 5 files · 0\\.\\d MiB synced · 2 files \\(3\\.0 MiB\\) pending/.test(document.querySelector('.machine-list')?.textContent ?? '') && document.querySelector('.machine-issues summary')?.textContent.includes('1 transcript sync issue')`,
+  );
+  await b.evaluate(`document.querySelector('.machine-issues').open=true`);
+  await b.until(
+    `document.querySelector('.machine-issues li')?.textContent.includes('content mismatch') && document.querySelector('.machine-issues li').textContent.includes('Local bytes differ')`,
+  );
+  await shot("machine-health");
   await b.command("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -269,7 +307,7 @@ try {
   await b.until(`document.documentElement.scrollWidth<=innerWidth`);
   await shot("mobile");
   console.log(
-    "Transcript sync browser (synthetic peer): three harness sessions, synced status and source line, newest window, earlier paging, full entry text, live append, transcript search, anchored hit, mobile layout passed",
+    "Transcript sync browser (synthetic peer): three harness sessions, synced status and source line, newest window, earlier paging, full entry text, live append, transcript search, anchored hit, machine sync health with an issue, mobile layout passed",
   );
 } finally {
   await browser?.close();

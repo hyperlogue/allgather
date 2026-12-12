@@ -13,6 +13,7 @@ import type {
   TerminalControls,
 } from "./tower-acp.ts";
 import type { CatalogSyncStatus } from "./tower-catalog.ts";
+import type { TranscriptSyncStatus } from "./tower-health.ts";
 import { type TowerPolicyReport, type TowerPolicyRule, towerPolicy } from "./tower-policy.ts";
 import { TRANSCRIPT_ENTRY_TEXT_MAX, transcriptEntryKinds } from "./transcript-entries.ts";
 
@@ -373,6 +374,7 @@ const repositoryFields = {
 };
 export interface Machine {
   catalog_sync?: CatalogSyncStatus | null;
+  transcript_sync?: TranscriptSyncStatus | null;
   id: string;
   name: string;
   host_id: string | null;

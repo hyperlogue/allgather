@@ -46,7 +46,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 59;
+export const SCHEMA_VERSION = 60;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -444,6 +444,20 @@ function initializeDatabase(db: Database, path: string) {
     PRAGMA user_version=59;
   `),
     ).immediate();
+  if (version < 60)
+    db.transaction(() => {
+      if (
+        !db
+          .query("SELECT 1 FROM pragma_table_info('transcript_files') WHERE name='content_sha256'")
+          .get()
+      )
+        db.exec(`
+      ALTER TABLE transcript_files ADD COLUMN content_sha256 TEXT;
+      ALTER TABLE transcript_files ADD COLUMN content_length INTEGER NOT NULL DEFAULT 0;`);
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS machine_health(machine_id TEXT PRIMARY KEY REFERENCES machines(id), report TEXT NOT NULL, received_at TEXT NOT NULL);
+      PRAGMA user_version=60;`);
+    }).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

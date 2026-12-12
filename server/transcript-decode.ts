@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { chmodSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import {
   TRANSCRIPT_ENTRY_TEXT_MAX,
@@ -115,6 +116,31 @@ function readAt(fd: number, offset: number, length: number) {
     filled += read;
   }
   return filled === length ? buffer : buffer.subarray(0, filled);
+}
+
+export interface HashJob {
+  file_id: string;
+  location: string;
+  length: number;
+}
+export interface HashResult extends Omit<HashJob, "location"> {
+  sha256: string;
+}
+export function hashTranscriptFile(job: HashJob): HashResult {
+  const fd = openSync(job.location, "r"),
+    hash = createHash("sha256");
+  try {
+    const length = Math.min(job.length, fstatSync(fd).size);
+    for (let offset = 0; offset < length; ) {
+      const block = readAt(fd, offset, Math.min(sliceBytes, length - offset));
+      if (!block.length) break;
+      hash.update(block);
+      offset += block.length;
+    }
+    return { file_id: job.file_id, length, sha256: hash.digest("hex") };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function decodeTranscriptFile(db: Database, job: DecodeJob, now: string): DecodeResult {

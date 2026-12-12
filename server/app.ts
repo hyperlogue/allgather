@@ -6,6 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
 import { documentIdPattern } from "../shared/library.ts";
 import { type LiveChange, type LiveTopic, liveChangeTopicLimit } from "../shared/live-topics.ts";
+import { TOWER_HEALTH_MAX_BYTES, towerHealthSchema } from "../shared/tower-health.ts";
 import {
   nativeSessionIdPattern,
   TRANSCRIPT_CHUNK_DECODED_MAX_BYTES,
@@ -353,12 +354,26 @@ export function createApp(
       throw new AppError("invalid_transcript_upload", "Invalid source metadata");
     }
   };
-  const transcriptMachine = (c: Context) => {
+  const connectedMachine = (c: Context) => {
     const authorization = c.req.header("authorization"),
       credential = workspace.executions.authenticate(
         authorization?.startsWith("Bearer ") ? authorization.slice(7) : "",
       );
     if (!credential) throw new AppError("unauthorized", "Machine authentication required", 401);
+    if (!(JSON.parse(credential.scopes) as string[]).includes("read"))
+      throw new AppError("forbidden", "This request requires read access", 403);
+    if (
+      !workspace.one(
+        "SELECT 1 FROM machines WHERE id=? AND connected=1 AND active_credential_id=?",
+        credential.machine_id,
+        credential.id,
+      )
+    )
+      throw new AppError("machine_offline", "Connect this machine first", 409);
+    return credential.machine_id;
+  };
+  const transcriptMachine = (c: Context) => {
+    const machineId = connectedMachine(c);
     if (!workspace.mirror)
       throw new AppError("unavailable", "Transcript storage is not configured", 503);
     if (!transcriptHarnesses.includes(c.req.param("harness") ?? ""))
@@ -367,19 +382,38 @@ export function createApp(
         "Transcript sync is not enabled for this harness",
         404,
       );
-    if (!(JSON.parse(credential.scopes) as string[]).includes("read"))
-      throw new AppError("forbidden", "Transcript sync requires read access", 403);
-    if (
-      !workspace.one(
-        "SELECT 1 FROM machines WHERE id=? AND connected=1 AND active_credential_id=?",
-        credential.machine_id,
-        credential.id,
-      )
-    )
-      throw new AppError("machine_offline", "Connect this machine before syncing transcripts", 409);
-    rate(`transcripts:${credential.machine_id}`, 1200);
-    return credential.machine_id;
+    rate(`transcripts:${machineId}`, 1200);
+    return machineId;
   };
+  app.put("/api/tower/health", async (c) => {
+    const machineId = connectedMachine(c);
+    rate(`health:${machineId}`, 60);
+    const body = await c.req.text();
+    if (body.length > TOWER_HEALTH_MAX_BYTES)
+      throw new AppError("too_large", "Health reports are limited to 64 KiB", 413);
+    let parsed: ReturnType<typeof towerHealthSchema.safeParse>;
+    try {
+      parsed = towerHealthSchema.safeParse(JSON.parse(body));
+    } catch {
+      throw new AppError("invalid_health", "Send a JSON health report");
+    }
+    if (!parsed.success)
+      throw new AppError("invalid_health", "Invalid health report", 400, parsed.error.flatten());
+    const { reported_at: _reported, ...report } = parsed.data,
+      known = workspace.one<{ report: string }>(
+        "SELECT report FROM machine_health WHERE machine_id=?",
+        machineId,
+      ),
+      next = JSON.stringify(report);
+    workspace.run(
+      "INSERT INTO machine_health VALUES(?,?,?) ON CONFLICT(machine_id) DO UPDATE SET report=excluded.report,received_at=excluded.received_at",
+      machineId,
+      next,
+      workspace.now(),
+    );
+    if (known?.report !== next) workspace.onChange("machines");
+    return c.json({ accepted: true });
+  });
   app.get("/api/tower/transcripts/:harness", (c) => {
     const machineId = transcriptMachine(c),
       sessions = c.req.queries("session") ?? [];

@@ -18,7 +18,8 @@ const session = "11111111-2222-4333-8444-555555555555",
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "allgather-transcripts-test-")),
     db = openDatabase(":memory:"),
-    w = new Workspace(db, undefined, undefined, { dataDir: root }),
+    changes: string[][] = [],
+    w = new Workspace(db, undefined, (...topics) => changes.push(topics), { dataDir: root }),
     origin = "http://127.0.0.1:4390",
     app = createApp(w, new Auth(db, origin), new Updates()),
     owner = fixtureOwner(w);
@@ -61,6 +62,8 @@ function setup() {
     join(root, "transcripts", machines[machine]!.id, harness, path);
   return {
     w,
+    app,
+    changes,
     owner,
     machines,
     request,
@@ -447,6 +450,120 @@ test("files lost from disk are reported empty so Tower uploads them again", asyn
       generation: 0,
       offset: 8,
     });
+  } finally {
+    f.close();
+  }
+});
+
+test("a settled log gets a hash of all its bytes and state files get one at once", async () => {
+  const f = setup();
+  try {
+    f.w.transcriptIndex!.start();
+    const meta = `projects/-work-project/${session}/subagents/agent-a1.meta.json`,
+      files = async () =>
+        (await (await f.request("GET", `claude-code?session=${session}`)).json()).sessions[0]
+          .files as {
+          path: string;
+          length: number;
+          sha256: string;
+          content_sha256: string | null;
+          content_length: number;
+        }[],
+      whole = (text: string) => createHash("sha256").update(text).digest("hex"),
+      first = "x".repeat(5000);
+    await f.put(`claude-code/${log}`, "offset=0", first);
+    await f.put(`claude-code/${meta}`, "replace=1", '{"state":"done"}');
+    expect(await files()).toMatchObject([
+      { path: log, length: 5000, content_sha256: null, content_length: 0 },
+      { path: meta, content_sha256: whole('{"state":"done"}'), content_length: 16 },
+    ]);
+    await f.w.transcriptIndex!.flush();
+    expect((await files())[0]).toMatchObject({
+      sha256: whole(first.slice(0, 4096)),
+      content_sha256: whole(first),
+      content_length: 5000,
+    });
+    await f.put(`claude-code/${log}`, "offset=5000", "tail");
+    expect((await files())[0]).toMatchObject({
+      length: 5004,
+      content_sha256: whole(first),
+      content_length: 5000,
+    });
+    await f.w.transcriptIndex!.flush();
+    expect((await files())[0]).toMatchObject({
+      content_sha256: whole(`${first}tail`),
+      content_length: 5004,
+    });
+    f.w.transcriptIndex!.stop();
+    await f.put(`claude-code/${log}`, "offset=5004", "more");
+    f.w.transcriptIndex!.start();
+    await f.w.transcriptIndex!.flush();
+    expect((await files())[0]).toMatchObject({
+      content_sha256: whole(`${first}tailmore`),
+      content_length: 5008,
+    });
+  } finally {
+    f.w.transcriptIndex!.stop();
+    f.close();
+  }
+});
+
+test("a connected machine reports sync health that appears on its record", async () => {
+  const f = setup();
+  try {
+    const origin = "http://127.0.0.1:4390",
+      report = (body: unknown, key = f.machines[0]!.key) =>
+        f.app.request(`${origin}/api/tower/health`, {
+          method: "PUT",
+          headers: { authorization: `Bearer ${key}` },
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        }),
+      machine = () =>
+        (f.w.execute("machines_get", { machine_id: f.machines[0]!.id }, f.owner) as Machine)
+          .transcript_sync,
+      transcripts = {
+        state: "syncing",
+        tracked_files: 12,
+        pending_files: 2,
+        pending_bytes: 4096,
+        skipped_files: 0,
+        deleted_files: 1,
+        last_upload_at: 1796900000000,
+        last_verified_at: null,
+        issues: [
+          {
+            kind: "content_mismatch",
+            harness: "claude-code",
+            path: log,
+            detected_at: 1796900000000,
+            detail: "Local bytes differ from the uploaded copy",
+          },
+        ],
+      };
+    expect(machine()).toBeNull();
+    await f.put(`claude-code/${log}`, "offset=0", "one\n");
+    expect(machine()).toMatchObject({ files: 1, bytes: 4, report: null });
+    f.changes.length = 0;
+    expect((await report({ reported_at: 1796900001000, transcripts })).status).toBe(200);
+    expect(machine()).toMatchObject({ files: 1, report: transcripts });
+    expect(f.changes.flat()).toContain("machines");
+    f.changes.length = 0;
+    expect((await report({ reported_at: 1796900002000, transcripts })).status).toBe(200);
+    expect(f.changes.flat()).not.toContain("machines");
+    for (const invalid of [
+      "not json",
+      { reported_at: 1, transcripts: { ...transcripts, extra: true } },
+      { reported_at: 1, transcripts: { ...transcripts, issues: [{ kind: "Bad Kind" }] } },
+      { transcripts },
+    ])
+      expect((await report(invalid)).status).toBe(400);
+    expect((await report({ reported_at: 1, transcripts }, "wrong")).status).toBe(401);
+    f.w.run("UPDATE machines SET connected=0 WHERE id=?", f.machines[0]!.id);
+    expect((await report({ reported_at: 1, transcripts })).status).toBe(409);
+    expect(
+      (f.w.execute("machines_get", { machine_id: f.machines[1]!.id }, f.owner) as Machine)
+        .transcript_sync,
+    ).toBeNull();
   } finally {
     f.close();
   }

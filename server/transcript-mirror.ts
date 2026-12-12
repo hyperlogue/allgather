@@ -23,6 +23,8 @@ interface FileRow {
   kind: TranscriptFileKind;
   length: number;
   sha256: string | null;
+  content_sha256: string | null;
+  content_length: number;
   source_mtime: number | null;
   received_at: string;
   deleted_at: string | null;
@@ -85,6 +87,8 @@ export class TranscriptMirror {
             generation: row.generation,
             length: row.length,
             sha256: row.sha256,
+            content_sha256: row.content_sha256,
+            content_length: row.content_length,
             source_mtime: row.source_mtime,
             received_at: row.received_at,
             deleted: !!row.deleted_at,
@@ -121,7 +125,11 @@ export class TranscriptMirror {
     )) {
       const size = statSync(this.locate(row), { throwIfNoEntry: false })?.size ?? 0;
       if (size < row.length)
-        this.w.run("UPDATE transcript_files SET length=?,sha256=NULL WHERE id=?", size, row.id);
+        this.w.run(
+          "UPDATE transcript_files SET length=?,sha256=NULL,content_sha256=NULL,content_length=0 WHERE id=?",
+          size,
+          row.id,
+        );
     }
   }
   preview(session: string) {
@@ -150,7 +158,7 @@ export class TranscriptMirror {
       await this.exclusive(key, async () => {
         for (const row of rows) await rm(this.locate(row), { force: true });
         this.w.run(
-          "UPDATE transcript_files SET deleted_at=?,sha256=NULL WHERE id IN (SELECT value FROM json_each(?))",
+          "UPDATE transcript_files SET deleted_at=?,sha256=NULL,content_sha256=NULL,content_length=0 WHERE id IN (SELECT value FROM json_each(?))",
           this.w.now(),
           JSON.stringify(rows.map((row) => row.id)),
         );
@@ -158,6 +166,15 @@ export class TranscriptMirror {
         files += rows.length;
       });
     return files;
+  }
+  hashed(result: { file_id: string; length: number; sha256: string }) {
+    this.w.run(
+      "UPDATE transcript_files SET content_sha256=?,content_length=? WHERE id=? AND deleted_at IS NULL AND length>=?",
+      result.sha256,
+      result.length,
+      result.file_id,
+      result.length,
+    );
   }
   locate(row: Pick<FileRow, "machine_id" | "harness" | "path" | "generation">) {
     const latest = this.latest(row.machine_id, row.harness, row.path);
@@ -319,11 +336,10 @@ export class TranscriptMirror {
       await handle.close();
     }
     await rename(staged, path);
-    return this.record(
-      current ?? this.register(u, identity, 0),
-      u.bytes.length,
-      sha256(u.bytes),
-      u,
-    );
+    const row = current ?? this.register(u, identity, 0),
+      hash = sha256(u.bytes);
+    const receipt = this.record(row, u.bytes.length, hash, u);
+    this.hashed({ file_id: row.id, length: u.bytes.length, sha256: hash });
+    return receipt;
   }
 }

@@ -2018,6 +2018,34 @@ details.blocker-row > summary {
   padding-bottom: 0;
   font-size: var(--text-sm);
 }
+.transcript-message[data-current] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.transcript-message > header .status-chip {
+  align-self: center;
+}
+.transcript-hits {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-subtle);
+}
+.transcript-hits > h3 {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.transcript-hit-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .message-content {
   margin-top: var(--space-1);
   overflow-wrap: anywhere;

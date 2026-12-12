@@ -21,6 +21,7 @@ import { useLive } from "./live.ts";
 import { MachinePolicy } from "./machine-policy.tsx";
 import { scopeFilter, singleProject } from "./project-scope.ts";
 import { routeParams, updateRoute } from "./route.ts";
+import { SyncedTranscript, type TranscriptAnchor, TranscriptSearch } from "./synced-transcript.tsx";
 import { TowerPairing } from "./tower-enrollment.tsx";
 import { TranscriptStorage } from "./transcript-storage.tsx";
 import {
@@ -333,11 +334,13 @@ function RequestCard({
 function SessionDetail({
   session,
   machines,
+  anchor,
   changed,
   back,
 }: {
   session: AgentSession;
   machines: Machine[];
+  anchor: TranscriptAnchor | null;
   changed: () => void;
   back: () => void;
 }) {
@@ -348,6 +351,7 @@ function SessionDetail({
     [requests, setRequests] = useState<OwnerRequest[]>([]),
     [sources, setSources] = useState<Data[]>([]),
     [hasMore, setHasMore] = useState(false),
+    [streamChosen, setStreamChosen] = useState(false),
     [batch, setBatch] = useState(0),
     [prompt, setPrompt] = useState(() => sessionStorage.getItem("prompt:" + session.id) ?? ""),
     [assets, setAssets] = useState<Data[]>([]),
@@ -505,12 +509,14 @@ function SessionDetail({
       rendered.push({
         key: e.id,
         role,
-        at: e.received_at,
+        at: e.occurred_at ?? e.received_at,
         content: content ?? null,
         detail: content === undefined ? payload : undefined,
       });
   }
   rendered.sort((a, b) => a.at.localeCompare(b.at));
+  const mirrored = sources.filter((s) => s.kind === "native_mirror"),
+    synced = mirrored.length > 0 && (!rendered.length || !!anchor || !streamChosen);
   const live =
     !!runtime &&
     runtime.connected &&
@@ -554,10 +560,14 @@ function SessionDetail({
                   : session.identity_warnings?.some((w) => w.field === "execution")
                     ? "Multiple executions · Controls unavailable"
                     : session.observations?.some((o) => o.record)
-                      ? "Observed by Tower · Not managed"
-                      : sources.length
-                        ? "Stored history"
-                        : "Recorded activity · Not managed"}
+                      ? mirrored.length
+                        ? "Observed by Tower · Transcript synced"
+                        : "Observed by Tower · Not managed"
+                      : mirrored.length
+                        ? "Transcript synced"
+                        : sources.length
+                          ? "Stored history"
+                          : "Recorded activity · Not managed"}
               </span>
               <span>{session.agent_type}</span>
               {runtime && (
@@ -732,9 +742,16 @@ function SessionDetail({
           <div className="session-coverage">
             {sources.map((s) => (
               <small key={String(s.id)}>
-                {String(s.kind).replaceAll("_", " ")} · {String(s.coverage)} coverage
+                {s.kind === "native_mirror"
+                  ? `Synced from ${machines.find((m) => m.id === s.machine_id)?.name ?? "a machine"} · ${String(s.harness)} · ${String(s.files)} files · ${(Number(s.bytes) / 1048576).toFixed(1)} MiB${Number(s.decoded_bytes) < Number(s.bytes) ? " · indexing" : ""}`
+                  : `${String(s.kind).replaceAll("_", " ")} · ${String(s.coverage)} coverage`}
               </small>
             ))}
+            {mirrored.length > 0 && rendered.length > 0 && !anchor && (
+              <Button variant="quiet" onClick={() => setStreamChosen((chosen) => !chosen)}>
+                {streamChosen ? "Show synced transcript" : "Show captured stream"}
+              </Button>
+            )}
           </div>
         )}
         {requests
@@ -762,7 +779,8 @@ function SessionDetail({
               }}
             />
           ))}
-        <section className="transcript" aria-label="Session transcript">
+        {synced && <SyncedTranscript sessionId={session.id} anchor={anchor} />}
+        <section className="transcript" aria-label="Session transcript" hidden={synced}>
           {!rendered.length && (
             <p className="transcript-empty">No transcript events recorded yet.</p>
           )}
@@ -1092,6 +1110,7 @@ export function SessionsView({ scope, changed }: { scope: string[]; changed: () 
     [since, setSince] = useState(""),
     [until, setUntil] = useState(""),
     [selectedRecord, setSelectedRecord] = useState<AgentSession | null>(null),
+    [anchor, setAnchor] = useState<(TranscriptAnchor & { session: string }) | null>(null),
     [cursor, setCursor] = useState(0),
     [manage, setManage] = useState(false),
     [launch, setLaunch] = useState(false),
@@ -1183,6 +1202,7 @@ export function SessionsView({ scope, changed }: { scope: string[]; changed: () 
     };
   }, [selected, selectedRevision]);
   const selectSession = (id: string) => {
+    setAnchor(null);
     setSelected(id);
     updateRoute((route) => {
       if (id) route.set("session", id);
@@ -1333,6 +1353,19 @@ export function SessionsView({ scope, changed }: { scope: string[]; changed: () 
                   : "Declared agent runs and imported history appear here."}
               </p>
             )}
+            <TranscriptSearch
+              query={query}
+              filter={{
+                ...(project ? { project_id: project } : {}),
+                ...(machineFilter ? { machine_id: machineFilter } : {}),
+                ...(since ? { after: new Date(since).toISOString() } : {}),
+                ...(until ? { before: new Date(until).toISOString() } : {}),
+              }}
+              open={(hit) => {
+                selectSession(hit.session_id);
+                setAnchor({ session: hit.session_id, id: hit.entry_id, at: hit.at });
+              }}
+            />
           </div>
           {(cursor > 0 || page.next_cursor !== null) && (
             <div className="pagination">
@@ -1354,6 +1387,7 @@ export function SessionsView({ scope, changed }: { scope: string[]; changed: () 
               key={current.id}
               session={current}
               machines={machines}
+              anchor={anchor?.session === current.id ? anchor : null}
               changed={changed}
               back={() => selectSession("")}
             />

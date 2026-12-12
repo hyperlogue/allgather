@@ -22,21 +22,35 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
     port: 0,
     ownerUrl: "http://localhost:0",
   });
+  const home = join(root, "home");
   const env = {
-    ...process.env,
+    PATH: process.env.PATH,
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, "config"),
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_CACHE_HOME: join(home, "cache"),
+    ALLGATHER_OPERATOR_KIND: "user",
     ALLGATHER_URL: running.settings.ownerUrl,
     ALLGATHER_TOKEN: await fixtureApiToken(
       running.settings.ownerUrl,
       await fixtureLogin(join(root, "state"), running.settings.ownerUrl),
+      ["admin", "docs:publish"],
     ),
     ALLGATHER_CONFIG_DIR: join(root, "config"),
+  };
+  const publisher = {
+    ...env,
+    ALLGATHER_OPERATOR_KIND: "agent",
+    ALLGATHER_SESSION: "backup-publisher",
+    ALLGATHER_AGENT_TYPE: "fixture",
   };
   const invoke = async <T>(...args: string[]): Promise<T> => {
     const administration = ["backup", "restore"].includes(args[0]);
     if (args[0] === "backup") args.push("--data-dir", join(root, "state"));
     const entry = administration ? "server/cli.ts" : "cli/index.ts";
+    const publishing = args[0] === "doc" && ["create", "publish"].includes(args[1]);
     const p = Bun.spawn([process.execPath, "--no-env-file", entry, ...args, "--json"], {
-      env,
+      env: publishing ? publisher : env,
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -81,7 +95,15 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
       "--body",
       "Working change",
     );
-    const finished = await invoke<Task>("task", "resolve", task.id, "--session", "agent-example");
+    const finished = await invoke<Task>(
+      "task",
+      "resolve",
+      task.id,
+      "--operator-kind",
+      "agent",
+      "--session",
+      "agent-example",
+    );
     expect(finished.is_done).toBe(true);
     const input = join(root, "repo-input.json");
     writeFileSync(
@@ -176,6 +198,8 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
       task.id,
       "--body",
       "Closed task note",
+      "--operator-kind",
+      "agent",
       "--operator-name",
       "Reviewer",
     );

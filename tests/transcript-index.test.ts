@@ -396,10 +396,13 @@ function setup() {
     credential.id,
     machine.id,
   );
-  const put = async (path: string, query: string, body: string) => {
+  const put = async (path: string, query: string, body: string, modified?: string) => {
     const response = await app.request(`${origin}/api/tower/transcripts/${path}?${query}`, {
       method: "PUT",
-      headers: { authorization: `Bearer ${credential.access_key}` },
+      headers: {
+        authorization: `Bearer ${credential.access_key}`,
+        ...(modified ? { "x-source-mtime": String(Date.parse(modified)) } : {}),
+      },
       body,
     });
     expect(response.status).toBe(200);
@@ -480,6 +483,7 @@ test("uploads are decoded as complete lines arrive and become searchable", async
       `claude-code/projects/-work-project/${session}/tool-results/abc123.txt`,
       "offset=0",
       "the full ripgrep trace",
+      "2026-12-10T15:16:09.500Z",
     );
     await f.index.flush();
     const entries = f.entries();
@@ -515,7 +519,16 @@ test("uploads are decoded as complete lines arrive and become searchable", async
     expect(f.w.sessions.get(stored.session_id)).toMatchObject({
       label: "Flaky checkout test",
       project_ids: [project.id],
+      created_at: "2026-12-10T15:16:06.032Z",
+      updated_at: "2026-12-10T16:00:01.000Z",
     });
+    expect(
+      (
+        f.w.execute("sessions_search", { machine_id: f.machine.id }, f.owner) as {
+          items: { id: string }[];
+        }
+      ).items.map((item) => item.id),
+    ).toEqual([stored.session_id]);
     expect(f.changes.flat()).toContain(`transcript:${stored.session_id}`);
     await f.put(`claude-code/${claudeLog}`, "offset=0", body);
     await f.index.flush();

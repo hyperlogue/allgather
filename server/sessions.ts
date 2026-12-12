@@ -206,20 +206,53 @@ export class Sessions {
     });
     return session;
   }
-  describe(session: string, machine: string, found: { label: string | null; cwd: string | null }) {
-    const known = this.w.one<{ label: string | null; projects: number }>(
-      "SELECT label,(SELECT COUNT(*) FROM session_projects p WHERE p.session_id=s.id) projects FROM agent_sessions s WHERE id=?",
+  describe(
+    session: string,
+    machine: string,
+    found: {
+      label: string | null;
+      cwd: string | null;
+      first_at: string | null;
+      last_at: string | null;
+    },
+  ) {
+    const known = this.w.one<{
+      label: string | null;
+      projects: number;
+      created_at: string;
+      updated_at: string;
+      tracked: number;
+    }>(
+      `SELECT label,created_at,updated_at,(SELECT COUNT(*) FROM session_projects p WHERE p.session_id=s.id) projects,
+         (EXISTS(SELECT 1 FROM session_runtimes r WHERE r.session_id=s.id) OR EXISTS(SELECT 1 FROM session_tower_links l WHERE l.session_id=s.id)) tracked
+       FROM agent_sessions s WHERE id=?`,
       session,
     );
     if (!known) return;
     const label = known.label ? null : found.label,
-      project = known.projects || !found.cwd ? null : this.directoryProject(machine, found.cwd);
-    if (label || project)
+      project = known.projects || !found.cwd ? null : this.directoryProject(machine, found.cwd),
+      created = found.first_at && found.first_at < known.created_at ? found.first_at : null,
+      updated =
+        found.last_at &&
+        !known.tracked &&
+        (label ||
+          project ||
+          Math.abs(Date.parse(known.updated_at) - Date.parse(found.last_at)) >= 60000)
+          ? found.last_at
+          : null;
+    if (label || project || created || updated)
       this.w.recordSessionObservation(machine, () => {
-        this.identity.enrich(session, {
-          ...(label ? { label } : {}),
-          ...(project ? { project_id: project } : {}),
-        });
+        if (label || project)
+          this.identity.enrich(session, {
+            ...(label ? { label } : {}),
+            ...(project ? { project_id: project } : {}),
+          });
+        this.w.run(
+          "UPDATE agent_sessions SET created_at=COALESCE(?,created_at),updated_at=COALESCE(?,updated_at) WHERE id=?",
+          created,
+          updated,
+          session,
+        );
         return { session_id: session };
       });
   }
@@ -294,7 +327,7 @@ export class Sessions {
       );
     if (a.machine_id)
       filter(
-        "EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links) r JOIN session_members sm ON sm.member_id=r.session_id WHERE sm.session_id=s.id AND r.machine_id=?)",
+        "EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links UNION SELECT session_id,machine_id FROM transcript_files) r JOIN session_members sm ON sm.member_id=r.session_id WHERE sm.session_id=s.id AND r.machine_id=?)",
         String(a.machine_id),
       );
     if (a.since) filter("s.created_at>=?", String(a.since));

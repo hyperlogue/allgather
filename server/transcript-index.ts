@@ -14,6 +14,7 @@ import {
 import { sessionTopic, transcriptTopic } from "./change-topics.ts";
 import {
   type DecodeResult,
+  type DecodeSpan,
   type DecodeState,
   openTranscriptIndex,
   type TranscriptEntryRow,
@@ -492,9 +493,17 @@ export class TranscriptIndex {
   }
   private decoded(file: IndexedFile, result: DecodeResult) {
     try {
+      const session = this.w.sessions.canonicalId(file.session_id),
+        span = this.db
+          .query<DecodeSpan, [string]>(
+            "SELECT MIN(first_at) first_at,MAX(last_at) last_at FROM transcript_decode WHERE file_id IN (SELECT value FROM json_each(?))",
+          )
+          .get(listed(this.files(session).map((stored) => stored.id)));
       this.w.sessions.describe(file.session_id, file.machine_id, {
         label: result.title,
         cwd: file.cwd ?? result.cwd,
+        first_at: span?.first_at ?? null,
+        last_at: span?.last_at ?? null,
       });
     } catch (error) {
       console.error(

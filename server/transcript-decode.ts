@@ -59,6 +59,10 @@ export interface DecodeResult {
   title: string | null;
   cwd: string | null;
 }
+export interface DecodeSpan {
+  first_at: string | null;
+  last_at: string | null;
+}
 
 export function openTranscriptIndex(path: string) {
   const db = new Database(path, { create: true, strict: true });

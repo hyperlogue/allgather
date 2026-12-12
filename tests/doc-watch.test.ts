@@ -111,7 +111,9 @@ test("replacing a sessionless watch preserves explicit and fallback agent regist
     f.w.docs!.watches.current(id)?.finish({ result: "cancelled" });
     expect(await secondResult).toContain('"result":"cancelled"');
     expect(f.w.docs!.conversations.hasPending(id)).toBe(true);
-    expect(f.w.docs!.notifications.selected(id, "fallback")?.subscription.id).toBe(fallback.id);
+    expect(
+      f.w.docs!.notifications.selected(id, f.w.sessions.resolve("fallback"))?.subscription.id,
+    ).toBe(fallback.id);
     expect(f.w.all("SELECT * FROM audit_operations WHERE operation='doc_watch'").length).toBe(2);
   } finally {
     f.close();
@@ -204,10 +206,9 @@ test("sessionless watches use owner attribution while session watches retain the
         }),
       );
       const events = await response.text();
+      const sessionId = session ? f.w.sessions.resolve(session) : null;
       expect(events).toContain(
-        JSON.stringify(
-          session ? { role: "agent", sessionId: session } : { role: "human", sessionId: null },
-        ),
+        JSON.stringify(session ? { role: "agent", sessionId } : { role: "human", sessionId }),
       );
       const audit = f.w.one<{
         operator_id: string;
@@ -218,7 +219,7 @@ test("sessionless watches use owner attribution while session watches retain the
       );
       expect(audit).toMatchObject({
         operator_kind: session ? "agent" : "user",
-        session_id: session ?? null,
+        session_id: sessionId,
       });
       if (!session) expect(audit?.operator_id).toBe("operator-owner");
     }

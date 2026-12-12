@@ -248,17 +248,15 @@ test("CLI mutations, upstream configuration, and backup restore preserve work", 
     await expect(invoke("task", "next")).rejects.toThrow("Unknown operation");
     expect((await invoke<unknown[]>("task", "labels")).length).toBeGreaterThan(0);
     expect((await invoke<Page<unknown>>("session", "list")).total).toBeGreaterThan(0);
-    const declared = await invoke<{ id: string; label: string; agent_type: string }>(
-      "session",
-      "declare",
-      "cli-history",
-      "--harness",
-      "fixture",
-      "--label",
-      "Imported session",
-    );
+    const declared = await invoke<{
+      id: string;
+      aliases: string[];
+      label: string;
+      agent_type: string;
+    }>("session", "declare", "cli-history", "--harness", "fixture", "--label", "Imported session");
+    expect(declared.id).toMatch(/^s_[0-9a-f]{16}$/);
     expect(declared).toMatchObject({
-      id: "cli-history",
+      aliases: ["cli-history"],
       label: "Imported session",
       agent_type: "fixture",
     });

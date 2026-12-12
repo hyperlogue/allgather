@@ -53,7 +53,7 @@ test("version 15 repository memberships migrate without inventing project prefix
       CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,description TEXT NOT NULL DEFAULT '',body TEXT NOT NULL DEFAULT '',created_at TEXT,slug TEXT,task_sequence INTEGER DEFAULT 0);
       CREATE TABLE repositories(id TEXT PRIMARY KEY,name TEXT,upstream_url TEXT,url_aliases TEXT);
       CREATE TABLE machines(id TEXT PRIMARY KEY);
-      CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT);
+      CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT,scopes TEXT NOT NULL DEFAULT '["read","send"]');
       CREATE TABLE agent_sessions(id TEXT PRIMARY KEY);
       CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,protocol TEXT NOT NULL DEFAULT 'terminal',controls TEXT,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE session_commands(id TEXT PRIMARY KEY,runtime_id TEXT,state TEXT,payload TEXT,result TEXT,updated_at TEXT);
@@ -260,7 +260,7 @@ test("version 18 retires only undispatched takeover replacements and preserves e
     db.exec(`
       CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,description TEXT NOT NULL DEFAULT '',body TEXT NOT NULL DEFAULT '',created_at TEXT);
       CREATE TABLE machines(id TEXT PRIMARY KEY);
-      CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT);
+      CREATE TABLE tower_credentials(id TEXT PRIMARY KEY,revoked_at TEXT,scopes TEXT NOT NULL DEFAULT '["read","send"]');
       CREATE TABLE agent_sessions(id TEXT PRIMARY KEY);
       CREATE TABLE session_runtimes(id TEXT PRIMARY KEY,protocol TEXT NOT NULL DEFAULT 'terminal',controls TEXT,state TEXT,fenced INTEGER,connected INTEGER,termination TEXT,takeover_at TEXT,protocol_version TEXT,capabilities TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE session_commands(id TEXT PRIMARY KEY,runtime_id TEXT REFERENCES session_runtimes(id),state TEXT,payload TEXT,result TEXT,updated_at TEXT);

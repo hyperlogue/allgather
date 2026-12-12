@@ -1,4 +1,41 @@
+export const docCreateHelp = `allgather doc create — add a document to the library
+
+Upload a finished HTML page
+  Put index.html and its assets in ./review. Use relative links.
+  The whole directory is uploaded. Include only files you want to share.
+
+  allgather doc create --kind html --root ./review \\
+    --title Review --project Tento --json
+
+  Replace Tento with your project. Uploads require an agent session with
+  docs:contribute and docs:publish access. The CLI detects the current session.
+
+Choose a project
+  --project accepts an ID, exact name or slug. An ID takes precedence.
+  Names and slugs ignore case. Quote names with spaces. If several match,
+  rerun with one of the returned IDs.
+  --task ID links the document to a task. Without --project, the document
+  inherits the task's project or goes to Unassigned if you omit --task too.
+
+Use the upload result
+  url               Share this link with the reviewer.
+  id                Document ID to reuse for revisions.
+  publication.seq   Published version number, starting at 1.
+
+  To publish a revision, replace ID with id and N with publication.seq.
+  allgather doc publish ID --root ./review --expected-seq N --json
+  Each subsequent publish returns the new version in seq.
+
+Other options
+  --request-review creates a review task for the owner. Add --summary TEXT
+  to tell them what to check.
+  --kind files --root DIR uploads a file set. --kind diff --patch FILE
+  uploads a patch. Omit capture flags to create an empty document.
+  For an editable Page, run allgather doc create --kind page --title Review.
+  For authoring help, run allgather doc guide html (or use files or diff).`;
+
 const workflow = `Allgather Library workflow
+For a prepared upload, run allgather doc create --help.
 Create and publish: allgather doc create --kind files --root ./prepared --title Review
 Metadata-only: allgather doc create --kind files --title Review
 Update: allgather doc publish ID --root ./prepared --expected-seq N --key KEY

@@ -33,7 +33,8 @@ function fixture(overrides: Record<string, string | undefined> = {}) {
     ...overrides,
   };
   const invoke = async (entry: string, ...args: string[]) => {
-    const child = Bun.spawn([process.execPath, "--no-env-file", entry, ...args, "--json"], {
+    if (entry === "server/cli.ts") args.push("--json");
+    const child = Bun.spawn([process.execPath, "--no-env-file", entry, ...args], {
       env,
       stdout: "pipe",
       stderr: "pipe",
@@ -53,6 +54,38 @@ function fixture(overrides: Record<string, string | undefined> = {}) {
   return { root, state, env, invoke, command };
 }
 
+test("people and agents can discover upload help before login or session detection", async () => {
+  const f = fixture({
+    CODEX_THREAD_ID: "codex-example",
+    CLAUDE_CODE_SESSION_ID: "claude-example",
+  });
+  try {
+    const read = async (...args: string[]) => {
+      const result = await f.invoke("cli/index.ts", ...args);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+      return result.stdout;
+    };
+    const welcome = await read();
+    expect(welcome).toContain("allgather login");
+    expect(welcome).toContain("allgather task ready");
+    expect(welcome).toContain("allgather guide");
+    expect(welcome).toContain("allgather help");
+    expect(welcome).not.toContain("api OPERATION");
+    for (const entry of [welcome, await read("guide")])
+      expect(entry).toContain("allgather doc create --help");
+    const upload = await read("doc", "create", "--help");
+    for (const term of ["index.html", "--project Tento", "slug", "url", "id", "publication.seq"])
+      expect(upload).toContain(term);
+    expect(await read("help", "doc", "create")).toBe(upload);
+    expect(await read("--help")).toContain("api OPERATION");
+    expect(await read("doc", "guide", "html")).toContain("index.html");
+    expect(existsSync(join(f.root, "config"))).toBe(false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("client guide is offline and hostname login normalization is explicit", async () => {
   const f = fixture();
   try {
@@ -63,9 +96,10 @@ test("client guide is offline and hostname login normalization is explicit", asy
     expect(() => baseUrl("http://allgather.example")).toThrow("HTTPS");
     expect(() => baseUrl("https://allgather.example/path")).toThrow("origin");
     expect(() => baseUrl("https://user:secret@allgather.example")).toThrow("origin");
-    const guide = await f.invoke("cli/index.ts", "guide");
+    const guide = await f.invoke("cli/index.ts", "guide", "--json");
     expect(guide.code).toBe(0);
     expect(JSON.parse(guide.stdout).workflow).toContain("context");
+    expect(JSON.parse(guide.stdout).guidance.join("\n")).toContain("allgather doc create --help");
     expect(existsSync(join(f.root, "config"))).toBe(false);
     const help = await f.invoke("cli/index.ts", "help");
     for (const command of ["key", "keys", "revoke-key"]) {

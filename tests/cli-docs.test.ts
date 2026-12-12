@@ -73,8 +73,15 @@ async function harness() {
     expect(result.code).toBe(0);
     return result.json();
   };
+  const project = (name: string, slug: string) =>
+    running.workspace.execute(
+      "projects_create",
+      { name, slug, operation_key: slug },
+      { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] },
+    ) as { id: string };
   return {
     root,
+    project,
     capture,
     png,
     running,
@@ -98,14 +105,40 @@ const withHarness =
   };
 
 test(
+  "the HTML example in doc create help publishes a shareable first version",
+  withHarness(async ({ root, running, project, invoke, ok }) => {
+    const tento = project("Tento", "TN");
+    mkdirSync(join(root, "review"));
+    writeFileSync(join(root, "review", "index.html"), "<h1>Ready for review</h1>");
+    const help = await invoke(["create", "--help"]);
+    const example = help.out
+      .toString()
+      .replaceAll("\\\n", "")
+      .match(/allgather doc (create --kind html .*)/);
+    if (!example) throw new Error("Missing HTML upload example");
+    const created = await ok(...example[1].trim().split(/\s+/));
+    expect(created.projectId).toBe(tento.id);
+    expect(created.url).toBe(`${running.settings.ownerUrl}/?view=library&doc=${created.id}`);
+    expect(created.publication.seq).toBe(1);
+    expect(await ok("versions", created.id, "--json")).toMatchObject([{ seq: 1 }]);
+    writeFileSync(join(root, "review", "index.html"), "<h1>Revised</h1>");
+    const revised = await ok(
+      "publish",
+      created.id,
+      "--root",
+      "./review",
+      "--expected-seq",
+      "1",
+      "--json",
+    );
+    expect(revised.seq).toBe(2);
+    expect(revised.url).toBe(created.url);
+  }),
+);
+
+test(
   "doc create selects one project by name or slug and reports only exact matches",
-  withHarness(async ({ running, invoke, ok }) => {
-    const project = (name: string, slug: string) =>
-      running.workspace.execute(
-        "projects_create",
-        { name, slug, operation_key: slug },
-        { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] },
-      ) as { id: string };
+  withHarness(async ({ project, invoke, ok }) => {
     const first = project("Tento", "TEN");
     project("Tento Mobile", "MOBILE");
     const args = ["create", "--kind", "html", "--project"];

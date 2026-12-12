@@ -21,7 +21,6 @@ import { captureFiles } from "./capture.ts";
 import { captureGitCommit, captureGitDiff, captureGitFiles } from "./capture-git.ts";
 import type { Client } from "./client.ts";
 import { downloadDoc } from "./doc-download.ts";
-import { docGuide } from "./doc-guide.ts";
 import { downloadCommentImages, readAttachmentFiles } from "./doc-images.ts";
 import { docTarget, type DocFlags as Flags, metadata, validateDocOptions } from "./doc-options.ts";
 import { stageLargeFiles } from "./doc-upload.ts";
@@ -50,10 +49,6 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
   if (stdinInputs.length > 1) throw new Error("Only one input can read stdin");
   if (stdinInputs.length && stdinText.includes(stdinInputs[0]))
     f = { ...f, [stdinInputs[0]]: readText("-") };
-  if (verb === "guide") {
-    console.log(f.json ? JSON.stringify({ guide: docGuide(id) }) : docGuide(id));
-    return;
-  }
   const print = (v: unknown) => console.log(typeof v === "string" ? v : JSON.stringify(v));
   const report = <T>(value: T, line: (value: T) => string) => {
     print(f.json ? value : line(value));

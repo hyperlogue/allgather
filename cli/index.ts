@@ -12,12 +12,54 @@ import {
 import { PROJECT_ICON_MAX_BYTES } from "../shared/project-icon.ts";
 import { parse } from "./args.ts";
 import { Client } from "./client.ts";
+import { docCreateHelp, docGuide } from "./doc-guide.ts";
+import { validateDocOptions } from "./doc-options.ts";
 import { login } from "./login.ts";
 import { currentOperator } from "./operator.ts";
 
+const welcome = `Allgather — track work and review documents with your agents
+
+First time? Run allgather login and follow the approval link.
+
+Work with tasks
+  See what's ready         allgather task ready
+  Find a task              allgather task search "login"
+  Read the discussion      allgather task context ID
+  Add a task               allgather task create --title "Fix login"
+
+Use the library
+  Browse documents         allgather doc list
+  Read feedback            allgather doc comments ID
+  Create or upload         allgather doc create --help
+
+Use a task or document ID from the results in place of ID.
+Run allgather help for all commands or allgather guide for agent workflows.`;
+
+const workflow = "ready → context → comment/update → resolve";
+const libraryGuide = [
+  "Upload HTML, files or a diff, or create a Page → allgather doc create --help",
+  "Author an HTML page → allgather doc guide html",
+  "Collect choices on a page → allgather doc guide page-utility",
+  "Publish a revision or respond to feedback → allgather doc guide",
+];
+const taskGuide = [
+  "Find work → allgather task ready --unassigned or allgather task search QUERY",
+  "Filter by --project ID. For assigned work, use --assignee owner, session:ID or role:ID.",
+  "Before starting → allgather task context ID for comments, blockers and guards",
+  "Record evidence → allgather task comment ID --body-file FILE",
+  "For handoff, pass --expected-revision and --expected-log-sequence from context.",
+  "Use allgather task resolve ID only when the requested work is complete.",
+];
+const commonGuide = [
+  "Use --json for structured output and --body-file for multiline text.",
+  "Retry uncertain writes with the same --key, input and revision guards.",
+  "On login_required, ask the owner to run allgather login HOSTNAME.",
+  "Run allgather help for the full command list.",
+];
+
 export const HELP = `allgather — one work record for tasks, sessions, and evidence
 
-  guide
+  guide                              Agent workflows
   login [HOSTNAME_OR_URL] [--force] [--tower | --no-tower | --tower-only] [--code-stdin]
   project list | create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
@@ -53,7 +95,8 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   repo match ID [--path FILE ...]
   history search [QUERY] | show --repository ID --commit SHA
   history summary [--project ID] [--days 30] [--timezone UTC] | storage get
-  doc create --kind page|files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID] [--task ID] [--request-review]
+  doc create --help                  Upload example, project selection and results
+  doc create --kind page|files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID|NAME|SLUG] [--task ID] [--request-review]
   doc publish ID --root DIR [--path PATH ...] [--ref REF] [--expected-seq N] [--request-review]
   doc publish ID --patch FILE | --commit SHA | --base REF [--head WORKING|STAGED|REF]
   doc list | search QUERY | show ID | versions ID | edit ID [--title TEXT] [--input FILE]
@@ -110,31 +153,41 @@ export async function main(argv = process.argv.slice(2)) {
   const string = (key: string) => (typeof f[key] === "string" ? (f[key] as string) : undefined);
   const print = (value: unknown) =>
     console.log(JSON.stringify(value, null, f.json ? undefined : 2));
-  if (!p.length || f.help || p[0] === "help") {
-    console.log(HELP);
+  if (!argv.length) {
+    console.log(welcome);
+    return;
+  }
+  const command = p[0] === "help" ? p.slice(1) : p;
+  const docCreate = command[0] === "doc" && command[1] === "create";
+  if (!p.length || f.help || p[0] === "help" || p[0] === "-h" || (docCreate && p[2] === "-h")) {
+    console.log(docCreate ? docCreateHelp : HELP);
+    return;
+  }
+  if (p[0] === "doc" && p[1] === "guide") {
+    validateDocOptions("guide", p, f);
+    const content = docGuide(p[2]);
+    if (f.json) print({ guide: content });
+    else console.log(content);
     return;
   }
   if (p[0] === "guide") {
     if (p.length > 1 || Object.keys(f).some((key) => key !== "json"))
       throw new Error("Use allgather guide without a project; task ready --project selects work.");
-    const guide = {
-      workflow: "ready → context → comment/update → resolve",
-      guidance: [
-        "Log in with allgather login <hostname-or-url>.",
-        "Open the approval link it prints as the owner, choose permissions, and paste the approval code.",
-        "Use task ready --project PROJECT --unassigned, or filter with --assignee session:ID / role:ID / owner. Read task context TASK before starting work.",
-        "Assign work with task update TASK --assignee session:ID or role:ID. Keep work and evidence current.",
-        "Use task resolve only when the requested work is complete.",
-        "Keep the same --key, input, and revision guards when retrying an uncertain write.",
-        "A handoff needs both --expected-revision and --expected-log-sequence from task context.",
-        "Use --json for structured output and --body-file for multiline text.",
-        "Operator names and roles describe attribution; they do not grant permissions.",
-        "Use allgather help for commands; api OPERATION --input FILE accepts shared operations.",
-      ],
-    };
-    if (f.json) print(guide);
+    if (f.json) print({ workflow, guidance: [...libraryGuide, ...taskGuide, ...commonGuide] });
     else
-      console.log(["Allgather agent guide", "", guide.workflow, "", ...guide.guidance].join("\n"));
+      console.log(
+        [
+          "Allgather agent guide",
+          "",
+          "Library",
+          ...libraryGuide,
+          "",
+          `Tasks · ${workflow}`,
+          ...taskGuide,
+          "",
+          ...commonGuide,
+        ].join("\n"),
+      );
     return;
   }
   if (["server", "auth", "backup", "restore"].includes(p[0]))

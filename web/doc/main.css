@@ -109,10 +109,10 @@ body,
 /* The user font-size setting scales the whole UI: Tailwind's text AND spacing
    utilities are rem-based (relative to <html>), so driving the root font-size
    zooms everything proportionally. Applying it to `body` had no effect — the
-   rem utilities ignore body and read the root. Neutral base is 16px (the size
-   Tailwind's scale is calibrated for); the default below is 2px larger. */
+   rem utilities ignore body and read the root. The default sizes text-sm at
+   17px. */
 html {
-  font-size: var(--r3-font-size, 18px);
+  font-size: var(--r3-font-size, calc(17px / 0.875));
 }
 body {
   margin: 0;

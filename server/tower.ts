@@ -26,6 +26,7 @@ import {
   stateDeltaSchemaFor,
   statusCheckoutIdSchema,
 } from "../shared/tower-sync.ts";
+import { TRANSCRIPT_SYNC_CAPABILITY } from "../shared/transcript-files.ts";
 import { AcpClient } from "./acp-client.ts";
 import {
   machineSessionTopics,
@@ -447,6 +448,7 @@ export class Tower {
             ? [...new Set([...managedCapabilities, ...terminalCapabilities])]
             : []),
           ...catalogCapabilities,
+          ...(this.w.mirror ? [TRANSCRIPT_SYNC_CAPABILITY] : []),
         ],
       },
     });

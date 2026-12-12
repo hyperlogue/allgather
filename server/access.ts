@@ -173,7 +173,7 @@ export class Access {
     const machine = this.machineSql("gr.machine_id"),
       canonical = `COALESCE(${alias}.merged_into,${alias}.id)`;
     return {
-      sql: `NOT EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links) gr JOIN session_members sm ON sm.member_id=gr.session_id WHERE sm.session_id=${canonical} AND NOT (${machine.sql}))`,
+      sql: `NOT EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links UNION SELECT session_id,machine_id FROM transcript_files) gr JOIN session_members sm ON sm.member_id=gr.session_id WHERE sm.session_id=${canonical} AND NOT (${machine.sql}))`,
       args: machine.args,
     };
   }

@@ -46,7 +46,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 58;
+export const SCHEMA_VERSION = 59;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -430,6 +430,20 @@ function initializeDatabase(db: Database, path: string) {
     ).immediate();
   if (version < 57) migrateDocScopes(db);
   if (version < 58) migrateDocNames(db);
+  if (version < 59)
+    db.transaction(() =>
+      db.exec(`
+    CREATE TABLE IF NOT EXISTS transcript_files(id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machines(id),
+      harness TEXT NOT NULL, path TEXT NOT NULL, generation INTEGER NOT NULL,
+      session_id TEXT NOT NULL REFERENCES agent_sessions(id), native_session_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('log','state')), length INTEGER NOT NULL DEFAULT 0, sha256 TEXT,
+      source_mtime INTEGER, cwd TEXT, created_at TEXT NOT NULL, received_at TEXT NOT NULL, deleted_at TEXT,
+      UNIQUE(machine_id,harness,path,generation));
+    CREATE INDEX IF NOT EXISTS transcript_files_session ON transcript_files(session_id);
+    CREATE INDEX IF NOT EXISTS transcript_files_native ON transcript_files(machine_id,harness,native_session_id);
+    PRAGMA user_version=59;
+  `),
+    ).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

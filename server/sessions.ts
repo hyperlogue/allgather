@@ -190,6 +190,22 @@ export class Sessions {
       return { session_id: canonical };
     });
   }
+  native(machine: string, harness: string, native: string) {
+    const provider = sessionProvider(harness);
+    if (!provider) throw new AppError("unsupported_harness", "Unknown session harness");
+    const known = this.w.one<{ session_id: string }>(
+      "SELECT session_id FROM session_identities WHERE provider=? AND native_id=?",
+      provider,
+      native,
+    );
+    if (known) return known.session_id;
+    let session = "";
+    this.w.recordSessionObservation(machine, () => {
+      session = this.identity.register(this.ensure(newSessionId(), harness).id, provider, native);
+      return { session_id: session };
+    });
+    return session;
+  }
   private checkoutProject(machine: string, checkout: unknown) {
     if (typeof checkout !== "string") return null;
     const projects = this.w.all<{ project_id: string }>(

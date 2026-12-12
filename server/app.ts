@@ -1,9 +1,18 @@
+import { promisify } from "node:util";
+import { zstdDecompress } from "node:zlib";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
 import { documentIdPattern } from "../shared/library.ts";
 import { type LiveChange, type LiveTopic, liveChangeTopicLimit } from "../shared/live-topics.ts";
+import {
+  nativeSessionIdPattern,
+  TRANSCRIPT_CHUNK_DECODED_MAX_BYTES,
+  TRANSCRIPT_CHUNK_MAX_BYTES,
+  TRANSCRIPT_STATUS_MAX_SESSIONS,
+  transcriptHarnesses,
+} from "../shared/transcript-files.ts";
 import { approvalWait } from "./approvals.ts";
 import type { Auth } from "./auth.ts";
 import { hashBytes } from "./blobs.ts";
@@ -336,6 +345,90 @@ export function createApp(
     const result = enrollment.revokeInvitation(c.req.param("id"), browserOwner(c.req.raw));
     workspace.onChange("access", "machines");
     return c.json(result);
+  });
+  const decodeCwd = (value: string) => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      throw new AppError("invalid_transcript_upload", "Invalid source metadata");
+    }
+  };
+  const transcriptMachine = (c: Context) => {
+    const authorization = c.req.header("authorization"),
+      credential = workspace.executions.authenticate(
+        authorization?.startsWith("Bearer ") ? authorization.slice(7) : "",
+      );
+    if (!credential) throw new AppError("unauthorized", "Machine authentication required", 401);
+    if (!workspace.mirror)
+      throw new AppError("unavailable", "Transcript storage is not configured", 503);
+    if (!transcriptHarnesses.includes(c.req.param("harness") ?? ""))
+      throw new AppError(
+        "unsupported_harness",
+        "Transcript sync is not enabled for this harness",
+        404,
+      );
+    if (!(JSON.parse(credential.scopes) as string[]).includes("read"))
+      throw new AppError("forbidden", "Transcript sync requires read access", 403);
+    if (
+      !workspace.one(
+        "SELECT 1 FROM machines WHERE id=? AND connected=1 AND active_credential_id=?",
+        credential.machine_id,
+        credential.id,
+      )
+    )
+      throw new AppError("machine_offline", "Connect this machine before syncing transcripts", 409);
+    rate(`transcripts:${credential.machine_id}`, 1200);
+    return credential.machine_id;
+  };
+  app.get("/api/tower/transcripts/:harness", (c) => {
+    const machineId = transcriptMachine(c),
+      sessions = c.req.queries("session") ?? [];
+    if (
+      !sessions.length ||
+      sessions.length > TRANSCRIPT_STATUS_MAX_SESSIONS ||
+      new Set(sessions).size !== sessions.length ||
+      sessions.some((session) => !nativeSessionIdPattern.test(session))
+    )
+      throw new AppError("invalid_sessions", "Name 1 to 200 distinct native session IDs");
+    return c.json(workspace.mirror!.status(machineId, c.req.param("harness"), sessions));
+  });
+  app.put("/api/tower/transcripts/:harness/:path{.+}", async (c) => {
+    const machineId = transcriptMachine(c),
+      number = (value: string | undefined, digits: number) =>
+        value !== undefined && new RegExp(`^\\d{1,${digits}}$`).test(value) ? Number(value) : null,
+      replace = c.req.query("replace") === "1",
+      offset = number(c.req.query("offset"), 15),
+      generation = number(c.req.query("generation") ?? "0", 9),
+      mtime = c.req.header("x-source-mtime"),
+      cwd = c.req.header("x-session-cwd");
+    if (replace === (offset !== null) || generation === null)
+      throw new AppError("invalid_transcript_upload", "Give generation and offset, or replace=1");
+    if ((mtime !== undefined && number(mtime, 15) === null) || (cwd && cwd.length > 12288))
+      throw new AppError("invalid_transcript_upload", "Invalid source metadata");
+    let bytes: Uint8Array = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length > TRANSCRIPT_CHUNK_MAX_BYTES)
+      throw new AppError("too_large", "Transcript chunks are limited to 8 MiB", 413);
+    const encoding = c.req.header("content-encoding");
+    if (encoding === "zstd")
+      bytes = await promisify(zstdDecompress)(bytes, {
+        maxOutputLength: TRANSCRIPT_CHUNK_DECODED_MAX_BYTES,
+      }).catch(() => {
+        throw new AppError("invalid_encoding", "Send a zstd frame of at most 16 MiB decoded");
+      });
+    else if (encoding && encoding !== "identity")
+      throw new AppError("invalid_encoding", "Unsupported content encoding", 415);
+    return c.json(
+      await workspace.mirror!.upload({
+        machineId,
+        harness: c.req.param("harness"),
+        path: c.req.param("path"),
+        generation,
+        offset: replace ? null : offset,
+        bytes,
+        sourceMtime: mtime === undefined ? null : Number(mtime),
+        cwd: cwd ? decodeCwd(cwd) : null,
+      }),
+    );
   });
   app.get("/api/tower/assets/:id", async (c) => {
     const authorization = c.req.header("authorization"),

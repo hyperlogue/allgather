@@ -298,6 +298,17 @@ try {
     `document.querySelector('.machine-issues li')?.textContent.includes('content mismatch') && document.querySelector('.machine-issues li').textContent.includes('Local bytes differ')`,
   );
   await shot("machine-health");
+  if (await b.evaluate(`document.querySelector('.machine-list').textContent.includes('reported ')`))
+    throw new Error("A fresh health report was marked stale");
+  w.run(
+    "UPDATE machine_health SET received_at=?",
+    new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+  );
+  w.onChange("machines");
+  await b.until(
+    `/pending · reported 3 hours? ago|pending · reported 3h/.test(document.querySelector('.machine-list')?.textContent ?? '')`,
+  );
+  await shot("machine-health-stale");
   await b.command("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -307,7 +318,7 @@ try {
   await b.until(`document.documentElement.scrollWidth<=innerWidth`);
   await shot("mobile");
   console.log(
-    "Transcript sync browser (synthetic peer): three harness sessions, synced status and source line, newest window, earlier paging, full entry text, live append, transcript search, anchored hit, machine sync health with an issue, mobile layout passed",
+    "Transcript sync browser (synthetic peer): three harness sessions, synced status and source line, newest window, earlier paging, full entry text, live append, transcript search, anchored hit, machine sync health with an issue and a stale report, mobile layout passed",
   );
 } finally {
   await browser?.close();

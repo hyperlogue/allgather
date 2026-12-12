@@ -38,6 +38,8 @@ import {
 
 type Data = Record<string, unknown>;
 const mebibytes = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MiB`;
+const staleReport = (receivedAt: string | null) =>
+  !!receivedAt && Date.now() - Date.parse(receivedAt) > 15 * 60 * 1000;
 const roleKind = (role: string) =>
   role.startsWith("You")
     ? "user"
@@ -1035,6 +1037,17 @@ function MachineManager({
                               ? ` · ${m.transcript_sync.report.pending_files.toLocaleString()} files (${mebibytes(m.transcript_sync.report.pending_bytes)}) pending`
                               : " · up to date"
                           : " · no report from Tower yet"}
+                        {staleReport(m.transcript_sync.report_received_at) && (
+                          <>
+                            {" · reported "}
+                            <time
+                              dateTime={m.transcript_sync.report_received_at ?? undefined}
+                              title={fullTime(m.transcript_sync.report_received_at ?? "")}
+                            >
+                              {relativeTime(m.transcript_sync.report_received_at ?? "")}
+                            </time>
+                          </>
+                        )}
                       </span>
                     )}
                   </div>

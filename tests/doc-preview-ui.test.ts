@@ -2,10 +2,25 @@ import { expect, test } from "bun:test";
 import { docGuide } from "../cli/doc-guide.ts";
 import type { DocDetail, DocThread } from "../shared/docs.ts";
 import { docMarkerTargets } from "../web/doc/doc-navigation.ts";
-import { requestHandoff, settleHandoff } from "../web/doc/handoff-request.ts";
+import { handoffAgents, requestHandoff, settleHandoff } from "../web/doc/handoff-request.ts";
 import { createPreviewAssets } from "../web/doc/preview-assets.ts";
 import { previewBridgeCall } from "../web/doc/preview-bridge.ts";
 import { previewLinkAction } from "../web/doc/preview-links.ts";
+
+test("handoff defaults to the latest publisher and respects an explicit choice", () => {
+  const other = { session_id: "other", label: "Other", selected: false, direct_push: true };
+  const publisher = {
+    session_id: "publisher",
+    label: "Publisher",
+    selected: true,
+    direct_push: true,
+  };
+  const recipients = [other, publisher];
+  expect(handoffAgents(recipients, null).target).toBe(publisher);
+  expect(handoffAgents(recipients, other.session_id).target).toBe(other);
+  expect(handoffAgents([publisher], other.session_id).target).toBeUndefined();
+  expect(handoffAgents([other, { ...publisher, direct_push: false }], null).target).toBeUndefined();
+});
 
 const thread = (id: string, status: DocThread["status"]) =>
   ({

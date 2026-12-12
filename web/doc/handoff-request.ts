@@ -1,6 +1,19 @@
 import type { DocNotification } from "../../shared/docs.ts";
 import { runKeyAction } from "./keys.ts";
 
+export interface DocRecipient {
+  session_id: string;
+  label: string;
+  selected: boolean;
+  direct_push: boolean;
+}
+
+export function handoffAgents(recipients: DocRecipient[], preferred: string | null) {
+  const agents = recipients.filter((r) => r.direct_push);
+  const target = agents.find((r) => (preferred === null ? r.selected : r.session_id === preferred));
+  return { agents, target };
+}
+
 export type HandoffOutcome = { notification: DocNotification };
 const unsent: HandoffOutcome = { notification: { state: "none" } };
 const waiting = new Map<string, (outcome: HandoffOutcome) => void>();

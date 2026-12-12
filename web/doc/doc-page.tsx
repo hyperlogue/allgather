@@ -158,7 +158,11 @@ export function DocPage({ data, actions, chrome, queryClient, ...props }: DocPag
   return (
     <QueryClientProvider client={client}>
       <DocUIProvider value={environment}>
-        <DocAgentProvider key={props.detail.id} doc={props.detail.id}>
+        <DocAgentProvider
+          key={props.detail.id}
+          doc={props.detail.id}
+          latestSeq={props.detail.versions.at(-1)?.seq}
+        >
           <DocWorkspace {...props} />
         </DocAgentProvider>
       </DocUIProvider>

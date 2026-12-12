@@ -13,17 +13,17 @@ import { call } from "../../api.ts";
 import { useLive } from "../../live.ts";
 import { copyText } from "../clipboard.ts";
 import { readDisplayPreference, writeDisplayPreference } from "../display-storage.ts";
-import { previewRequestedHandoff, settleHandoff } from "../handoff-request.ts";
+import {
+  type DocRecipient,
+  handoffAgents,
+  previewRequestedHandoff,
+  settleHandoff,
+} from "../handoff-request.ts";
 import { useTranslation } from "../i18n.ts";
 import { Button, cn, Pill, StrokeIcon, useCopyFlash, useEscape, usePopoverFocus } from "../ui.tsx";
 import type { useDocHandoff } from "../useDocHandoff.ts";
 import { HeaderIconButton } from "./WorkspaceHeader.tsx";
 
-interface Recipient {
-  session_id: string;
-  label: string;
-  direct_push: boolean;
-}
 interface Delivery {
   batch_id: string;
   event?: string;
@@ -32,7 +32,7 @@ interface Delivery {
   state: string;
 }
 
-function useAgents(doc: string) {
+function useAgents(doc: string, latestSeq: number | undefined) {
   const [open, setOpen] = useState(false);
   const storageKey = `allgather:doc-agent:${doc}`;
   const [preferred, setPreferred] = useState(() => readDisplayPreference(storageKey));
@@ -45,12 +45,14 @@ function useAgents(doc: string) {
     return () => window.removeEventListener("storage", sync);
   }, [storageKey]);
   const options = useQuery({
-    queryKey: ["doc-recipients", doc],
-    queryFn: () => call<Recipient[]>("docs_recipients", { doc_id: doc }),
-    refetchInterval: open || preferred ? 2000 : false,
+    queryKey: ["doc-recipients", doc, latestSeq],
+    queryFn: () => call<DocRecipient[]>("docs_recipients", { doc_id: doc }),
+    refetchInterval: (query) =>
+      open || preferred || query.state.data?.some((r) => r.selected && r.direct_push)
+        ? 2000
+        : false,
   });
-  const agents = options.data?.filter((r) => r.direct_push) ?? [];
-  const target = options.isError ? undefined : agents.find((r) => r.session_id === preferred);
+  const { agents, target } = handoffAgents(options.isError ? [] : (options.data ?? []), preferred);
   const select = (id: string) => {
     writeDisplayPreference(storageKey, id);
     setPreferred(id);
@@ -59,8 +61,16 @@ function useAgents(doc: string) {
   return { open, setOpen, agents, target, select, options, doc };
 }
 const AgentContext = createContext<ReturnType<typeof useAgents> | null>(null);
-export function DocAgentProvider({ doc, children }: { doc: string; children: ReactNode }) {
-  const value = useAgents(doc);
+export function DocAgentProvider({
+  doc,
+  latestSeq,
+  children,
+}: {
+  doc: string;
+  latestSeq: number | undefined;
+  children: ReactNode;
+}) {
+  const value = useAgents(doc, latestSeq);
   return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;
 }
 function useDocAgents() {

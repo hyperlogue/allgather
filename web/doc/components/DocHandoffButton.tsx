@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useContext,
   useEffect,
@@ -20,7 +21,16 @@ import {
   settleHandoff,
 } from "../handoff-request.ts";
 import { useTranslation } from "../i18n.ts";
-import { Button, cn, Pill, StrokeIcon, useCopyFlash, useEscape, usePopoverFocus } from "../ui.tsx";
+import {
+  Button,
+  cn,
+  FoldTriangle,
+  Pill,
+  StrokeIcon,
+  useCopyFlash,
+  useEscape,
+  usePopoverFocus,
+} from "../ui.tsx";
 import type { useDocHandoff } from "../useDocHandoff.ts";
 import { HeaderIconButton } from "./WorkspaceHeader.tsx";
 
@@ -136,6 +146,44 @@ export function SendIcon({ className = "size-4" }: { className?: string }) {
   );
 }
 
+function AgentIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <rect x="3" y="7" width="18" height="13" rx="3" />
+      <path d="M12 7V3m-2 0h4M8 12v2m8-2v2m-6 3h4" />
+    </StrokeIcon>
+  );
+}
+function CheckIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="m5 12 4 4L19 6" />
+    </StrokeIcon>
+  );
+}
+function Disclosure({
+  label,
+  meta,
+  open,
+  children,
+}: {
+  label: string;
+  meta?: ReactNode;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details open={open} className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-(--radius-menu-item) px-2 py-1.5 text-xs text-(--text-secondary) select-none hover:bg-(--bg-hover) hover:text-(--text) focus-visible:shadow-[inset_0_0_0_1px_var(--focus-ring)] focus-visible:outline-none group-open:text-(--text) max-md:min-h-10 [&::-webkit-details-marker]:hidden">
+        <FoldTriangle open={false} className="size-2 text-(--text-faint) group-open:rotate-90" />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {meta}
+      </summary>
+      <div className="px-2 pt-1 pb-2 pl-6">{children}</div>
+    </details>
+  );
+}
+
 export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null }) {
   const { t } = useTranslation();
   const { open, setOpen, agents, target, select, options, doc } = useDocAgents();
@@ -155,6 +203,18 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
   useEffect(() => {
     if (!open) setSearch("");
   }, [open]);
+  const searchable = !options.isFetched || agents.length > 0;
+  const moveFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const stops = Array.from(
+      panel.current?.querySelectorAll<HTMLElement>("[data-agent-stop]") ?? [],
+    );
+    const current = stops.indexOf(document.activeElement as HTMLElement);
+    if (current < 0) return;
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    stops[(current + step + stops.length) % stops.length]?.focus();
+  };
   return (
     <>
       <HeaderIconButton
@@ -165,10 +225,7 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
       >
-        <StrokeIcon className="size-4">
-          <rect x="3" y="7" width="18" height="13" rx="3" />
-          <path d="M12 7V3m-2 0h4M8 12v2m8-2v2m-6 3h4" />
-        </StrokeIcon>
+        <AgentIcon />
       </HeaderIconButton>
       {open && (
         <>
@@ -183,81 +240,129 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
             role="dialog"
             id={id}
             aria-label={t("agents.agents")}
-            className="absolute top-full right-2 z-50 mt-1 max-h-[75dvh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-(--border-control) bg-(--bg-overlay) p-3 text-(--text) r3-popover"
+            onKeyDown={moveFocus}
+            className="absolute top-full right-2 z-50 mt-1 max-h-[75dvh] w-[22rem] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg [scrollbar-width:thin] border border-(--border-control) bg-(--bg-overlay) text-(--text) r3-popover"
           >
-            <h2 className="mb-2 text-sm font-semibold">{t("agents.defaultAgent")}</h2>
-            <input
-              type="search"
-              aria-label={t("agents.search")}
-              placeholder={t("agents.search")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded border border-(--border-control) bg-(--bg-field) px-2 py-1 text-sm"
-            />
-            <div className="my-2 max-h-56 overflow-y-auto">
+            {searchable && (
+              <label className="sticky top-0 z-10 flex items-center gap-2 border-b border-(--border) bg-(--bg-overlay) px-3">
+                <StrokeIcon className="size-4 shrink-0 text-(--text-faint)">
+                  <circle cx="10.5" cy="10.5" r="6.5" />
+                  <path d="m16 16 4 4" />
+                </StrokeIcon>
+                <input
+                  type="search"
+                  data-agent-stop
+                  aria-label={t("agents.search")}
+                  placeholder={t("agents.search")}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-10 min-w-0 flex-1 bg-transparent text-xs text-(--text) outline-none placeholder:text-(--text-faint) max-md:text-md"
+                />
+              </label>
+            )}
+            <section className="p-1.5">
+              <h2 className="px-2 pt-1 pb-1.5 text-2xs font-semibold tracking-wide text-(--text-faint) uppercase">
+                {t("agents.defaultAgent")}
+              </h2>
               {options.error ? (
-                <p role="alert" className="text-xs text-(--danger)">
+                <p role="alert" className="px-2 pb-2 text-xs text-(--danger)">
                   {options.error.message}
                 </p>
               ) : options.isPending ? (
-                <p className="text-xs text-(--text-muted)">{t("agents.finding")}</p>
+                <p className="px-2 pb-2 text-xs text-(--text-muted)">{t("agents.finding")}</p>
               ) : !visible.length ? (
-                <p className="py-2 text-xs text-(--text-muted)">
+                <p className="px-2 pb-2 text-xs text-(--text-muted)">
                   {agents.length ? t("agents.noMatches") : t("agents.noAgents")}
                 </p>
               ) : (
-                visible.map((a) => (
-                  <button
-                    key={a.session_id}
-                    type="button"
-                    aria-pressed={target?.session_id === a.session_id}
-                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-(--bg-hover) aria-pressed:bg-(--bg-selected)"
-                    onClick={() => select(a.session_id)}
-                  >
-                    <span className="min-w-0 truncate" title={a.session_id}>
-                      {a.label}
-                    </span>
-                    {target?.session_id === a.session_id && <span aria-hidden="true">✓</span>}
-                  </button>
-                ))
+                <div className="max-h-64 overflow-y-auto">
+                  {visible.map((a) => {
+                    const chosen = target?.session_id === a.session_id;
+                    return (
+                      <button
+                        key={a.session_id}
+                        type="button"
+                        data-agent-stop
+                        aria-pressed={chosen}
+                        title={a.label}
+                        className="flex w-full items-center gap-2.5 rounded-(--radius-menu-item) px-2 py-1.5 text-left hover:bg-(--bg-hover) focus-visible:shadow-[inset_0_0_0_1px_var(--focus-ring)] focus-visible:outline-none aria-pressed:bg-(--accent-surface) max-md:min-h-11"
+                        onClick={() => select(a.session_id)}
+                      >
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-(--radius-control) bg-(--agent-surface) text-(--agent)">
+                          <AgentIcon className="size-4" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-xs font-medium text-(--text)">
+                            {a.label}
+                          </span>
+                          <span className="truncate font-mono text-3xs text-(--text-faint)">
+                            {a.session_id}
+                          </span>
+                        </span>
+                        {chosen && <CheckIcon className="size-4 shrink-0 text-(--accent)" />}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-            </div>
-            {options.isFetched && (
-              <details
-                key={agents.length === 0 ? "empty" : "available"}
-                open={!agents.length}
-                className="border-t border-(--border) py-2 text-xs"
-              >
-                <summary className="cursor-pointer font-medium">{t("agents.watch")}</summary>
-                <code className="my-2 block break-all rounded bg-(--bg-field) p-2">{command}</code>
-                <Button
-                  variant="ghost"
-                  onClick={() => void copyText(command).then((ok) => ok && flash())}
+            </section>
+            <div className="border-t border-(--border) p-1.5">
+              {options.isFetched && (
+                <Disclosure
+                  key={agents.length === 0 ? "empty" : "available"}
+                  open={!agents.length}
+                  label={t("agents.watch")}
                 >
-                  {copied ? t("agents.copied") : t("agents.copy")}
-                </Button>
-              </details>
-            )}
-            {delivery && (
-              <details className="border-t border-(--border) py-2 text-xs">
-                <summary className="cursor-pointer font-medium">
-                  {delivery.event === "trashed" ? t("agents.trash") : t("agents.notification")} ·{" "}
-                  {delivery.acknowledgement === "adapter"
-                    ? t("agents.accepted")
-                    : (delivery.acknowledgement ?? delivery.state)}
-                </summary>
-                <p className="mt-2 whitespace-pre-wrap break-words text-(--text-secondary)">
-                  {delivery.message}
-                </p>
-              </details>
-            )}
-            <details className="border-t border-(--border) pt-2 text-xs">
-              <summary className="cursor-pointer font-medium">{t("agents.recent")}</summary>
-              <DeliveryStatus
-                doc={doc}
-                labels={Object.fromEntries(options.data?.map((r) => [r.session_id, r.label]) ?? [])}
-              />
-            </details>
+                  <div className="flex items-start gap-1 rounded-(--radius-control) border border-(--border) bg-(--bg-field) py-1 pr-1 pl-2.5">
+                    <code className="min-w-0 flex-1 py-1 font-mono text-2xs break-all text-(--text-secondary) select-text">
+                      {command}
+                    </code>
+                    <Button
+                      variant="ghost"
+                      className="shrink-0 p-1!"
+                      title={copied ? t("agents.copied") : t("agents.copy")}
+                      aria-label={copied ? t("agents.copied") : t("agents.copy")}
+                      onClick={() => void copyText(command).then((ok) => ok && flash())}
+                    >
+                      {copied ? (
+                        <CheckIcon className="size-3.5 text-(--success)" />
+                      ) : (
+                        <StrokeIcon className="size-3.5">
+                          <rect x="9" y="9" width="12" height="12" rx="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </StrokeIcon>
+                      )}
+                    </Button>
+                  </div>
+                </Disclosure>
+              )}
+              {delivery && (
+                <Disclosure
+                  label={
+                    delivery.event === "trashed" ? t("agents.trash") : t("agents.notification")
+                  }
+                  meta={
+                    <Pill className="shrink-0 bg-(--bg-raised) text-(--text-muted)!">
+                      {delivery.acknowledgement === "adapter"
+                        ? t("agents.accepted")
+                        : (delivery.acknowledgement ?? delivery.state)}
+                    </Pill>
+                  }
+                >
+                  <p className="text-xs whitespace-pre-wrap break-words text-(--text-secondary)">
+                    {delivery.message}
+                  </p>
+                </Disclosure>
+              )}
+              <Disclosure label={t("agents.recent")}>
+                <DeliveryStatus
+                  doc={doc}
+                  labels={Object.fromEntries(
+                    options.data?.map((r) => [r.session_id, r.label]) ?? [],
+                  )}
+                />
+              </Disclosure>
+            </div>
           </div>
         </>
       )}
@@ -265,10 +370,10 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
   );
 }
 const deliveryTone: Record<string, string> = {
-  acknowledged: "bg-success-50 text-success-800 dark:bg-success-400/10 dark:text-success-300",
-  dispatched: "bg-primary-50 text-primary-700 dark:bg-primary-400/10 dark:text-primary-300",
-  failed: "bg-red-50 text-red-700 dark:bg-red-400/10 dark:text-red-300",
-  unconfirmed: "bg-warning-50 text-warning-800 dark:bg-warning-400/10 dark:text-warning-300",
+  acknowledged: "bg-(--success-surface) text-(--success)!",
+  dispatched: "bg-(--accent-surface) text-(--accent)!",
+  failed: "bg-(--danger-surface) text-(--danger)!",
+  unconfirmed: "bg-(--warning-surface) text-(--warning)!",
 };
 
 export function DeliveryStatus({
@@ -278,6 +383,7 @@ export function DeliveryStatus({
   doc: string;
   labels?: Record<string, string>;
 }) {
+  const { t } = useTranslation();
   const [error, setError] = useState("");
   const revision = useLive({ fast: [`doc:${doc}`, "docs"] });
   const deliveries = useQuery({
@@ -291,26 +397,28 @@ export function DeliveryStatus({
   return (
     <>
       {deliveries.data?.length === 0 && (
-        <p className="text-xs text-neutral-500">No deliveries yet.</p>
+        <p className="text-xs text-(--text-muted)">{t("agents.noDeliveries")}</p>
       )}
       {!!deliveries.data?.length && (
-        <ul className="max-h-48 space-y-1 overflow-y-auto">
+        <ul className="max-h-48 divide-y divide-(--border-subtle) overflow-y-auto">
           {deliveries.data.map((row) => (
             <li
               key={row.batch_id + row.session_id}
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-xs odd:bg-neutral-50 dark:odd:bg-neutral-800/40"
+              className="flex items-center gap-2 py-1.5 first:pt-0 last:pb-0"
             >
-              <span className="shrink-0 text-neutral-500">
-                {row.event === "trashed" ? "Trash notice" : "Discussion"}
-              </span>
-              <span className="min-w-0 flex-1 truncate" title={row.error ?? row.session_id}>
-                {labels[row.session_id] ?? row.session_id}
-                {row.error && <span className="text-red-600"> · {row.error}</span>}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-xs text-(--text)" title={row.session_id}>
+                  {labels[row.session_id] ?? row.session_id}
+                </span>
+                <span className="truncate text-2xs text-(--text-faint)" title={row.error}>
+                  {row.event === "trashed" ? t("agents.trashNotice") : t("agents.discussion")}
+                  {row.error && <span className="text-(--danger)"> · {row.error}</span>}
+                </span>
               </span>
               <Pill
                 className={cn(
                   "shrink-0",
-                  deliveryTone[row.state] ?? "bg-neutral-100 dark:bg-neutral-800",
+                  deliveryTone[row.state] ?? "bg-(--bg-raised) text-(--text-muted)!",
                 )}
               >
                 {row.state}
@@ -318,7 +426,7 @@ export function DeliveryStatus({
               {row.state === "failed" && (
                 <Button
                   variant="ghost"
-                  className="shrink-0 py-0.5"
+                  className="shrink-0 px-1.5 py-0.5"
                   onClick={async () => {
                     try {
                       await call("docs_retry_delivery", {
@@ -333,7 +441,7 @@ export function DeliveryStatus({
                     }
                   }}
                 >
-                  Retry
+                  {t("agents.retry")}
                 </Button>
               )}
             </li>
@@ -341,7 +449,7 @@ export function DeliveryStatus({
         </ul>
       )}
       {(error || deliveries.error) && (
-        <p role="alert" className="mt-1 text-xs text-red-600">
+        <p role="alert" className="mt-1 text-xs text-(--danger)">
           {error || deliveries.error?.message}
         </p>
       )}

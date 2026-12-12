@@ -1,9 +1,7 @@
 import "./theme.ts";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { DocDelivery } from "../shared/doc-delivery.ts";
-import type { DocDetail } from "../shared/docs.ts";
 import { api, loadBoot } from "./doc/api.ts";
 import { DocPreview } from "./doc/components/DocPreview.tsx";
 import { WorkspaceHeader } from "./doc/components/WorkspaceHeader.tsx";
@@ -16,56 +14,41 @@ import { useDarkTheme } from "./theme.ts";
 
 const data = { ...docApi, themeStyle: api.themeStyle };
 function Workspace() {
-  const [detail, setDetail] = useState<(DocDetail & { delivery?: DocDelivery | null }) | null>(
-      null,
-    ),
-    [error, setError] = useState(""),
-    [auth, setAuth] = useState(false),
-    [queryClient] = useState(
-      () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-    );
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
   useDarkTheme();
   const id = decodeURIComponent(location.pathname.split("/").at(-1) ?? "");
+  const boot = useQuery(
+    { queryKey: ["boot"], queryFn: loadBoot, staleTime: Infinity },
+    queryClient,
+  );
+  const auth = boot.data?.needsAuth;
+  const { data: detail, error: detailError } = useQuery(
+    {
+      queryKey: ["doc", id],
+      queryFn: ({ signal }) => docApi.detail(id, signal),
+      enabled: auth === false,
+    },
+    queryClient,
+  );
+  const error = (boot.error ?? detailError)?.message;
   const embedded = parent !== window;
   const libraryAction = (action: "library" | "publish" | "context") =>
     parent.postMessage({ type: `allgather-doc-${action}`, id }, location.origin);
   useEffect(() => {
-    let active = true,
-      stop: (() => void)[] = [];
-    const refresh = () => {
+    if (auth !== false) return;
+    const stop = live.subscribe({ fast: [`doc:${id}`], normal: ["docs"] }, () => {
       void queryClient.invalidateQueries({ queryKey: ["doc-watchers", id] });
-      void docApi
-        .detail(id)
-        .then((d) => {
-          if (active) {
-            setDetail(d);
-            setError("");
-          }
-        })
-        .catch((e) => active && setError(e.message));
-    };
-    void loadBoot()
-      .then(async (boot) => {
-        if (!active) return;
-        if (boot.needsAuth) {
-          setAuth(true);
-          return;
-        }
-        const detail = await docApi.detail(id);
-        if (!active) return;
-        setDetail(detail);
-        stop = [
-          live.subscribe({ fast: [`doc:${detail.id}`], normal: ["docs"] }, refresh),
-          connectLive(),
-        ];
-      })
-      .catch((e) => active && setError(e.message));
+      void queryClient.invalidateQueries({ queryKey: ["doc", id] });
+    });
+    const disconnect = connectLive();
     return () => {
-      active = false;
-      for (const each of stop) each();
+      stop();
+      disconnect();
     };
-  }, [id, queryClient]);
-  useDocumentTitle(detail && documentTitle(detail.title));
+  }, [auth, id, queryClient]);
+  useDocumentTitle(detail ? documentTitle(detail.title) : null);
   if (auth || error || !detail)
     return (
       <>

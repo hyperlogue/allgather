@@ -2,6 +2,15 @@ import { type AutoAnimationPlugin, getTransitionSizes } from "@formkit/auto-anim
 import { useLayoutEffect, useRef } from "react";
 import { prefersReduced } from "./ui.tsx";
 
+const previousThreadTops = new WeakMap<Element, number>();
+
+export function rememberThreadTops(positions: Map<Element, number>) {
+  for (const [row, top] of positions) previousThreadTops.set(row, top);
+  queueMicrotask(() => {
+    for (const row of positions.keys()) previousThreadTops.delete(row);
+  });
+}
+
 const threadMorphs = new Map<
   string,
   {
@@ -94,7 +103,12 @@ export const threadAnimation: AutoAnimationPlugin = (element, action, before, af
     );
   }
   const dx = (before?.left ?? 0) - (after?.left ?? 0);
-  const dy = (before?.top ?? 0) - (after?.top ?? 0);
+  const previousTop = previousThreadTops.get(element);
+  const dy =
+    previousTop !== undefined && element.parentElement
+      ? previousTop -
+        (element.getBoundingClientRect().top - element.parentElement.getBoundingClientRect().top)
+      : (before?.top ?? 0) - (after?.top ?? 0);
   return new KeyframeEffect(
     element,
     [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],

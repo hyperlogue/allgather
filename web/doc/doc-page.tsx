@@ -148,13 +148,11 @@ export function DocPage({ data, actions, chrome, queryClient, ...props }: DocPag
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
   const client = queryClient ?? ownedClient;
-  const environment = useMemo(
-    () => ({ client: { ...data, ...actions }, chrome }),
-    [data, actions, chrome],
-  );
+  const docClient = useMemo(() => ({ ...data, ...actions }), [data, actions]);
+  const environment = useMemo(() => ({ client: docClient, chrome }), [docClient, chrome]);
   useEffect(() => {
-    client.setQueryData(["doc", props.detail.id], props.detail);
-  }, [client, props.detail]);
+    if (!queryClient) ownedClient.setQueryData(["doc", props.detail.id], props.detail);
+  }, [ownedClient, props.detail, queryClient]);
   useEffect(() => () => ownedClient.clear(), [ownedClient]);
   return (
     <QueryClientProvider client={client}>

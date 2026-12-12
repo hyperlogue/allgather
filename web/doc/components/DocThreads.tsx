@@ -1,6 +1,7 @@
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Component,
   memo,
   type ReactNode,
   useCallback,
@@ -33,6 +34,7 @@ import { type ImageInsertion, imageMessageBody } from "../image-placeholders.ts"
 import { useKeyBindings } from "../keys.ts";
 import type { MessageRef } from "../markdown.ts";
 import {
+  rememberThreadTops,
   threadAnimation,
   useThreadFocusIndicator,
   useThreadTabIndicator,
@@ -705,12 +707,59 @@ export const DocThreadCard = memo(function DocThreadCard({
   );
 });
 export type DocThreadTab = "active" | "resolved";
+type ThreadListProps = {
+  listRef: (node: HTMLDivElement | null) => void;
+  threads: DocThread[];
+  children: ReactNode;
+};
+
+class ThreadList extends Component<ThreadListProps> {
+  private list: HTMLDivElement | null = null;
+  private attach = (node: HTMLDivElement | null) => {
+    this.list = node;
+    this.props.listRef(node);
+  };
+
+  getSnapshotBeforeUpdate(previous: ThreadListProps) {
+    if (
+      !this.list ||
+      (this.props.threads.every((row, i) => row.id === previous.threads[i]?.id) &&
+        this.props.threads.length === previous.threads.length)
+    )
+      return null;
+    const top = this.list.getBoundingClientRect().top;
+    return new Map(
+      Array.from(
+        this.list.children,
+        (row) => [row, row.getBoundingClientRect().top - top] as const,
+      ),
+    );
+  }
+
+  componentDidUpdate(
+    _previous: ThreadListProps,
+    _state: unknown,
+    positions: Map<Element, number> | null,
+  ) {
+    if (positions) rememberThreadTops(positions);
+  }
+
+  render() {
+    return (
+      <div ref={this.attach} data-discussion-list>
+        {this.props.children}
+      </div>
+    );
+  }
+}
+
 // Each queue owns its scroll position and row animation. Switching tabs changes
 // only the track transform, so cards, comment editors, and the Active draft survive.
 function ThreadQueue({
   tab,
   selected,
   tabsId,
+  threads,
   empty,
   activeThread,
   children,
@@ -718,6 +767,7 @@ function ThreadQueue({
   tab: DocThreadTab;
   selected: boolean;
   tabsId: string;
+  threads: DocThread[];
   empty: boolean;
   activeThread?: string | null;
   children: ReactNode;
@@ -754,9 +804,9 @@ function ThreadQueue({
             ? t("threads.noResolvedThreads")
             : t("threads.selectContentToLeaveACommentOr")}
         </p>
-        <div ref={listRef} data-discussion-list>
+        <ThreadList listRef={listRef} threads={threads}>
           {children}
-        </div>
+        </ThreadList>
         <span
           ref={focus.indicatorRef}
           aria-hidden="true"
@@ -1063,6 +1113,7 @@ export function DocThreads({
               key={queue}
               tab={queue}
               tabsId={tabsId}
+              threads={queues[queue]}
               selected={tab === queue}
               activeThread={activeThread}
               empty={

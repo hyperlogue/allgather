@@ -1,5 +1,6 @@
 import { type AttachmentInput, attachmentPath } from "../../shared/attachments.ts";
 import { DocClient, docApiPath, threadApiPath } from "../../shared/doc-client.ts";
+import type { DocDelivery } from "../../shared/doc-delivery.ts";
 import type { DiffFileChange, DiffLine } from "../../shared/doc-presentation.ts";
 import type {
   CreateDocCommentBody,
@@ -44,7 +45,13 @@ const resourcePath = (id: string, seq: number, path: string) =>
 
 // HTTP adapter for the doc workspace.
 export const docApi = {
-  detail: (id: string) => client().json<DocDetail>("GET", docApiPath(id)),
+  detail: (id: string, signal?: AbortSignal) =>
+    client().json<DocDetail & { delivery?: DocDelivery | null }>(
+      "GET",
+      docApiPath(id),
+      undefined,
+      signal,
+    ),
   anchorResolution: (id: string, seq: number, signal?: AbortSignal) =>
     client().json<DocAnchorResolution>(
       "GET",

@@ -58,13 +58,11 @@ export function DocComposer({
       ]);
       if (!commentTo && submitted.operationKey)
         prepareThreadMorph(formElement.current, submitted.operationKey);
-      let cleared = false;
       flushSync(() => {
         discussionOutbox.enqueue(docId, submitted, commentTo, generation);
-        cleared = docDrafts.clearIfCurrent(docId, submitted, commentTo);
+        if (docDrafts.clearIfCurrent(docId, submitted, commentTo)) onDone?.();
       });
       docDrafts.flush();
-      if (cleared) onDone?.();
     },
   });
   const changeImages = (

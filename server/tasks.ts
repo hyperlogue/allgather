@@ -201,7 +201,10 @@ export class Tasks {
       this.w.now(),
     );
     this.w.graph.ensure(id, "task", project.id);
-    if (a.review_version_id) this.w.graph.add("references", id, String(a.review_version_id));
+    if (a.review_version_id) {
+      this.w.graph.add("references", id, String(a.review_version_id));
+      this.w.taskWatches.watchReview(id);
+    }
     if (a.parent_id) this.parent(id, String(a.parent_id));
     if (a.origin_id) this.w.graph.add("originated_from", id, String(a.origin_id));
     return this.get(id);

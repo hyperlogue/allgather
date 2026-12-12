@@ -60,10 +60,46 @@ export class TaskWatches {
     }
     if (!a.comments && !a.status)
       throw new AppError("invalid_filter", "Select comments, status changes, or both");
+    this.register(
+      task,
+      session,
+      p,
+      Boolean(a.comments),
+      Boolean(a.status),
+      existing?.registration_id,
+    );
+    return {
+      task_id: task,
+      session_id: session,
+      comments: a.comments,
+      status: a.status,
+      subscribed: true,
+    };
+  }
+  watchReview(task: string) {
+    const session = this.w.operator.session_id,
+      p = this.w.principal;
+    if (
+      this.w.operator.kind !== "agent" ||
+      !session ||
+      !this.w.docs ||
+      !can(p, "tasks:read") ||
+      !can(p, "docs:notify")
+    )
+      return;
+    this.register(task, session, p, true, true);
+  }
+  private register(
+    task: string,
+    session: string,
+    p: Principal,
+    comments: boolean,
+    status: boolean,
+    registration = uid("subscription"),
+  ) {
     const docs = this.w.docs;
     if (!docs)
       throw new AppError("storage_unavailable", "Notification transport is unavailable", 503);
-    const registration = existing?.registration_id ?? uid("subscription");
     docs.workers.save(`session:${session}`, p.id, {
       id: registration,
       docId: task,
@@ -78,17 +114,10 @@ export class TaskWatches {
       session,
       registration,
       JSON.stringify(p),
-      Number(a.comments),
-      Number(a.status),
+      Number(comments),
+      Number(status),
       this.status(task),
     );
-    return {
-      task_id: task,
-      session_id: session,
-      comments: a.comments,
-      status: a.status,
-      subscribed: true,
-    };
   }
   updates(a: Input, p: Principal) {
     const session = this.session(a, p);

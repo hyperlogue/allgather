@@ -28,7 +28,9 @@ Use the upload result
 
 Other options
   --request-review creates a review task for the owner. Add --summary TEXT
-  to tell them what to check.
+  to tell them what to check. An agent session with docs:notify watches
+  that task; read the owner's approval or comments with
+  allgather task updates TASK_ID.
   --kind files --root DIR uploads a file set. --kind diff --patch FILE
   uploads a patch. Omit capture flags to create an empty document.
   For an editable Page, run allgather doc create --kind page --title Review.
@@ -39,7 +41,7 @@ For a prepared upload, run allgather doc create --help.
 Create and publish: allgather doc create --kind files --root ./prepared --title Review
 Metadata-only: allgather doc create --kind files --title Review
 Update: allgather doc publish ID --root ./prepared --expected-seq N --key KEY
-Owner review: add --request-review to create or publish whenever the owner should review or approve that version. It assigns the owner a review task; --summary becomes its body.
+Owner review: add --request-review to create or publish whenever the owner should review or approve that version. It assigns the owner a review task; --summary becomes its body. With docs:notify, the publishing agent session watches the returned review task for status changes and comments; Tower pushes each update when it can reach the session. Read them with task updates ID and acknowledge with task ack-update ID --update-id UPDATE_ID.
 Inspect: doc show ID; doc versions ID; doc files ID --version N
 Read: doc source ID --path FILE --version N; doc download ID --path FILE
 Review: doc comments ID; doc thread-add ID --body TEXT; doc comment THREAD --body TEXT

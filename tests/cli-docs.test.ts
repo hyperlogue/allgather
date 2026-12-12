@@ -44,10 +44,10 @@ async function harness() {
       ["admin", "docs:publish"],
     ),
   };
-  const invoke = async (args: string[], stdin?: string) => {
-    const child = Bun.spawn([process.execPath, "--no-env-file", cli, "doc", ...args], {
+  const run = async (args: string[], agent: boolean, stdin?: string) => {
+    const child = Bun.spawn([process.execPath, "--no-env-file", cli, ...args], {
       cwd: root,
-      env: ["create", "publish"].includes(args[0])
+      env: agent
         ? {
             ...env,
             ALLGATHER_OPERATOR_KIND: "agent",
@@ -67,6 +67,8 @@ async function harness() {
     const out = Buffer.from(bytes);
     return { out, err, code, json: () => JSON.parse(out.toString()) };
   };
+  const invoke = (args: string[], stdin?: string) =>
+    run(["doc", ...args], ["create", "publish"].includes(args[0]), stdin);
   const ok = async (...args: string[]) => {
     const result = await invoke(args);
     expect(result.err).toBe("");
@@ -85,6 +87,7 @@ async function harness() {
     capture,
     png,
     running,
+    run,
     invoke,
     ok,
     close: async () => {
@@ -625,7 +628,11 @@ test(
 
 test(
   "doc CLI requests an owner review of the published version",
-  withHarness(async ({ capture, invoke, ok }) => {
+  withHarness(async ({ capture, running, run, invoke, ok }) => {
+    const watchers = (taskId: string) =>
+      running.workspace
+        .all<{ session_id: string }>("SELECT session_id FROM task_watchers WHERE task_id=?", taskId)
+        .map((w) => w.session_id);
     expect(
       (await invoke(["create", "--kind", "files", "--title", "Plan", "--request-review"])).err,
     ).toContain("Publication flags require capture flags");
@@ -665,6 +672,7 @@ test(
       "review-create",
     );
     expect(retried.publication.review.id).toBe(first.id);
+    expect(watchers(first.id)).toEqual([sessionIdFor("fixture-publisher")]);
     const published = await ok(
       "publish",
       created.id,
@@ -682,5 +690,43 @@ test(
     );
     const plain = await ok("publish", created.id, "--root", capture, "--expected-seq", "2");
     expect(plain.review).toBeUndefined();
+    const owner = {
+      kind: "owner",
+      id: "owner",
+      inlet: "browser",
+      scopes: ["admin"],
+    } as const;
+    await running.workspace.execute(
+      "tasks_resolve",
+      {
+        task_id: first.id,
+        expected_revision: running.workspace.task(first.id).revision,
+        operation_key: "approve-review",
+        comment: `Approved v1 of ${created.id}.`,
+      },
+      owner,
+    );
+    const updates = await run(["task", "updates", first.id], true);
+    expect(updates.err).toBe("");
+    expect(updates.json().items).toMatchObject([
+      {
+        task_id: first.id,
+        status: "completed",
+        comments: [{ body: `Approved v1 of ${created.id}.` }],
+      },
+    ]);
+    const ownerReview = (await running.workspace.execute(
+      "tasks_create",
+      { operation_key: "owner-review", review_version_id: `${created.id}@1`, title: "Recheck" },
+      owner,
+    )) as { id: string };
+    expect(watchers(ownerReview.id)).toEqual([]);
+    const sessionless = await run(
+      ["task", "create", "--title", "Recheck", "--review-version", `${created.id}@1`],
+      false,
+    );
+    expect(sessionless.err).toBe("");
+    expect(watchers(sessionless.json().id)).toEqual([]);
   }),
+  20000,
 );

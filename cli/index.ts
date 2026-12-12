@@ -53,8 +53,8 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   repo match ID [--path FILE ...]
   history search [QUERY] | show --repository ID --commit SHA
   history summary [--project ID] [--days 30] [--timezone UTC] | storage get
-  doc create --kind page|files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID] [--task ID]
-  doc publish ID --root DIR [--path PATH ...] [--ref REF] [--expected-seq N]
+  doc create --kind page|files|html|diff --title TEXT [--root DIR | --patch FILE] [--project ID] [--task ID] [--request-review]
+  doc publish ID --root DIR [--path PATH ...] [--ref REF] [--expected-seq N] [--request-review]
   doc publish ID --patch FILE | --commit SHA | --base REF [--head WORKING|STAGED|REF]
   doc list | search QUERY | show ID | versions ID | edit ID [--title TEXT] [--input FILE]
   doc files ID | source ID --path PATH | prompt ID

@@ -120,11 +120,20 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         : await captureFiles(root, paths),
     };
   };
+  const requestReview = (docId: string, seq: number, title: string | null | undefined) =>
+    call("tasks_create", {
+      operation_key: phaseKey("review"),
+      review_version_id: `${docId}@${seq}`,
+      title: `Review ${title ?? "Untitled document"} v${seq}`,
+      body: text("summary"),
+      assignee: { kind: "owner", id: "owner" },
+    });
   const publish = async (
     docId: string,
     content: unknown,
     expected: number,
     publicationKey: string,
+    title: string | null | undefined,
   ) => {
     try {
       const staged = await stageLargeFiles(content, async (data) => {
@@ -144,8 +153,10 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         listen: !f["no-listen"],
       });
       warnListen(result);
+      const seq = (result as { seq: number }).seq;
       return {
         ...(result as Record<string, unknown>),
+        ...(f["request-review"] ? { review: await requestReview(docId, seq, title) } : {}),
         url: `${client.url}/?view=library&doc=${encodeURIComponent(docId)}`,
       };
     } catch (error) {
@@ -162,9 +173,15 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     );
     if (
       !hasCapture &&
-      ["summary", "label", "version-label", "head", "expected-seq", "no-listen"].some(
-        (k) => f[k] !== undefined,
-      )
+      [
+        "summary",
+        "label",
+        "version-label",
+        "head",
+        "expected-seq",
+        "no-listen",
+        "request-review",
+      ].some((k) => f[k] !== undefined)
     )
       throw new Error("Publication flags require capture flags");
     if (f["expected-seq"] !== undefined && Number(f["expected-seq"]) !== 0)
@@ -208,7 +225,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     else
       print({
         ...doc,
-        publication: await publish(doc.id, content, 0, phaseKey("publish")),
+        publication: await publish(doc.id, content, 0, phaseKey("publish"), text("title")),
         url: `${client.url}/?view=library&doc=${encodeURIComponent(doc.id)}`,
       });
     return;
@@ -251,6 +268,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         await capture(d.kind),
         f["expected-seq"] === undefined ? (d.versions.at(-1)?.seq ?? 0) : Number(f["expected-seq"]),
         key,
+        d.title,
       ),
     );
     return;

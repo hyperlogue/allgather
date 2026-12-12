@@ -2,6 +2,7 @@ const workflow = `Allgather Library workflow
 Create and publish: allgather doc create --kind files --root ./prepared --title Review
 Metadata-only: allgather doc create --kind files --title Review
 Update: allgather doc publish ID --root ./prepared --expected-seq N --key KEY
+Owner review: add --request-review to create or publish whenever the owner should review or approve that version. It assigns the owner a review task; --summary becomes its body.
 Inspect: doc show ID; doc versions ID; doc files ID --version N
 Read: doc source ID --path FILE --version N; doc download ID --path FILE
 Review: doc comments ID; doc thread-add ID --body TEXT; doc comment THREAD --body TEXT

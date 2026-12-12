@@ -4,8 +4,8 @@ const capture =
 const target = "target file version view line quote selector route side";
 const message = "body body-file input attach";
 const commands: Record<string, string> = {
-  create: `kind title project task remote meta tag ${capture}`,
-  publish: `${capture} task`,
+  create: `kind title project task remote meta tag request-review ${capture}`,
+  publish: `${capture} task request-review`,
   tags: "prefix project",
   tag: "tag remove",
   list: "tag tag-prefix untagged state kind project meta mine cursor limit",

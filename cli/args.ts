@@ -41,6 +41,7 @@ export function parse(argv: string[]) {
         "resume",
         "is-done",
         "unassigned",
+        "request-review",
       ].includes(name)
     ) {
       if (inline !== undefined && inline !== "true" && inline !== "false")

@@ -559,3 +559,65 @@ test(
   }),
   20000,
 );
+
+test(
+  "doc CLI requests an owner review of the published version",
+  withHarness(async ({ capture, invoke, ok }) => {
+    expect(
+      (await invoke(["create", "--kind", "files", "--title", "Plan", "--request-review"])).err,
+    ).toContain("Publication flags require capture flags");
+    const created = await ok(
+      "create",
+      "--kind",
+      "files",
+      "--title",
+      "Plan",
+      "--root",
+      capture,
+      "--summary",
+      "Check the rollout order",
+      "--request-review",
+      "--key",
+      "review-create",
+    );
+    const first = created.publication.review;
+    expect(first).toMatchObject({
+      title: "Review Plan v1",
+      body: "Check the rollout order",
+      labels: ["review"],
+      assignee: { kind: "owner", id: "owner" },
+    });
+    const retried = await ok(
+      "create",
+      "--kind",
+      "files",
+      "--title",
+      "Plan",
+      "--root",
+      capture,
+      "--summary",
+      "Check the rollout order",
+      "--request-review",
+      "--key",
+      "review-create",
+    );
+    expect(retried.publication.review.id).toBe(first.id);
+    const published = await ok(
+      "publish",
+      created.id,
+      "--root",
+      capture,
+      "--expected-seq",
+      "1",
+      "--request-review",
+    );
+    expect(published.seq).toBe(2);
+    expect(published.review.title).toBe("Review Plan v2");
+    const detail = await ok("show", created.id, "--json");
+    expect(detail.ownerReviews.map((r: { taskId: string }) => r.taskId).sort()).toEqual(
+      [first.id, published.review.id].sort(),
+    );
+    const plain = await ok("publish", created.id, "--root", capture, "--expected-seq", "2");
+    expect(plain.review).toBeUndefined();
+  }),
+);

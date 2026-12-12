@@ -88,6 +88,7 @@ function Workspace() {
             {children}
           </WorkspaceHeader>
         ),
+        separateViewHref: embedded ? location.href : undefined,
         actions: (close) => (
           <>
             <DocTags
@@ -106,15 +107,6 @@ function Workspace() {
                 >
                   View context
                 </Button>
-                <a
-                  href={location.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={close}
-                  className="flex min-h-8 items-center rounded-md px-2 py-1 text-xs hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-500 dark:hover:bg-neutral-800"
-                >
-                  Open separately
-                </a>
               </>
             )}
           </>

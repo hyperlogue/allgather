@@ -330,6 +330,7 @@
   },
   "common": {
     "agentListening": "Agent listening",
+    "openSeparately": "Open in separate view",
     "agentWorking": "Agent working",
     "all": "All",
     "allWordsMustMatchWordPrefixesAre": "All words must match; word prefixes are supported. Conversations keep their original version context. HTML search covers published page text, without running scripts.{{searchData_skippedFiles_t_searchData_ski}}",

@@ -468,6 +468,21 @@ export function DocHeader({
         </span>
       )}
       <div className="min-w-0 flex-1" />
+      {chrome?.separateViewHref && (
+        <a
+          href={chrome.separateViewHref}
+          target="_blank"
+          rel="noreferrer"
+          title={t("common.openSeparately")}
+          aria-label={t("common.openSeparately")}
+          className="inline-flex h-[calc(1.75rem-2px)] w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-neutral-600 transition-colors hover:border-neutral-400 focus-visible:outline-2 focus-visible:outline-primary-500 max-md:size-9 dark:text-neutral-300 dark:hover:border-neutral-500"
+        >
+          <StrokeIcon className="size-4">
+            <path d="M14 4h6v6M20 4l-9 9" />
+            <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+          </StrokeIcon>
+        </a>
+      )}
       {reviewVersion !== undefined && onRequestReview && (
         <RequestReviewButton
           docId={detail.id}

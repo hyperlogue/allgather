@@ -330,6 +330,7 @@
   },
   "common": {
     "agentListening": "智能体正在监听",
+    "openSeparately": "在单独视图中打开",
     "agentWorking": "智能体处理中",
     "all": "全部",
     "allWordsMustMatchWordPrefixesAre": "所有词语均须匹配；支持词语前缀匹配。对话保留其原始版本上下文。HTML 搜索覆盖已发布的页面文本，无需运行脚本。{{searchData_skippedFiles_t_searchData_ski}}",

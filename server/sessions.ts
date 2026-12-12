@@ -206,6 +206,35 @@ export class Sessions {
     });
     return session;
   }
+  describe(session: string, machine: string, found: { label: string | null; cwd: string | null }) {
+    const known = this.w.one<{ label: string | null; projects: number }>(
+      "SELECT label,(SELECT COUNT(*) FROM session_projects p WHERE p.session_id=s.id) projects FROM agent_sessions s WHERE id=?",
+      session,
+    );
+    if (!known) return;
+    const label = known.label ? null : found.label,
+      project = known.projects || !found.cwd ? null : this.directoryProject(machine, found.cwd);
+    if (label || project)
+      this.w.recordSessionObservation(machine, () => {
+        this.identity.enrich(session, {
+          ...(label ? { label } : {}),
+          ...(project ? { project_id: project } : {}),
+        });
+        return { session_id: session };
+      });
+  }
+  private directoryProject(machine: string, directory: string) {
+    const checkouts = this.w.all<{ project_id: string; path: string }>(
+      `SELECT DISTINCT pr.project_id,json_extract(c.record,'$.path') path FROM tower_checkouts c
+         JOIN project_repositories pr ON pr.repository_id=c.repository_id
+       WHERE c.machine_id=?1 AND (json_extract(c.record,'$.path')=?2 OR substr(?2,1,length(json_extract(c.record,'$.path'))+1)=json_extract(c.record,'$.path')||'/')`,
+      machine,
+      directory,
+    );
+    const deepest = Math.max(...checkouts.map((checkout) => checkout.path.length)),
+      projects = checkouts.filter((checkout) => checkout.path.length === deepest);
+    return projects.length === 1 ? (projects[0]?.project_id ?? null) : null;
+  }
   private checkoutProject(machine: string, checkout: unknown) {
     if (typeof checkout !== "string") return null;
     const projects = this.w.all<{ project_id: string }>(

@@ -31,6 +31,7 @@ import { SessionMessages } from "./session-messages.ts";
 import { Sessions } from "./sessions.ts";
 import { TaskWatches } from "./task-watches.ts";
 import { Tasks } from "./tasks.ts";
+import { TranscriptIndex } from "./transcript-index.ts";
 import { TranscriptMirror } from "./transcript-mirror.ts";
 import { Transcripts } from "./transcripts.ts";
 import { rejectWatcherSession } from "./watcher-recipients.ts";
@@ -60,6 +61,7 @@ export class Workspace {
   readonly executions: Executions;
   readonly blobs?: BlobStore;
   readonly mirror?: TranscriptMirror;
+  readonly transcriptIndex?: TranscriptIndex;
   readonly docs?: Docs;
   private writingOperation?: string;
   private writingSessionAlias?: string;
@@ -84,8 +86,10 @@ export class Workspace {
     this.sessions = new Sessions(this);
     this.executions = new Executions(this);
     if (options.dataDir) this.blobs = new BlobStore(join(options.dataDir, "blobs"));
-    if (options.dataDir)
+    if (options.dataDir) {
       this.mirror = new TranscriptMirror(this, join(options.dataDir, "transcripts"));
+      this.transcriptIndex = new TranscriptIndex(this, join(options.dataDir, "transcripts.sqlite"));
+    }
     this.audit = new Audit(db);
     if (this.blobs) this.docs = new Docs(this, this.blobs);
     this.approvals = new Approvals(this);

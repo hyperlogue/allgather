@@ -177,6 +177,7 @@ export class TranscriptMirror {
       this.w.now(),
       row.id,
     );
+    this.w.transcriptIndex?.changed(row.id);
     return { generation: row.generation, offset: length };
   }
   private async reserve(bytes: number) {

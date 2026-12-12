@@ -1035,7 +1035,7 @@
   background: transparent;
   color: var(--text-secondary);
   text-align: left;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 .app-header nav button:hover {

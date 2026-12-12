@@ -303,9 +303,7 @@ export function ImageEditor({
                 }}
               >
                 {t(item.label)}
-                <kbd className="ml-1 font-mono text-[0.625rem] opacity-60">
-                  {item.key.toUpperCase()}
-                </kbd>
+                <kbd className="ml-1 font-mono text-2xs opacity-60">{item.key.toUpperCase()}</kbd>
               </Button>
             ))}
           </fieldset>
@@ -327,7 +325,7 @@ export function ImageEditor({
               value={width}
               disabled={busy}
               onChange={(event) => setWidth(Number(event.target.value))}
-              className="h-8 border border-neutral-300 bg-white px-2 text-neutral-900 max-md:text-base dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
+              className="h-8 border border-neutral-300 bg-white px-2 text-neutral-900 max-md:text-md dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
             >
               {[2, 4, 8, 12].map((value) => (
                 <option key={value} value={value}>
@@ -396,7 +394,7 @@ export function ImageEditor({
                   type="number"
                   min={key === "x" || key === "y" ? 0 : 1}
                   max={key === "x" || key === "width" ? size.width : size.height}
-                  className="ml-2 w-20 border border-neutral-300 bg-transparent px-2 py-1 text-neutral-900 max-md:text-base dark:border-neutral-700 dark:text-neutral-100"
+                  className="ml-2 w-20 border border-neutral-300 bg-transparent px-2 py-1 text-neutral-900 max-md:text-md dark:border-neutral-700 dark:text-neutral-100"
                   disabled={saving}
                   value={(crop ?? { x: 0, y: 0, ...size })[key]}
                   onChange={(event) => {
@@ -458,7 +456,7 @@ export function ImageEditor({
             ) : (
               <>
                 {t("common.save")}
-                <kbd className="ml-1 font-mono text-[0.625rem] opacity-60">↵ / ␣</kbd>
+                <kbd className="ml-1 font-mono text-2xs opacity-60">↵ / ␣</kbd>
               </>
             )}
           </Button>

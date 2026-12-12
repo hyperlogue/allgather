@@ -38,7 +38,7 @@ export function CommandPaletteButton({ onClick }: { onClick: () => void }) {
 
 function ShortcutKey({ chord }: { chord: string }) {
   return (
-    <kbd className="inline-flex min-w-4 shrink-0 items-center justify-center rounded border border-neutral-200 bg-neutral-50 px-1 py-0.5 font-mono text-[0.625rem] font-normal leading-none text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
+    <kbd className="inline-flex min-w-4 shrink-0 items-center justify-center rounded border border-neutral-200 bg-neutral-50 px-1 py-0.5 font-mono text-2xs font-normal leading-none text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
       {formatChord(chord)}
     </kbd>
   );
@@ -140,7 +140,7 @@ function PaletteContent({ onClose }: { onClose: () => void }) {
               aria-label={t("commandPalette.search")}
               aria-controls={listId}
               placeholder={t("commandPalette.search")}
-              className="min-w-0 flex-1 bg-transparent py-1 text-sm text-neutral-800 outline-none placeholder:text-neutral-400 max-md:text-base dark:text-neutral-100"
+              className="min-w-0 flex-1 bg-transparent py-1 text-sm text-neutral-800 outline-none placeholder:text-neutral-400 max-md:text-md dark:text-neutral-100"
             />
             <button
               type="button"
@@ -161,7 +161,7 @@ function PaletteContent({ onClose }: { onClose: () => void }) {
             if (!rows.length) return null;
             return (
               <section key={id} aria-label={t(label)} className="mb-2 last:mb-0">
-                <h3 className="px-2 py-1.5 text-[0.625rem] font-semibold uppercase tracking-wide text-neutral-400">
+                <h3 className="px-2 py-1.5 text-2xs font-semibold uppercase tracking-wide text-neutral-400">
                   {t(label)}
                 </h3>
                 {rows.map((binding) => (
@@ -179,7 +179,7 @@ function PaletteContent({ onClose }: { onClose: () => void }) {
                       {binding.keys.map((key, index) => (
                         <span key={key} className="flex items-center gap-1">
                           {index > 0 && (
-                            <span className="text-[0.625rem] text-neutral-400">
+                            <span className="text-2xs text-neutral-400">
                               {t("commandPalette.or")}
                             </span>
                           )}
@@ -201,7 +201,7 @@ function PaletteContent({ onClose }: { onClose: () => void }) {
             </p>
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-200 px-3 py-2 text-[0.625rem] text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-200 px-3 py-2 text-2xs text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
           <span className="flex items-center gap-1">
             <ShortcutKey chord="↑" />
             <ShortcutKey chord="↓" />

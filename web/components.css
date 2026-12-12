@@ -1238,7 +1238,7 @@ button.danger:hover {
   padding: 1px var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--bg-raised);
-  font-size: 0.88em;
+  font-size: round(0.88em, 1px);
 }
 .actions > button,
 .heading-actions > button,

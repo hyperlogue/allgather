@@ -456,7 +456,7 @@ export function DocMedia({
                   {paused ? <path d="m7 4 14 8-14 8Z" /> : <path d="M8 4v16M16 4v16" />}
                 </StrokeIcon>
               </button>
-              <span className="text-[0.625rem] tabular-nums text-neutral-500">
+              <span className="text-2xs tabular-nums text-neutral-500">
                 {mediaTime(displayedTime)}
               </span>
               <input
@@ -476,7 +476,7 @@ export function DocMedia({
                   setTime(Number(event.target.value));
                 }}
               />
-              <span className="text-[0.625rem] tabular-nums text-neutral-500">
+              <span className="text-2xs tabular-nums text-neutral-500">
                 {mediaTime(Number.isFinite(duration) ? duration : 0)}
               </span>
               <button

@@ -49,7 +49,7 @@ function FileRow({
       className={cn(
         // The left border is always reserved (transparent when it isn't the
         // cursor) so moving the cursor never shifts the rows sideways.
-        "flex w-full items-center gap-1.5 rounded border-l-2 border-l-transparent px-1.5 py-1 text-left font-mono text-[0.6875rem] transition-colors max-md:py-2",
+        "flex w-full items-center gap-1.5 rounded border-l-2 border-l-transparent px-1.5 py-1 text-left font-mono text-2xs transition-colors max-md:py-2",
         cursor
           ? "border-l-primary-500 bg-primary-100 dark:border-l-primary-400 dark:bg-primary-900/40"
           : current
@@ -62,7 +62,7 @@ function FileRow({
     >
       <span
         className={cn(
-          "w-2 shrink-0 text-[0.5625rem]",
+          "w-2 shrink-0 text-3xs",
           viewed ? "text-success-600 dark:text-success-400" : "text-transparent",
         )}
       >
@@ -217,7 +217,7 @@ export function JumpToFileList({
           placeholder={t("jumpToFile.filterFiles")}
           // biome-ignore lint/a11y/noAutofocus: the picker opens on an explicit click; focus goes where typing goes (desktop only — on touch, focus would pop the keyboard over the list)
           autoFocus={autoFocus}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-xs text-neutral-800 outline-none placeholder:text-neutral-400 max-md:py-2.5 max-md:text-base dark:text-neutral-100 dark:placeholder:text-neutral-500"
+          className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-xs text-neutral-800 outline-none placeholder:text-neutral-400 max-md:py-2.5 max-md:text-md dark:text-neutral-100 dark:placeholder:text-neutral-500"
         />
         {onShrink && (
           <button

@@ -2772,7 +2772,7 @@ details.blocker-row > summary {
   margin-top: var(--space-1);
 }
 .login-device code {
-  font-size: 0.9em;
+  font-size: round(0.9em, 1px);
 }
 .login-section {
   margin-top: var(--space-6);

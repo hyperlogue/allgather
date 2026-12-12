@@ -491,7 +491,7 @@ export function Pill({ children, className }: { children: ReactNode; className?:
   return (
     <span
       className={cn(
-        "rounded px-1.5 py-0.5 text-[0.625rem] font-medium text-neutral-600 dark:text-neutral-300",
+        "rounded px-1.5 py-0.5 text-2xs font-medium text-neutral-600 dark:text-neutral-300",
         className,
       )}
     >
@@ -569,7 +569,7 @@ export function CopyMeta({
       {tip && (
         <span
           role="status"
-          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded bg-neutral-800 px-1.5 py-0.5 font-sans text-[0.625rem] font-medium text-white shadow dark:bg-neutral-700"
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded bg-neutral-800 px-1.5 py-0.5 font-sans text-2xs font-medium text-white shadow dark:bg-neutral-700"
           style={{ left: tip.left, top: tip.top }}
         >
           {t("common.copied")}

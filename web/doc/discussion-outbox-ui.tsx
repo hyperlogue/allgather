@@ -169,6 +169,7 @@ function PendingMessage({
         <MediaTargetPreview image={item.draft.mediaSnapshot} box={item.draft.target.locator.box} />
       )}
       <MessageProse
+        className="text-md"
         source={item.draft.body}
         onJumpRef={(ref) => onJumpRef?.(ref, item.draft.context)}
       />

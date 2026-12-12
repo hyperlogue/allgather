@@ -150,7 +150,7 @@ function NotificationCard({ notice }: { notice: NotificationProps }) {
         {notice.message && <p className="mt-1 leading-relaxed">{notice.message}</p>}
         {notice.command && (
           <div className="mt-2 flex items-start gap-1 border border-neutral-200 bg-neutral-50 p-2 dark:border-neutral-800 dark:bg-neutral-900">
-            <code className="min-w-0 flex-1 select-text break-all text-[0.6875rem] leading-5">
+            <code className="min-w-0 flex-1 select-text break-all text-2xs leading-5">
               {notice.command}
             </code>
             <Button

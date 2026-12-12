@@ -67,7 +67,7 @@ function FileLink({
       onClick={() => onSelect(path)}
       title={path}
       className={cn(
-        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left font-mono text-[0.6875rem] transition-colors",
+        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left font-mono text-2xs transition-colors",
         active
           ? "bg-neutral-200/70 dark:bg-neutral-800"
           : "hover:bg-neutral-100 dark:hover:bg-neutral-800/60",
@@ -76,7 +76,7 @@ function FileLink({
     >
       <span
         className={cn(
-          "w-2 shrink-0 text-[0.5625rem]",
+          "w-2 shrink-0 text-3xs",
           viewed ? "text-success-600 dark:text-success-400" : "text-transparent",
         )}
       >
@@ -132,7 +132,7 @@ function TreeDir({
                     return n;
                   })
                 }
-                className="flex w-full items-center gap-1 rounded px-1.5 py-1 text-left text-[0.6875rem] text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+                className="flex w-full items-center gap-1 rounded px-1.5 py-1 text-left text-2xs text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
               >
                 {/* size-2.5 + gap-1 = the file rows' w-2 tick + gap-1.5, so dir
                     labels and file names share a left edge. */}
@@ -229,7 +229,7 @@ export const FileBrowser = memo(function FileBrowser({
           className="flex min-h-0 w-8 flex-1 flex-col items-center gap-2 py-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
         >
           <FoldChevrons dir="right" />
-          <span className="text-[0.625rem] font-semibold uppercase tracking-wide text-neutral-400 [writing-mode:vertical-rl]">
+          <span className="text-2xs font-semibold uppercase tracking-wide text-neutral-400 [writing-mode:vertical-rl]">
             {t("common.files2", { files_length: files.length })}
           </span>
         </button>
@@ -238,7 +238,7 @@ export const FileBrowser = memo(function FileBrowser({
           {/* The chevron leads the header at the exact spot it occupies in the
               collapsed rail (pl-2 = the rail's centering offset for a size-4
               icon in w-8, same py) — the toggle stays put under the pointer. */}
-          <div className="flex items-center justify-between py-2 pr-3 pl-2 text-[0.625rem] font-semibold uppercase tracking-wide text-neutral-400">
+          <div className="flex items-center justify-between py-2 pr-3 pl-2 text-2xs font-semibold uppercase tracking-wide text-neutral-400">
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"

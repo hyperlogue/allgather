@@ -803,12 +803,12 @@ const FileBlock = memo(function FileBlock({
         <Pill className="bg-neutral-200 dark:bg-neutral-800">{f.status}</Pill>
       )}
       {f.additions > 0 && (
-        <span className="shrink-0 text-[0.6875rem] font-semibold text-green-600 dark:text-green-400">
+        <span className="shrink-0 text-2xs font-semibold text-green-600 dark:text-green-400">
           +{f.additions}
         </span>
       )}
       {f.deletions > 0 && (
-        <span className="shrink-0 text-[0.6875rem] font-semibold text-red-600 dark:text-red-400">
+        <span className="shrink-0 text-2xs font-semibold text-red-600 dark:text-red-400">
           −{f.deletions}
         </span>
       )}

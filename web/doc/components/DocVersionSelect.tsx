@@ -51,7 +51,7 @@ export function DocVersionSelect({
   const badge = (seq: number, active: boolean) => (
     <span
       className={cn(
-        "shrink-0 rounded px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold",
+        "shrink-0 rounded px-1.5 py-0.5 font-mono text-2xs font-semibold",
         active
           ? "bg-primary-100 text-primary-700 dark:bg-primary-950 dark:text-primary-300"
           : "bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300",
@@ -97,7 +97,7 @@ export function DocVersionSelect({
             id={`${listId}-latest`}
             role="status"
             aria-label={t("versionSelect.latestVersion")}
-            className="shrink-0 rounded border border-success-500 px-1 py-px text-[0.5625rem] font-semibold uppercase leading-none text-success-700 dark:text-success-300"
+            className="shrink-0 rounded border border-success-500 px-1 py-px text-3xs font-semibold uppercase leading-none text-success-700 dark:text-success-300"
           >
             {t("versionSelect.latest")}
           </span>

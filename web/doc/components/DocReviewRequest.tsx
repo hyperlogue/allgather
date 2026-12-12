@@ -159,7 +159,7 @@ function ReviewApproval({
 }
 
 const field =
-  "mt-1 w-full rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm outline-none focus:border-primary-500 max-md:text-base dark:border-neutral-700 dark:focus:border-primary-400";
+  "mt-1 w-full rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm outline-none focus:border-primary-500 max-md:text-md dark:border-neutral-700 dark:focus:border-primary-400";
 const fieldLabel = "block text-xs font-medium text-neutral-600 dark:text-neutral-300";
 
 export function ReviewRequestDialog({

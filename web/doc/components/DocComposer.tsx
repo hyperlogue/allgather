@@ -279,7 +279,7 @@ export function DocComposer({
           {[submitModifier, "↵"].map((key) => (
             <kbd
               key={key}
-              className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded border border-current px-1 font-mono text-[0.625rem] font-semibold leading-none"
+              className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded border border-current px-1 font-mono text-2xs font-semibold leading-none"
             >
               {key}
             </kbd>

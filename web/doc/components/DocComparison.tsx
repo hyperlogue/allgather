@@ -226,7 +226,7 @@ function ComparisonPreview({
           role="status"
           data-comparison-target-state={state ?? "locating"}
           className={cn(
-            "shrink-0 text-[0.625rem]",
+            "shrink-0 text-2xs",
             state === "anchored" ? "text-success-700 dark:text-success-400" : "text-neutral-500",
           )}
         >

@@ -70,7 +70,7 @@ export function QuoteBubble({
       type="button"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onQuote(pos.text)}
-      className="fixed z-50 -translate-x-1/2 -translate-y-full rounded-md bg-neutral-800 px-2 py-1 text-[0.6875rem] font-medium text-white shadow-lg ring-1 ring-black/10 hover:bg-neutral-700 dark:bg-neutral-700 dark:hover:bg-neutral-600"
+      className="fixed z-50 -translate-x-1/2 -translate-y-full rounded-md bg-neutral-800 px-2 py-1 text-2xs font-medium text-white shadow-lg ring-1 ring-black/10 hover:bg-neutral-700 dark:bg-neutral-700 dark:hover:bg-neutral-600"
       style={{ left: pos.left, top: pos.top - 6 }}
     >
       {label}

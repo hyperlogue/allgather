@@ -166,7 +166,7 @@ function NetworkConsent({
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-neutral-300 bg-white p-5 text-neutral-900 r3-modal backdrop:bg-black/40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
     >
-      <h2 id={title} className="text-base font-semibold">
+      <h2 id={title} className="text-md font-semibold">
         {external
           ? t("previewNetworkControl.docPermissions")
           : t("previewNetworkControl.allowExternalAccess2")}

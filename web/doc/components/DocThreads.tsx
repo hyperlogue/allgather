@@ -145,7 +145,7 @@ function ThreadQuote({ quote }: { quote: string }) {
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          className="mb-2 text-[0.625rem] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+          className="mb-2 text-2xs text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
           onClick={() => setOpen((value) => !value)}
         >
           {open ? t("threads.collapseQuote") : t("threads.expandQuote")}
@@ -541,6 +541,7 @@ export const DocThreadCard = memo(function DocThreadCard({
           editForm
         ) : (
           <MessageProse
+            className="text-md"
             source={thread.comments[0]!.body}
             onJumpRef={(ref) => onJumpRef(ref, originalContext)}
           />
@@ -552,7 +553,7 @@ export const DocThreadCard = memo(function DocThreadCard({
       {thread.comments.slice(1).length > 3 && (
         <button
           type="button"
-          className="mt-2.5 flex items-center gap-1 text-[0.6875rem] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
+          className="mt-2.5 flex items-center gap-1 text-2xs text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300"
           onClick={() => setEarlierOpen((value) => !value)}
         >
           <FoldTriangle open={earlierOpen} className="size-2.5" />
@@ -584,6 +585,7 @@ export const DocThreadCard = memo(function DocThreadCard({
               editForm
             ) : (
               <MessageProse
+                className="text-md"
                 source={comment.body}
                 onJumpRef={(ref) => onJumpRef(ref, comment.context)}
               />
@@ -650,7 +652,7 @@ export const DocThreadCard = memo(function DocThreadCard({
         </p>
       )}
       {!readOnly && !editing && !commenting && (
-        <div className="mt-3 flex items-center gap-1 text-[0.6875rem]">
+        <div className="mt-3 flex items-center gap-1 text-2xs">
           {resolveButton}
           {moreMenu}
           <Button
@@ -986,9 +988,9 @@ export function DocThreads({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="shrink-0 text-base font-semibold">{t("common.discussion")}</span>
+            <span className="shrink-0 text-md font-semibold">{t("common.discussion")}</span>
             {comparisonMode && (
-              <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[0.625rem] font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-300">
+              <span className="rounded-full bg-primary-100 px-2 py-0.5 text-2xs font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-300">
                 {t("threads.comparison")}
               </span>
             )}
@@ -1060,7 +1062,7 @@ export function DocThreads({
                   document.getElementById(`${tabsId}-${next}`)?.focus();
                 }}
                 className={cn(
-                  "relative z-10 rounded-md px-2.5 py-1 text-[0.6875rem] font-medium transition-colors",
+                  "relative z-10 rounded-md px-2.5 py-1 text-2xs font-medium transition-colors",
                   tab === value
                     ? value === "resolved"
                       ? "text-success-800 dark:text-success-300"
@@ -1078,13 +1080,13 @@ export function DocThreads({
             {!!draftCount && (
               <span
                 title={t("threads.draftsStayInThisBrowserUntilPosted")}
-                className="shrink-0 rounded-full bg-warning-100 px-1.5 py-0.5 text-[0.625rem] font-medium text-warning-700 dark:bg-warning-950/60 dark:text-warning-300"
+                className="shrink-0 rounded-full bg-warning-100 px-1.5 py-0.5 text-2xs font-medium text-warning-700 dark:bg-warning-950/60 dark:text-warning-300"
               >
                 ✎ {t("threads.draftCount", { count: draftCount })}
               </span>
             )}
             <span
-              className="truncate text-[0.625rem] text-neutral-400"
+              className="truncate text-2xs text-neutral-400"
               title={watchers[0]?.label ?? watchers[0]?.actor.sessionId ?? undefined}
             >
               {detail.working

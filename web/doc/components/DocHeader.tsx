@@ -291,7 +291,7 @@ export function DocTrashDialog({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          className="mt-4 w-full border border-neutral-300 bg-transparent p-2 text-sm max-md:text-base dark:border-neutral-700"
+          className="mt-4 w-full border border-neutral-300 bg-transparent p-2 text-sm max-md:text-md dark:border-neutral-700"
         />
         {trash.error && (
           <p role="alert" className="mt-2 text-sm text-red-600">
@@ -463,7 +463,7 @@ export function DocHeader({
         )}
       </div>
       {detail.state === "trashed" && (
-        <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
+        <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-2xs font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
           {t("common.trashed")}
         </span>
       )}
@@ -603,7 +603,7 @@ export function DocHeader({
               <input
                 ref={titleInput}
                 aria-label={t("header.docTitle")}
-                className="min-w-0 flex-1 rounded border border-neutral-300 bg-transparent px-2 text-sm max-md:text-base dark:border-neutral-700"
+                className="min-w-0 flex-1 rounded border border-neutral-300 bg-transparent px-2 text-sm max-md:text-md dark:border-neutral-700"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 disabled={detail.state !== "active" || edit.isPending}

@@ -10,7 +10,7 @@ export function RepresentationToggle({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex shrink-0 overflow-hidden rounded text-[0.625rem] ring-1 ring-inset ring-neutral-300 pointer-coarse:self-stretch dark:ring-neutral-700">
+    <div className="flex shrink-0 overflow-hidden rounded text-2xs ring-1 ring-inset ring-neutral-300 pointer-coarse:self-stretch dark:ring-neutral-700">
       {(["source", "rendered"] as const).map((mode) => (
         <button
           key={mode}

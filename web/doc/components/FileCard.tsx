@@ -242,7 +242,7 @@ export function FileCard({
                 viewed ? t("fileCard.markedViewedClickToUnmark") : t("fileCard.markFileViewed")
               }
               className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded px-1.5 py-0.5 text-[0.625rem] leading-3.5 font-medium transition-colors pointer-coarse:self-stretch pointer-coarse:min-w-7",
+                "flex shrink-0 items-center gap-1.5 rounded px-1.5 py-0.5 text-2xs leading-3.5 font-medium transition-colors pointer-coarse:self-stretch pointer-coarse:min-w-7",
                 viewed
                   ? "bg-success-100 text-success-700 dark:bg-success-900/50 dark:text-success-300"
                   : "text-neutral-600 hover:bg-neutral-200 hover:text-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100",

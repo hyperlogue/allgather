@@ -139,7 +139,7 @@ export function DocActionDialog({
             value={message}
             disabled={pending}
             onChange={(event) => setMessage(event.target.value)}
-            className="w-full border border-neutral-300 bg-transparent p-2 text-sm max-md:text-base dark:border-neutral-700"
+            className="w-full border border-neutral-300 bg-transparent p-2 text-sm max-md:text-md dark:border-neutral-700"
           />
         )}
         <div className="mt-4 flex justify-end gap-2">

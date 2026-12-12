@@ -28,6 +28,26 @@
    over stock green/blue/red/amber/violet everywhere in the app — with one
    exception: diff add/del (row tints, gutter rails, ± stats) keep stock
    green/red, the universal diff convention (see .gutter-add / DiffView). */
+@theme inline {
+  --text-*: initial;
+  --text-3xs: var(--text-3xs);
+  --text-3xs--line-height: 16px;
+  --text-2xs: var(--text-2xs);
+  --text-2xs--line-height: 16px;
+  --text-xs: var(--text-xs);
+  --text-xs--line-height: 20px;
+  --text-sm: var(--text-sm);
+  --text-sm--line-height: 22px;
+  --text-md: var(--text-md);
+  --text-md--line-height: 24px;
+  --text-lg: var(--text-lg);
+  --text-lg--line-height: 28px;
+  --text-xl: var(--text-xl);
+  --text-xl--line-height: 32px;
+  --text-2xl: var(--text-2xl);
+  --text-2xl--line-height: 40px;
+}
+
 @theme {
   --color-primary-50: oklch(96.3% 0.017 271.421);
   --color-primary-100: oklch(93.2% 0.032 271.895);
@@ -109,10 +129,10 @@ body,
 /* The user font-size setting scales the whole UI: Tailwind's text AND spacing
    utilities are rem-based (relative to <html>), so driving the root font-size
    zooms everything proportionally. Applying it to `body` had no effect — the
-   rem utilities ignore body and read the root. The default sizes text-sm at
-   17px. */
+   rem utilities ignore body and read the root. Text sizes come from the shared
+   whole-pixel scale in tokens.css; the 16px root keeps spacing on a 4px grid. */
 html {
-  font-size: var(--r3-font-size, calc(17px / 0.875));
+  font-size: var(--r3-font-size, 16px);
 }
 body {
   margin: 0;
@@ -170,8 +190,8 @@ html.dark {
   width: max-content;
   max-width: 100%;
   padding: 0.625rem 0.75rem;
-  font-size: 0.75rem;
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: 20px;
 }
 .r3-server-update-icon {
   width: 1rem;
@@ -187,8 +207,8 @@ html.dark {
 }
 .r3-server-update-message {
   margin-top: 0.125rem;
-  font-size: 0.625rem;
-  line-height: 1.4;
+  font-size: var(--text-2xs);
+  line-height: 16px;
 }
 .r3-server-update-action {
   align-self: stretch;
@@ -395,23 +415,23 @@ html.dark .gutter-del {
 
 /* Trusted workspace Markdown: threads, comments, and version descriptions. */
 .r3-markdown {
-  line-height: 1.6;
+  line-height: round(1.6em, 1px);
 }
 .r3-markdown h1,
 .r3-markdown h2,
 .r3-markdown h3 {
   font-weight: 600;
-  line-height: 1.25;
+  line-height: round(1.25em, 1px);
   margin: 1.2em 0 0.5em;
 }
 .r3-markdown h1 {
-  font-size: 1.6em;
+  font-size: round(1.6em, 1px);
 }
 .r3-markdown h2 {
-  font-size: 1.3em;
+  font-size: round(1.3em, 1px);
 }
 .r3-markdown h3 {
-  font-size: 1.1em;
+  font-size: round(1.1em, 1px);
 }
 .r3-markdown p,
 .r3-markdown ul,
@@ -432,12 +452,13 @@ html.dark .gutter-del {
 }
 .r3-markdown code {
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: round(0.9em, 1px);
   padding: 0.1em 0.3em;
   border-radius: 4px;
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 .r3-markdown pre {
+  line-height: round(1.5em, 1px);
   padding: 0.8em 1em;
   border-radius: 8px;
   overflow-x: auto;
@@ -554,7 +575,7 @@ html.dark .r3-markdown .r3-mmd-edgelabel-bg {
    margins so a rendered message sits flush in its card like the plain text it
    replaced (no leading/trailing gap from the first <p>'s / last block's margin). */
 .r3-msg {
-  line-height: 1.55;
+  line-height: round(1.55em, 1px);
 }
 .r3-msg > :first-child {
   margin-top: 0;
@@ -577,13 +598,13 @@ html.dark .r3-markdown .r3-mmd-edgelabel-bg {
 }
 /* Headings in a short message shouldn't balloon — cap them near body size. */
 .r3-msg h1 {
-  font-size: 1.25em;
+  font-size: round(1.25em, 1px);
 }
 .r3-msg h2 {
-  font-size: 1.15em;
+  font-size: round(1.15em, 1px);
 }
 .r3-msg h3 {
-  font-size: 1.05em;
+  font-size: round(1.05em, 1px);
 }
 
 /* An `@path:Lx-y` code reference (agent-authored; markdown.ts) rendered as a
@@ -591,7 +612,7 @@ html.dark .r3-markdown .r3-mmd-edgelabel-bg {
    visibly a location pointer rather than an external link. */
 .r3-ref {
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: round(0.9em, 1px);
   color: var(--color-primary-700);
   background: color-mix(in srgb, var(--color-primary-500) 12%, transparent);
   border-radius: 4px;

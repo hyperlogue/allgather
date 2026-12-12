@@ -80,7 +80,7 @@ export function MediaViewport({
       </button>
       <button
         type="button"
-        className={cn(buttonClass, "w-10 text-[0.625rem] tabular-nums")}
+        className={cn(buttonClass, "w-10 text-2xs tabular-nums")}
         title={t("mediaViewport.resetZoomToFit")}
         aria-label={t("mediaViewport.resetZoom")}
         disabled={disabled}

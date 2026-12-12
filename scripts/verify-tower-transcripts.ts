@@ -48,6 +48,7 @@ const ids = {
     antigravity: "77777777-2222-4333-8444-555555555555",
     unlisted: "88888888-2222-4333-8444-555555555555",
     late: "66666666-2222-4333-8444-555555555555",
+    nowhere: "55555555-2222-4333-8444-555555555555",
   },
   lines = (...records: unknown[]) =>
     records.map((record) => `${JSON.stringify(record)}\n`).join(""),
@@ -139,7 +140,8 @@ write(
 write("antigravity", brainLog(ids.antigravity), step("Audit the gannet ingress"));
 write("antigravity", brainLog(ids.unlisted), step("An unlisted skua question"));
 write("antigravity", brainLog(ids.late), step("A late dunlin question"));
-function summarize(id: string, workspace: string) {
+write("antigravity", brainLog(ids.nowhere), step("A placeless whimbrel question"));
+function summarize(id: string, workspace: string | null) {
   const db = new Database(join(local.antigravity![1], "conversation_summaries.db"));
   try {
     db.exec(`PRAGMA journal_mode=WAL;
@@ -151,13 +153,20 @@ function summarize(id: string, workspace: string) {
         last_user_input_time datetime NOT NULL,raw_summary blob)`);
     const now = new Date().toISOString().replace("T", " ").replace("Z", "+00:00");
     db.query(
-      "INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,workspace_uris,last_user_input_time) VALUES(?,?,?,?,?)",
-    ).run(id, "Synthetic conversation", now, JSON.stringify([`file://${workspace}`]), now);
+      "INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,workspace_uris,last_user_input_time) VALUES(?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET workspace_uris=excluded.workspace_uris,last_modified_time=excluded.last_modified_time",
+    ).run(
+      id,
+      "Synthetic conversation",
+      now,
+      workspace ? JSON.stringify([`file://${workspace}`]) : "",
+      now,
+    );
   } finally {
     db.close();
   }
 }
 summarize(ids.antigravity, "/work/harbor");
+summarize(ids.nowhere, null);
 write("antigravity", `${brain}/logs/chunks/transcript_full/00000000.jsonl`, "duplicate of the log");
 write("antigravity", `brain/${ids.antigravity}/scratch/notes.md`, "working file");
 
@@ -269,6 +278,7 @@ try {
     ["antigravity", `brain/${ids.antigravity}/scratch/notes.md`],
     ["antigravity", brainLog(ids.unlisted)],
     ["antigravity", brainLog(ids.late)],
+    ["antigravity", brainLog(ids.nowhere)],
   ] as const)
     assert(!existsSync(mirrored(harness, path)), `${path} must not be uploaded`);
   summarize(ids.late, "/work/harbor");
@@ -281,6 +291,18 @@ try {
     !existsSync(mirrored("antigravity", brainLog(ids.unlisted))) &&
       (await found("skua")).length === 0,
     "An Antigravity directory with no summary row was uploaded",
+  );
+  assert(
+    !existsSync(mirrored("antigravity", brainLog(ids.nowhere))) &&
+      (await found("whimbrel")).length === 0,
+    "An Antigravity session with no recorded workspace was uploaded while directories are excluded",
+  );
+  summarize(ids.nowhere, "/work/harbor");
+  await until(
+    async () =>
+      same("antigravity", brainLog(ids.nowhere)) && (await found("whimbrel")).length === 1,
+    "upload of an Antigravity session once its summary names a workspace",
+    15,
   );
   await until(
     async () => (await found("osprey")).length === 2,
@@ -458,7 +480,7 @@ try {
     "the report to count the file the owner deleted",
   );
   console.log(
-    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, Antigravity sessions found through its summaries database (one listed, one listed late, one unlisted directory left alone), a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, a health report on the machine record equal to Tower's own status, verification against the server's content hash without a re-upload, a file rewritten in place past its first 4 KiB as a new generation with a content_mismatch issue, and owner deletion. Tower status: ${JSON.stringify(status)}`,
+    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, Antigravity sessions found through its summaries database (one listed, one listed late, one unlisted directory left alone, one with no workspace held back until its row names one), a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, a health report on the machine record equal to Tower's own status, verification against the server's content hash without a re-upload, a file rewritten in place past its first 4 KiB as a new generation with a content_mismatch issue, and owner deletion. Tower status: ${JSON.stringify(status)}`,
   );
 } catch (error) {
   if (running) console.error("Server files", JSON.stringify(rows()));

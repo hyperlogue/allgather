@@ -283,6 +283,19 @@ test("only a connected machine credential may sync, and only its own files", asy
     expect((await f.request("GET", `pi?session=${session}`)).status).toBe(404);
     expect((await f.request("GET", "claude-code")).status).toBe(400);
     expect((await f.request("GET", "claude-code?session=../x")).status).toBe(400);
+    const asked = (sessions: unknown, key = f.machines[0]!.key) =>
+      f.app.request("http://127.0.0.1:4390/api/tower/transcripts/claude-code/status", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ sessions }),
+      });
+    expect((await (await asked([session, other])).json()).sessions).toMatchObject([
+      { session, files: [{ path: log, length: 14 }] },
+      { session: other, files: [] },
+    ]);
+    for (const invalid of [[], [session, session], ["../x"], "text", [7]])
+      expect((await asked(invalid)).status).toBe(400);
+    expect((await asked([session], "wrong")).status).toBe(401);
     for (const path of [
       "claude-code/projects/-work/memory/MEMORY.md",
       `claude-code/projects/-work/${session}/..%2F${other}.jsonl`,

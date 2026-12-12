@@ -414,18 +414,29 @@ export function createApp(
     if (known?.report !== next) workspace.onChange("machines");
     return c.json({ accepted: true });
   });
-  app.get("/api/tower/transcripts/:harness", (c) => {
-    const machineId = transcriptMachine(c),
-      sessions = c.req.queries("session") ?? [];
+  const transcriptStatus = (c: Context, sessions: unknown) => {
+    const machineId = transcriptMachine(c);
     if (
+      !Array.isArray(sessions) ||
       !sessions.length ||
       sessions.length > TRANSCRIPT_STATUS_MAX_SESSIONS ||
       new Set(sessions).size !== sessions.length ||
-      sessions.some((session) => !nativeSessionIdPattern.test(session))
+      sessions.some(
+        (session) => typeof session !== "string" || !nativeSessionIdPattern.test(session),
+      )
     )
       throw new AppError("invalid_sessions", "Name 1 to 200 distinct native session IDs");
-    return c.json(workspace.mirror!.status(machineId, c.req.param("harness"), sessions));
-  });
+    return c.json(workspace.mirror!.status(machineId, c.req.param("harness") ?? "", sessions));
+  };
+  app.get("/api/tower/transcripts/:harness", (c) =>
+    transcriptStatus(c, c.req.queries("session") ?? []),
+  );
+  app.post("/api/tower/transcripts/:harness/status", async (c) =>
+    transcriptStatus(
+      c,
+      ((await c.req.json().catch(() => null)) as { sessions?: unknown } | null)?.sessions,
+    ),
+  );
   app.put("/api/tower/transcripts/:harness/:path{.+}", async (c) => {
     const machineId = transcriptMachine(c),
       number = (value: string | undefined, digits: number) =>

@@ -1,19 +1,28 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { DocDelivery } from "../../../shared/doc-delivery.ts";
 import { call } from "../../api.ts";
 import { useLive } from "../../live.ts";
 import { copyText } from "../clipboard.ts";
-import { settleHandoff } from "../handoff-request.ts";
-import { Button, ChevronDown, cn, Pill, StrokeIcon, useCopyFlash } from "../ui.tsx";
+import { readDisplayPreference, writeDisplayPreference } from "../display-storage.ts";
+import { previewRequestedHandoff, settleHandoff } from "../handoff-request.ts";
+import { useTranslation } from "../i18n.ts";
+import { Button, cn, Pill, StrokeIcon, useCopyFlash, useEscape, usePopoverFocus } from "../ui.tsx";
 import type { useDocHandoff } from "../useDocHandoff.ts";
+import { HeaderIconButton } from "./WorkspaceHeader.tsx";
 
 interface Recipient {
   session_id: string;
   label: string;
-  ready: boolean;
-  selected: boolean;
-  reason: string | null;
-  availability: string;
+  direct_push: boolean;
 }
 interface Delivery {
   batch_id: string;
@@ -22,6 +31,43 @@ interface Delivery {
   session_id: string;
   state: string;
 }
+
+function useAgents(doc: string) {
+  const [open, setOpen] = useState(false);
+  const storageKey = `allgather:doc-agent:${doc}`;
+  const [preferred, setPreferred] = useState(() => readDisplayPreference(storageKey));
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null)
+        setPreferred(readDisplayPreference(storageKey));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [storageKey]);
+  const options = useQuery({
+    queryKey: ["doc-recipients", doc],
+    queryFn: () => call<Recipient[]>("docs_recipients", { doc_id: doc }),
+    refetchInterval: open || preferred ? 2000 : false,
+  });
+  const agents = options.data?.filter((r) => r.direct_push) ?? [];
+  const target = options.isError ? undefined : agents.find((r) => r.session_id === preferred);
+  const select = (id: string) => {
+    writeDisplayPreference(storageKey, id);
+    setPreferred(id);
+    setOpen(false);
+  };
+  return { open, setOpen, agents, target, select, options, doc };
+}
+const AgentContext = createContext<ReturnType<typeof useAgents> | null>(null);
+export function DocAgentProvider({ doc, children }: { doc: string; children: ReactNode }) {
+  const value = useAgents(doc);
+  return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;
+}
+function useDocAgents() {
+  const value = useContext(AgentContext);
+  if (!value) throw new Error("Missing document agent provider");
+  return value;
+}
 export function DocHandoffButton({
   handoff,
   active = true,
@@ -29,15 +75,46 @@ export function DocHandoffButton({
   handoff: ReturnType<typeof useDocHandoff>;
   active?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const { t } = useTranslation();
+  const { target, setOpen } = useDocAgents();
+  const blocked = !!target && (handoff.isPending || !handoff.pending || !!handoff.disabledReason);
+  const send = async () => {
+    if (!target) {
+      setOpen(true);
+      settleHandoff(handoff.docId);
+      return;
+    }
+    if (
+      blocked ||
+      (previewRequestedHandoff(handoff.docId) &&
+        !window.confirm(t("agents.confirmPreview", { label: target.label })))
+    ) {
+      settleHandoff(handoff.docId);
+      return;
+    }
+    try {
+      settleHandoff(handoff.docId, await handoff.send(target.session_id));
+    } catch {
+      settleHandoff(handoff.docId);
+    }
+  };
   return (
-    <>
-      <Button data-doc-handoff variant="primary" disabled={!active} onClick={() => setOpen(true)}>
-        <SendIcon className="size-3.5" />
-        Send to agents
-      </Button>
-      {open && active && <Picker handoff={handoff} close={() => setOpen(false)} />}
-    </>
+    <Button
+      data-doc-handoff
+      variant="primary"
+      disabled={!active}
+      aria-disabled={blocked || !active}
+      title={
+        target
+          ? (handoff.disabledReason ?? t("agents.sendTo", { label: target.label }))
+          : t("agents.select")
+      }
+      className={blocked ? "opacity-40" : ""}
+      onClick={() => void send()}
+    >
+      <SendIcon className="size-3.5" />
+      {target ? (handoff.isPending ? t("agents.sending") : t("agents.send")) : t("agents.choose")}
+    </Button>
   );
 }
 export function SendIcon({ className = "size-4" }: { className?: string }) {
@@ -48,194 +125,135 @@ export function SendIcon({ className = "size-4" }: { className?: string }) {
     </StrokeIcon>
   );
 }
-function WatchCommand({ doc }: { doc: string }) {
-  const { copied, flash } = useCopyFlash();
-  return (
-    <Button
-      variant="ghost"
-      className="shrink-0"
-      onClick={() => void copyText(`allgather doc watch ${doc}`).then((ok) => ok && flash())}
-    >
-      {copied ? "Copied" : "Copy watch command"}
-    </Button>
-  );
-}
-function Picker({
-  handoff,
-  close,
-}: {
-  handoff: ReturnType<typeof useDocHandoff>;
-  close: () => void;
-}) {
-  const doc = handoff.docId;
-  const titleId = useId();
-  const [selection, setSelection] = useState<string[] | null>(null),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
-  useEffect(() => {
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, [dialog]);
-  useEffect(() => () => settleHandoff(doc), [doc]);
-  const qc = useQueryClient();
-  const options = useQuery({
-    queryKey: ["doc-recipients", doc, handoff.version],
-    queryFn: () =>
-      call<Recipient[]>("docs_recipients", {
-        doc_id: doc,
-        version_seq: handoff.version ?? undefined,
-      }),
-    refetchInterval: 2000,
-  });
-  const selected = (
-    selection ??
-    options.data?.filter((r) => r.selected).map((r) => r.session_id) ??
-    []
-  ).filter((s) => options.data?.some((r) => r.session_id === s && r.ready));
-  const labels = Object.fromEntries(options.data?.map((r) => [r.session_id, r.label]) ?? []);
-  async function send() {
-    setBusy(true);
-    try {
-      const outcome = await handoff.send(selected);
-      if (outcome) settleHandoff(doc, outcome);
-      await qc.invalidateQueries({ queryKey: ["doc-deliveries", doc] });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const failure = error || options.error?.message;
-  return (
-    <dialog
-      ref={setDialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
-      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-neutral-300 bg-white p-5 text-neutral-900 r3-modal backdrop:bg-black/40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-    >
-      <div className="flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-400/10 dark:text-primary-300">
-          <SendIcon />
-        </span>
-        <div className="min-w-0">
-          <h2 id={titleId} className="font-semibold">
-            Send to agents
-          </h2>
-          <p className="mt-0.5 text-sm text-neutral-500">
-            {handoff.pending
-              ? `${handoff.pending} unsent ${handoff.pending === 1 ? "update" : "updates"} in this discussion`
-              : "Nothing new to send"}
-          </p>
-        </div>
-      </div>
-      <div className="mt-4">
-        {options.isPending ? (
-          <p className="rounded-lg border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-500 dark:border-neutral-700">
-            Finding agents…
-          </p>
-        ) : options.data?.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-500 dark:border-neutral-700">
-            No agent sessions are available. Comments stay in this document.
-          </p>
-        ) : (
-          <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-            {options.data?.map((r) => {
-              const checked = selected.includes(r.session_id);
-              return (
-                <li
-                  key={r.session_id}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2.5",
-                    checked && "bg-primary-50/60 dark:bg-primary-400/5",
-                  )}
-                >
-                  <label
-                    className={cn(
-                      "flex min-w-0 flex-1 items-center gap-3",
-                      r.ready ? "cursor-pointer" : "cursor-default",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-4 shrink-0 accent-primary-600"
-                      checked={checked}
-                      disabled={!r.ready || busy}
-                      onChange={(e) =>
-                        setSelection(
-                          e.target.checked
-                            ? [...selected, r.session_id]
-                            : selected.filter((id) => id !== r.session_id),
-                        )
-                      }
-                    />
-                    <span className="min-w-0">
-                      <span
-                        className={cn(
-                          "block truncate text-sm font-medium",
-                          !r.ready && "text-neutral-500",
-                        )}
-                      >
-                        {r.label}
-                      </span>
-                      <span className="flex items-center gap-1.5 text-xs text-neutral-500">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full",
-                            r.ready ? "bg-success-500" : "bg-neutral-400",
-                          )}
-                        />
-                        <span className="truncate">
-                          {[r.availability, r.reason].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                    </span>
-                  </label>
-                  {!r.ready && <WatchCommand doc={doc} />}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-      {handoff.disabledReason && (
-        <p className="mt-3 text-xs text-neutral-500">{handoff.disabledReason}</p>
-      )}
-      {failure && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {failure}
-        </p>
-      )}
-      <details className="group mt-4 text-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 [&::-webkit-details-marker]:hidden">
-          <ChevronDown className="size-3.5 -rotate-90 transition-transform group-open:rotate-0" />
-          Recent deliveries
-        </summary>
-        <div className="mt-2">
-          <DeliveryStatus doc={doc} labels={labels} />
-        </div>
-      </details>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" disabled={busy} onClick={close}>
-          Close
-        </Button>
-        <Button
-          variant="primary"
-          disabled={!selected.length || busy || !handoff.pending || !!handoff.disabledReason}
-          onClick={() => void send()}
-        >
-          <SendIcon className="size-3.5" />
-          {busy ? "Sending…" : selected.length > 1 ? `Send to ${selected.length} agents` : "Send"}
-        </Button>
-      </div>
-    </dialog>
-  );
-}
 
+export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null }) {
+  const { t } = useTranslation();
+  const { open, setOpen, agents, target, select, options, doc } = useDocAgents();
+  const trigger = useRef<HTMLButtonElement>(null),
+    panel = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState("");
+  const id = useId();
+  usePopoverFocus(open, panel, trigger);
+  useEscape(open, () => setOpen(false));
+  const { copied, flash } = useCopyFlash();
+  const command = `allgather doc watch ${doc}`;
+  const visible = agents.filter((a) =>
+    [a.label, a.session_id].some((text) =>
+      text.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+  );
+  useEffect(() => {
+    if (!open) setSearch("");
+  }, [open]);
+  return (
+    <>
+      <HeaderIconButton
+        ref={trigger}
+        aria-label={t("agents.agents")}
+        title={t("agents.agents")}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <StrokeIcon className="size-4">
+          <rect x="3" y="7" width="18" height="13" rx="3" />
+          <path d="M12 7V3m-2 0h4M8 12v2m8-2v2m-6 3h4" />
+        </StrokeIcon>
+      </HeaderIconButton>
+      {open && (
+        <>
+          <button
+            className="fixed inset-0 z-40 cursor-default"
+            type="button"
+            aria-label={t("agents.close")}
+            onClick={() => setOpen(false)}
+          />
+          <div
+            ref={panel}
+            role="dialog"
+            id={id}
+            aria-label={t("agents.agents")}
+            className="absolute top-full right-2 z-50 mt-1 max-h-[75dvh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-(--border-control) bg-(--bg-overlay) p-3 text-(--text) r3-popover"
+          >
+            <h2 className="mb-2 text-sm font-semibold">{t("agents.defaultAgent")}</h2>
+            <input
+              type="search"
+              aria-label={t("agents.search")}
+              placeholder={t("agents.search")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded border border-(--border-control) bg-(--bg-field) px-2 py-1 text-sm"
+            />
+            <div className="my-2 max-h-56 overflow-y-auto">
+              {options.error ? (
+                <p role="alert" className="text-xs text-(--danger)">
+                  {options.error.message}
+                </p>
+              ) : options.isPending ? (
+                <p className="text-xs text-(--text-muted)">{t("agents.finding")}</p>
+              ) : !visible.length ? (
+                <p className="py-2 text-xs text-(--text-muted)">
+                  {agents.length ? t("agents.noMatches") : t("agents.noAgents")}
+                </p>
+              ) : (
+                visible.map((a) => (
+                  <button
+                    key={a.session_id}
+                    type="button"
+                    aria-pressed={target?.session_id === a.session_id}
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-(--bg-hover) aria-pressed:bg-(--bg-selected)"
+                    onClick={() => select(a.session_id)}
+                  >
+                    <span className="min-w-0 truncate" title={a.session_id}>
+                      {a.label}
+                    </span>
+                    {target?.session_id === a.session_id && <span aria-hidden="true">✓</span>}
+                  </button>
+                ))
+              )}
+            </div>
+            {options.isFetched && (
+              <details
+                key={agents.length === 0 ? "empty" : "available"}
+                open={!agents.length}
+                className="border-t border-(--border) py-2 text-xs"
+              >
+                <summary className="cursor-pointer font-medium">{t("agents.watch")}</summary>
+                <code className="my-2 block break-all rounded bg-(--bg-field) p-2">{command}</code>
+                <Button
+                  variant="ghost"
+                  onClick={() => void copyText(command).then((ok) => ok && flash())}
+                >
+                  {copied ? t("agents.copied") : t("agents.copy")}
+                </Button>
+              </details>
+            )}
+            {delivery && (
+              <details className="border-t border-(--border) py-2 text-xs">
+                <summary className="cursor-pointer font-medium">
+                  {delivery.event === "trashed" ? t("agents.trash") : t("agents.notification")} ·{" "}
+                  {delivery.acknowledgement === "adapter"
+                    ? t("agents.accepted")
+                    : (delivery.acknowledgement ?? delivery.state)}
+                </summary>
+                <p className="mt-2 whitespace-pre-wrap break-words text-(--text-secondary)">
+                  {delivery.message}
+                </p>
+              </details>
+            )}
+            <details className="border-t border-(--border) pt-2 text-xs">
+              <summary className="cursor-pointer font-medium">{t("agents.recent")}</summary>
+              <DeliveryStatus
+                doc={doc}
+                labels={Object.fromEntries(options.data?.map((r) => [r.session_id, r.label]) ?? [])}
+              />
+            </details>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
 const deliveryTone: Record<string, string> = {
   acknowledged: "bg-success-50 text-success-800 dark:bg-success-400/10 dark:text-success-300",
   dispatched: "bg-primary-50 text-primary-700 dark:bg-primary-400/10 dark:text-primary-300",

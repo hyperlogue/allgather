@@ -772,7 +772,12 @@ export const operations = {
     true,
   ),
   docs_submit: spec(
-    z.object({ ...key, doc_id: id, recipients: z.array(id).min(1).max(100) }),
+    z.object({
+      ...key,
+      doc_id: id,
+      recipients: z.array(id).min(1).max(100),
+      direct_push: z.boolean().optional(),
+    }),
     "docs:contribute",
     "Send posted discussion to the selected agent sessions. Managed recipients also require session control and explicit machine consent.",
     true,

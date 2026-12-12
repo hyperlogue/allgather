@@ -8,11 +8,10 @@ import { useDiscussionHandoffReceipt } from "./doc-handoff.ts";
 import { useThreadStatusPending } from "./doc-thread-status.ts";
 import { useDocClient } from "./doc-ui-context.tsx";
 import { useTranslation } from "./i18n.ts";
-import { useCopyFlash } from "./ui.tsx";
 
 // The navbar and panel share delivery rules, receipts, and a mutation key so
 // either control can send a batch without duplicating an in-flight handoff.
-export function useDocHandoff(detail: DocDetail, version?: number | null) {
+export function useDocHandoff(detail: DocDetail) {
   const { t } = useTranslation();
   const docApi = useDocClient();
   const qc = useQueryClient();
@@ -26,7 +25,6 @@ export function useDocHandoff(detail: DocDetail, version?: number | null) {
     [detail.events],
   );
   const receipt = useDiscussionHandoffReceipt(detail.id, detail.threads, comments);
-  const { flash: showSent } = useCopyFlash(3000);
   const [notice, setNotice] = useState("");
   const { data: watchers = [], isPending: loadingWatchers } = useQuery({
     queryKey: ["doc-watchers", detail.id],
@@ -42,67 +40,60 @@ export function useDocHandoff(detail: DocDetail, version?: number | null) {
         ? t("outbox.waitForMessages")
         : loadingWatchers
           ? t("useDocHandoff.checkingForAnAgent")
-          : !watchers.length
-            ? null
-            : savingStatus
-              ? t("useDocHandoff.savingThreadStatus")
-              : draftCount
-                ? t("useDocHandoff.postOrDiscardDraftsBeforeSendingComments")
-                : !pending
-                  ? t("useDocHandoff.noNewCommentsOrStatusChangesTo")
-                  : receipt.hashes === null
-                    ? t("useDocHandoff.checkingPendingComments")
-                    : receipt.covered
-                      ? t("useDocHandoff.alreadySentAddOrUpdateAComment")
-                      : null;
+          : savingStatus
+            ? t("useDocHandoff.savingThreadStatus")
+            : draftCount
+              ? t("useDocHandoff.postOrDiscardDraftsBeforeSendingComments")
+              : !pending
+                ? t("useDocHandoff.noNewCommentsOrStatusChangesTo")
+                : receipt.hashes === null
+                  ? t("useDocHandoff.checkingPendingComments")
+                  : receipt.covered
+                    ? t("useDocHandoff.alreadySentAddOrUpdateAComment")
+                    : null;
   const mutation = useMutation({
     mutationKey,
-    mutationFn: async (recipients: string[]) => {
+    mutationFn: async (recipient: string) => {
       setNotice("");
-      if (recipients.length) {
-        const snapshot = receipt.begin();
-        if (!snapshot) throw new Error(t("useDocHandoff.pendingCommentsAreStillLoadingTryAgain"));
-        const result = await call<{ notification: DocNotification }>("docs_submit", {
-          doc_id: detail.id,
-          recipients,
-          operation_key: crypto.randomUUID(),
-        });
-        if (result.notification.state !== "sent" && result.notification.state !== "queued")
-          throw new Error(
-            result.notification.state === "failed"
-              ? result.notification.error
-              : t("useDocHandoff.noAgentAcceptedTheNotification"),
-          );
-        receipt.remember(snapshot);
-        setNotice(
-          "Notification submitted. Check the delivery details above the doc; model processing is unconfirmed.",
+      const snapshot = receipt.begin();
+      if (!snapshot) throw new Error(t("useDocHandoff.pendingCommentsAreStillLoadingTryAgain"));
+      const result = await call<{ notification: DocNotification }>("docs_submit", {
+        doc_id: detail.id,
+        recipients: [recipient],
+        direct_push: true,
+        operation_key: crypto.randomUUID(),
+      });
+      if (result.notification.state !== "sent" && result.notification.state !== "queued")
+        throw new Error(
+          result.notification.state === "failed"
+            ? result.notification.error
+            : t("useDocHandoff.noAgentAcceptedTheNotification"),
         );
-        showSent();
-        return result;
-      }
+      receipt.remember(snapshot);
+      setNotice("Notification submitted. Open Agents to see delivery status.");
+      return result;
     },
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ["doc", detail.id] }),
         qc.invalidateQueries({ queryKey: ["doc-watchers", detail.id] }),
+        qc.invalidateQueries({ queryKey: ["doc-deliveries", detail.id] }),
       ]),
   });
   return {
     docId: detail.id,
-    version,
     watchers,
     draftCount,
     pending,
     disabledReason,
     isPending,
     showAction: detail.state === "active",
-    label: "Send to agents",
     notice,
     error: mutation.error,
     dismiss: () => {
       setNotice("");
       mutation.reset();
     },
-    send: (recipients: string[]) => mutation.mutateAsync(recipients),
+    send: mutation.mutateAsync,
   };
 }

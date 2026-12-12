@@ -22,6 +22,7 @@ import { type ComparisonSide, DocComparison } from "./components/DocComparison.t
 import { DocComposer } from "./components/DocComposer.tsx";
 import { DocDiscussionPanel } from "./components/DocDiscussionPanel.tsx";
 import { DocFile } from "./components/DocFile.tsx";
+import { DocAgentProvider } from "./components/DocHandoffButton.tsx";
 import { DocHeader } from "./components/DocHeader.tsx";
 import { DocLoading } from "./components/DocLoading.tsx";
 import { DocPreviewSecurityProvider } from "./components/DocPreviewSecurity.tsx";
@@ -157,7 +158,9 @@ export function DocPage({ data, actions, chrome, queryClient, ...props }: DocPag
   return (
     <QueryClientProvider client={client}>
       <DocUIProvider value={environment}>
-        <DocWorkspace key={props.detail.id} {...props} />
+        <DocAgentProvider key={props.detail.id} doc={props.detail.id}>
+          <DocWorkspace {...props} />
+        </DocAgentProvider>
       </DocUIProvider>
     </QueryClientProvider>
   );

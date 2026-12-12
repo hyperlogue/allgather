@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, loadBoot } from "./doc/api.ts";
 import { DocPreview } from "./doc/components/DocPreview.tsx";
+import { DocTags } from "./doc/components/DocTags.tsx";
 import { WorkspaceHeader } from "./doc/components/WorkspaceHeader.tsx";
 import { docApi } from "./doc/doc-api.ts";
 import { DocPage } from "./doc/doc-page.tsx";
@@ -38,7 +39,7 @@ function Workspace() {
     parent.postMessage({ type: `allgather-doc-${action}`, id }, location.origin);
   useEffect(() => {
     if (auth !== false) return;
-    const stop = live.subscribe({ fast: [`doc:${id}`], normal: ["docs"] }, () => {
+    const stop = live.subscribe({ fast: [`doc:${id}`], normal: ["docs", "tasks"] }, () => {
       void queryClient.invalidateQueries({ queryKey: ["doc-watchers", id] });
       void queryClient.invalidateQueries({ queryKey: ["doc", id] });
     });
@@ -80,31 +81,20 @@ function Workspace() {
       queryClient={queryClient}
       chrome={{
         header: (children) => (
-          <>
-            <WorkspaceHeader
-              embedded={embedded}
-              onHome={embedded ? () => libraryAction("library") : undefined}
-            >
-              {children}
-            </WorkspaceHeader>
-            {detail.delivery && (
-              <details className="doc-delivery">
-                <summary>
-                  {detail.delivery.event === "trashed"
-                    ? "Trash notification"
-                    : "Last review notification"}{" "}
-                  ·{" "}
-                  {detail.delivery.acknowledgement === "adapter"
-                    ? "Adapter accepted"
-                    : (detail.delivery.acknowledgement ?? detail.delivery.state)}
-                </summary>
-                <p>{detail.delivery.message}</p>
-              </details>
-            )}
-          </>
+          <WorkspaceHeader
+            embedded={embedded}
+            onHome={embedded ? () => libraryAction("library") : undefined}
+          >
+            {children}
+          </WorkspaceHeader>
         ),
-        actions: embedded
-          ? (close) => (
+        actions: (close) => (
+          <>
+            <DocTags
+              doc={detail}
+              updated={() => queryClient.invalidateQueries({ queryKey: ["doc", id] })}
+            />
+            {embedded && (
               <>
                 <Button
                   variant="ghost"
@@ -126,8 +116,9 @@ function Workspace() {
                   Open separately
                 </a>
               </>
-            )
-          : undefined,
+            )}
+          </>
+        ),
         onOpenDoc: (target, href) => {
           if (parent !== window)
             parent.postMessage(

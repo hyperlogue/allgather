@@ -65,65 +65,6 @@ function NewPage({
     </Dialog>
   );
 }
-function TagEditor({ doc, update }: { doc: Doc; update: (doc: Doc) => void }) {
-  const [tag, setTag] = useState("");
-  const { busy, error, run } = useAction();
-  const assign = (name: string, assigned: boolean) =>
-    run(async () => {
-      update(
-        await call<Doc>("docs_tag", {
-          doc_id: doc.id,
-          tag: name,
-          assigned,
-          operation_key: crypto.randomUUID(),
-        }),
-      );
-      if (assigned) setTag("");
-    });
-  return (
-    <details className="document-tags">
-      <summary>Tags{doc.tags?.length ? ` (${doc.tags.length})` : ""}</summary>
-      {(doc.tags ?? []).map((t) => (
-        <span key={t} className="chip">
-          {t}
-          {doc.state === "active" && (
-            <button
-              type="button"
-              aria-label={`Remove ${t}`}
-              disabled={busy}
-              onClick={() => void assign(t, false)}
-            >
-              ×
-            </button>
-          )}
-        </span>
-      ))}
-      {doc.state === "active" && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void assign(tag, true);
-          }}
-        >
-          <label>
-            New tag{" "}
-            <input
-              maxLength={256}
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-              placeholder="plan/202203"
-              required
-            />
-          </label>
-          <Button type="submit" disabled={busy}>
-            Add tag
-          </Button>
-        </form>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </details>
-  );
-}
 const docStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
@@ -268,15 +209,6 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     return (
       <div className="doc-workspace">
         <ErrorText>{error}</ErrorText>
-        {detail?.id === selected && (
-          <TagEditor
-            doc={detail}
-            update={(d) => {
-              setDetail((current) => current && { ...current, ...d });
-              changed();
-            }}
-          />
-        )}
         <iframe
           ref={frame}
           title="Document workspace"

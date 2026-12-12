@@ -53,6 +53,7 @@ test("keeping the latest publication makes an independent copy and honors the or
       input: { body: "Check wording", target: { kind: "doc" } },
     });
     const get = (id: string) => w.dispatch("docs_get", { doc_id: id }, actor) as Promise<DocDetail>;
+    expect((await get(a.id)).ownerReviews).toEqual([{ taskId: review.id, versionId: `${a.id}@1` }]);
     expect((await get(a.id)).openWork?.map((item) => item.id).sort()).toEqual(
       [review.id, thread.id].sort(),
     );

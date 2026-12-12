@@ -22,7 +22,7 @@ import { AgentName } from "./AgentName.tsx";
 import { CommandPaletteButton } from "./CommandPalette.tsx";
 import { DocActionDialog } from "./DocActionDialog.tsx";
 import { DocDiscussionToggle } from "./DocDiscussionToggle.tsx";
-import { DeliveryStatus, DocHandoffButton } from "./DocHandoffButton.tsx";
+import { DocAgentsButton, DocHandoffButton } from "./DocHandoffButton.tsx";
 import { DocHandoffNotice } from "./DocHandoffNotice.tsx";
 import { DocKindIcon } from "./DocKindIcon.tsx";
 import { DocPreviewSecurity } from "./DocPreviewSecurity.tsx";
@@ -33,16 +33,8 @@ import { MessageProse } from "./Message.tsx";
 import { Notification, type NotificationProps } from "./Notifications.tsx";
 import { WorkspaceHeader } from "./WorkspaceHeader.tsx";
 
-function DocSendComments({
-  detail,
-  visible,
-  version,
-}: {
-  detail: DocDetail;
-  visible: boolean;
-  version: number | null;
-}) {
-  const handoff = useDocHandoff(detail, version);
+function DocSendComments({ detail, visible }: { detail: DocDetail; visible: boolean }) {
+  const handoff = useDocHandoff(detail);
   const root = useRef<HTMLDivElement>(null);
   useKeyBindings({
     handOff:
@@ -471,23 +463,25 @@ export function DocHeader({
         )}
       </div>
       {detail.state === "trashed" && (
-        <details className="px-3 text-xs">
-          <summary>Agent deliveries</summary>
-          <DeliveryStatus doc={detail.id} />
-        </details>
-      )}
-      {detail.state === "trashed" && (
         <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-[0.625rem] font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
           {t("common.trashed")}
         </span>
       )}
       <div className="min-w-0 flex-1" />
       {reviewVersion !== undefined && onRequestReview && (
-        <RequestReviewButton seq={reviewVersion} onClick={onRequestReview} />
+        <RequestReviewButton
+          docId={detail.id}
+          review={
+            detail.ownerReviews?.find((r) => r.versionId === `${detail.id}@${reviewVersion}`)
+              ?.taskId
+          }
+          seq={reviewVersion}
+          onClick={onRequestReview}
+        />
       )}
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
-          <DocSendComments detail={detail} version={selectedVersion} visible={!discussionVisible} />
+          <DocSendComments detail={detail} visible={!discussionVisible} />
           {workingThreads.length > 0 && (
             <span
               role="img"
@@ -522,6 +516,7 @@ export function DocHeader({
           />
         </div>
       )}
+      <DocAgentsButton delivery={detail.delivery} />
       {onToggleCommenting && (
         <Button
           disabled={commentingLocked}

@@ -89,18 +89,9 @@ export async function verifyDocBrowser(
     await b.evaluate(
       `[...document.querySelectorAll('[data-doc-handoff]')].find(b=>!b.disabled&&!b.closest('[inert]')&&b.getClientRects().length).click()`,
     );
-    try {
-      await b.until(
-        `document.querySelector('dialog[open]')?.textContent.includes('Send to agents') && [...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Send' && b.disabled)`,
-      );
-    } catch (e) {
-      console.log(
-        await b.evaluate(
-          `({text:document.body.innerText.slice(0,4000),button:document.querySelector('[data-doc-handoff]')?.outerHTML,errors:window.testErrors})`,
-        ),
-      );
-      throw e;
-    }
+    await b.until(
+      `document.querySelector('[role=dialog][aria-label=Agents] details[open] code')?.textContent === ${JSON.stringify(`allgather doc watch ${id}`)}`,
+    );
     await b.command("Input.dispatchKeyEvent", {
       type: "keyDown",
       key: "Escape",

@@ -877,7 +877,7 @@ export function DocThreads({
         : "active",
     );
   }, [activeThread, detail.threads, setTab]);
-  const handoff = useDocHandoff({ ...detail, threads: notes }, context.versionSeq);
+  const handoff = useDocHandoff(detail);
   const { draftCount, watchers, pending } = handoff;
   const noteOpen = useDocNoteOpen(detail.id);
   const wasNoteOpen = useRef(noteOpen);

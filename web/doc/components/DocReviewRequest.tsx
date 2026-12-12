@@ -1,9 +1,12 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AgentSession, Page, Role, Task } from "../../../shared/contracts.ts";
 import type { DocDetail } from "../../../shared/docs.ts";
 import { call } from "../../api.ts";
 import { parseAssignment } from "../../task-assignment.tsx";
+import { useTranslation } from "../i18n.ts";
 import { Button, StrokeIcon } from "../ui.tsx";
+import { HeaderIconButton } from "./WorkspaceHeader.tsx";
 
 export function ReviewIcon({ className = "size-4" }: { className?: string }) {
   return (
@@ -15,18 +18,143 @@ export function ReviewIcon({ className = "size-4" }: { className?: string }) {
   );
 }
 
-export function RequestReviewButton({ seq, onClick }: { seq: number; onClick: () => void }) {
+export function RequestReviewButton({
+  seq,
+  docId,
+  review,
+  onClick,
+}: {
+  seq: number;
+  docId: string;
+  review?: string;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  const [opened, setOpened] = useState<string | null>(null);
+  const label = t(review ? "agents.openApproval" : "agents.requestReview", { seq });
   return (
-    <Button
-      variant="nav"
-      className="mr-1 h-[calc(1.75rem-2px)] shrink-0 max-md:size-9 max-md:justify-center max-md:p-0!"
-      title={`Request review of v${seq}`}
-      aria-label={`Request review of v${seq}`}
-      onClick={onClick}
+    <>
+      <HeaderIconButton
+        title={label}
+        aria-label={label}
+        onClick={() => {
+          if (review) setOpened(review);
+          else onClick();
+        }}
+      >
+        {review ? (
+          <ReviewIcon className="size-4 text-(--accent)" />
+        ) : (
+          <StrokeIcon className="size-4">
+            <rect x="4" y="4" width="16" height="17" rx="2" />
+            <path d="M9 4V2h6v2M8 12h8m-4-4v8" />
+          </StrokeIcon>
+        )}
+      </HeaderIconButton>
+      {review && opened === review && (
+        <ReviewApproval
+          key={review}
+          docId={docId}
+          taskId={review}
+          seq={seq}
+          close={() => setOpened(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function ReviewApproval({
+  docId,
+  taskId,
+  seq,
+  close,
+}: {
+  docId: string;
+  taskId: string;
+  seq: number;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const key = ["doc-review-task", taskId];
+  const task = useQuery({
+    queryKey: key,
+    queryFn: () => call<Task>("tasks_get", { task_id: taskId }),
+  });
+  const approve = useMutation({
+    mutationFn: (revision: number) =>
+      call("tasks_resolve", {
+        task_id: taskId,
+        expected_revision: revision,
+        operation_key: crypto.randomUUID(),
+        comment: `Approved v${seq} of ${docId}.`,
+      }),
+    onSuccess: close,
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["doc", docId] }),
+        qc.invalidateQueries({ queryKey: key }),
+      ]),
+  });
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={heading}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!approve.isPending) close();
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-(--border-control) bg-(--bg-overlay) p-5 text-(--text) r3-modal backdrop:bg-black/40"
     >
-      <ReviewIcon />
-      <span className="max-md:hidden">Request review</span>
-    </Button>
+      <h2 id={heading} className="flex items-center gap-2 font-semibold">
+        <ReviewIcon />
+        {t("agents.reviewVersion", { seq })}
+      </h2>
+      {task.data && (
+        <div className="my-4">
+          <p className="font-medium">{task.data.title}</p>
+          <p className="mt-2 max-h-[45vh] overflow-y-auto whitespace-pre-wrap break-words text-sm text-(--text-secondary)">
+            {task.data.body}
+          </p>
+        </div>
+      )}
+      {(task.error || approve.error) && (
+        <p role="alert" className="text-sm text-(--danger)">
+          {(task.error ?? approve.error)?.message}
+        </p>
+      )}
+      <div className="mt-4 flex items-center gap-2">
+        <a
+          className="mr-auto text-sm text-(--accent)"
+          target="_top"
+          href={`/t/${encodeURIComponent(taskId)}`}
+        >
+          {taskId}
+        </a>
+        <Button disabled={approve.isPending} onClick={close}>
+          {t("common.close")}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={
+            approve.isPending ||
+            !task.data ||
+            task.data.assignee?.kind !== "owner" ||
+            !!task.data.closed_at ||
+            task.data.blocked
+          }
+          onClick={() => task.data && approve.mutate(task.data.revision)}
+        >
+          {t("agents.approve")}
+        </Button>
+      </div>
+    </dialog>
   );
 }
 
@@ -43,6 +171,7 @@ export function ReviewRequestDialog({
   initial?: number;
   close: () => void;
 }) {
+  const qc = useQueryClient();
   const ids = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const question = useRef<HTMLTextAreaElement>(null);
@@ -89,6 +218,7 @@ export function ReviewRequestDialog({
           assignee: parseAssignment(assignee),
         }),
       );
+      void qc.invalidateQueries({ queryKey: ["doc", doc.id] });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

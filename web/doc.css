@@ -20,21 +20,6 @@ body,
   color: var(--accent);
 }
 
-.doc-delivery {
-  flex: none;
-  border-bottom: 1px solid var(--border);
-  padding: 6px 14px;
-  font: 12px / 1.6 system-ui;
-  color: var(--text-muted);
-}
-.doc-delivery summary {
-  cursor: pointer;
-}
-.doc-delivery p {
-  margin: 5px 0;
-  max-width: 850px;
-}
-
 html,
 body {
   background: var(--bg-page);

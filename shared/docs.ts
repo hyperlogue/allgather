@@ -9,6 +9,7 @@ export type {
 } from "./doc-usage.ts";
 
 import type { AttachmentInput, DocAttachment } from "./attachments.ts";
+import type { DocDelivery } from "./doc-delivery.ts";
 import type { WorkerSubscription } from "./doc-subscription.ts";
 
 export type {
@@ -317,6 +318,8 @@ export interface DocumentWorkLink {
 }
 export interface DocDetail extends Doc {
   pageRevisions?: { current: number; saved: number | null };
+  delivery?: DocDelivery | null;
+  ownerReviews?: { taskId: string; versionId: string }[];
   openWork?: DocumentWorkLink[];
   originalWork?: DocumentWorkLink[];
   trashRetentionDays: number;

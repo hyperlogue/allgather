@@ -75,7 +75,7 @@ Rules:
 1. Start from a click or key press on a type="button" control; the preview has no native form submission. createThread, comment and submit act as the signed-in owner and are accepted only during a recent user action, so call them first and one after another.
 2. Write a body that stands alone: name the question and the chosen option by its stable value and include free text. Bodies render as Markdown.
 3. Anchor the thread with locator.selector on a unique, stable id; omit locator for the whole page.
-4. Call submit() last. It opens the workspace Send to agents picker, where the human chooses which agent sessions receive every pending comment on the doc.
+4. Call submit() last. The workspace asks the human to confirm delivery to the default agent. With no default, it opens Agents so the human can choose one and then send.
 5. Disable the control while calls run; every createThread call creates a new thread.
 6. Show each rejection's message in the page and re-enable the control for retry.
 Use one thread per independent question, or one thread for a single decision. Add to an existing thread with comment({ threadId, body }).
@@ -85,7 +85,7 @@ readAsset(path) -> a Blob of the published file in this version. bindImage(img, 
 getContext() -> {docId, versionSeq, path, resourceRoot, representation, state}; enable input only while state is active.
 getThreads() -> every thread on the doc: {id, status open|resolved, target, createdAt, updatedAt, comments[{id, author {role human|agent, sessionId}, body, createdAt, sentAt}]}.
 createThread({body, locator?}) -> the new thread. comment({threadId, body}) -> the new comment. Exactly these keys; body is 1 to 1,048,576 characters. locator takes selector with optional shadowHosts, ancestors, quote, prefix, suffix, route (starting with ? or #) and viewport.
-submit() -> {notification: {state}}; sent or queued once the human sends from the picker, none when they close it without sending, which leaves comments pending. It rejects when the workspace cannot open the picker.
+submit() -> {notification: {state}}; sent or queued after confirmed delivery, or none if the human cancels, no default agent is available, or nothing can be sent.
 subscribe(listener) calls listener() after workspace updates; read getThreads() again inside it to restore answered questions and show agent replies.
 isCommentMode() returns a boolean immediately; onCommentModeChange(listener) calls listener(on) when the mode changes. Both return immediately; subscriptions return an unsubscribe function.
 Keep unsent draft state in localStorage.

@@ -110,6 +110,18 @@ export class Docs {
     };
     if (detail.kind === "page") detail.pageRevisions = this.store.pages.revisions(id) ?? undefined;
     if (principal) {
+      detail.ownerReviews = this.w
+        .all<{ taskId: string; versionId: string }>(
+          `SELECT t.id AS taskId, r.target_id AS versionId FROM doc_entities d
+         JOIN entities v ON v.id=d.entity_id AND v.kind='doc_version'
+         JOIN relations r ON r.target_id=d.entity_id AND r.type='references'
+         JOIN tasks t ON t.id=r.source_id
+         WHERE d.doc_id=? AND t.closed_at IS NULL AND json_extract(t.assignee,'$.kind')='owner'
+         AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review')
+         ORDER BY t.created_at DESC, t.id`,
+          id,
+        )
+        .filter((row) => this.w.graph.canRead(this.w.graph.entity(row.taskId), principal));
       detail.openWork = this.workLinks(this.openWork(id), principal);
       detail.originalWork = this.workLinks(
         this.w.all<{ id: string }>(
@@ -554,7 +566,7 @@ export class Docs {
       case "docs_retry_delivery":
         return this.batches.retry(id, String(a.batch_id), String(a.recipient));
       case "docs_submit":
-        return this.batches.send(id, a.recipients as string[]);
+        return this.batches.send(id, a.recipients as string[], a.direct_push === true);
       case "doc_threads_delete":
         this.conversations.delete(String(a.thread_id), actor);
         return { deleted: true, id: a.thread_id };

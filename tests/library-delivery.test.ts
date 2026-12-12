@@ -44,13 +44,16 @@ test("selected background sessions receive one frozen batch each and acknowledge
       doc_id: id,
       input: { target: { kind: "doc" }, body: "Trace this decision" },
     });
+    await expect(
+      call("docs_submit", { doc_id: id, recipients: ["first"], direct_push: true }),
+    ).rejects.toThrow("authorized push connection");
     const sent = await call<{ batch_id: string }>("docs_submit", {
       doc_id: id,
       recipients: ["first", "second"],
     });
     expect(await first.result).toEqual({ result: "comments", batchId: sent.batch_id });
     expect(await second.result).toEqual({ result: "comments", batchId: sent.batch_id });
-    expect(w.docs!.watches.current(id, "other")?.info.id).toBe(other.info.id);
+    expect(w.docs!.watches.current(id, other.recipient)?.info.id).toBe(other.info.id);
     const input = { doc_id: id, batch_id: sent.batch_id };
     await expect(call("docs_batch_fetch", input, agent("other"))).rejects.toThrow(
       "No discussion batch",
@@ -61,13 +64,13 @@ test("selected background sessions receive one frozen batch each and acknowledge
     ).toContain("Trace this decision");
     await call("docs_batch_ack", input, agent("first"));
     expect(await call<unknown[]>("docs_deliveries", { doc_id: id })).toEqual([
-      expect.objectContaining({ session_id: "first", state: "acknowledged" }),
-      expect.objectContaining({ session_id: "second", state: "queued" }),
+      expect.objectContaining({ session_id: second.recipient, state: "queued" }),
+      expect.objectContaining({ session_id: first.recipient, state: "acknowledged" }),
     ]);
     await call("docs_trash", { doc_id: id });
     expect((await other.result).result).toBe("trashed");
     expect(await call<unknown[]>("docs_deliveries", { doc_id: id })).toContainEqual(
-      expect.objectContaining({ session_id: "second", state: "stopped" }),
+      expect.objectContaining({ session_id: second.recipient, state: "stopped" }),
     );
   } finally {
     w.docs?.watches.close();
@@ -120,6 +123,7 @@ test("background watchers receive batches addressed to their own client identity
         ready: true,
         selected: false,
         availability: "Background watch running",
+        direct_push: false,
       });
     const pidId = pidRecipient!.session_id,
       namedId = namedRecipient!.session_id;

@@ -165,9 +165,12 @@ test("managed notifications preserve provenance, serialize turns, and reconcile 
       target_session_id: f.r.session_id,
       content: [{ type: "text", text: "Existing work" }],
     });
+    expect(await f.w.dispatch("docs_recipients", { doc_id: doc }, f.owner)).toContainEqual(
+      expect.objectContaining({ session_id: f.r.session_id, direct_push: true }),
+    );
     const submitted = await f.docCall<{ notification: { command_id: string; route: string } }>(
       "docs_submit",
-      { doc_id: doc },
+      { doc_id: doc, direct_push: true },
     );
     const id = submitted.notification.command_id;
     expect(submitted.notification.route).toBe("managed");

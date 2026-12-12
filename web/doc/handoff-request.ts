@@ -5,6 +5,8 @@ export type HandoffOutcome = { notification: DocNotification };
 const unsent: HandoffOutcome = { notification: { state: "none" } };
 const waiting = new Map<string, (outcome: HandoffOutcome) => void>();
 
+export const previewRequestedHandoff = (docId: string) => waiting.has(docId);
+
 export function requestHandoff(
   docId: string,
   open: () => boolean = () => runKeyAction("handOff"),

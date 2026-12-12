@@ -106,7 +106,7 @@ test("doc guides document native page loading, blocked frames, and the page util
     "/r3/utility.js or style .r3-comment-mode keep working",
     "createThread",
     "submit()",
-    "Send to agents picker",
+    "default agent",
     "isCommentMode()",
     "onCommentModeChange",
     "allgather-comment-mode",
@@ -177,7 +177,7 @@ test("page assets are ordinary same-origin addresses under the version", async (
   }
 });
 
-test("page utility submit lets the human choose recipients in the Send to agents picker", async () => {
+test("page utility submit waits for the workspace handoff outcome", async () => {
   const context = {
     docId: "doc_handoff",
     versionSeq: 1,

@@ -67,6 +67,10 @@ export class DocumentBatches {
         session_id: session.id,
         label: session.label ?? session.id,
         ready,
+        direct_push:
+          registration?.kind === "watch"
+            ? !!this.pushRegistration(id, session.id)
+            : !!ready && registration?.kind === "listen",
         selected: !!ready && selected?.publishedBy.sessionId === session.id,
         reason: version
           ? `Published v${version.seq}`
@@ -91,6 +95,7 @@ export class DocumentBatches {
         session_id: watch.recipient,
         label: watch.info.label ?? watch.recipient,
         ready: true,
+        direct_push: false,
         selected: false,
         reason: null,
         availability: "Background watch running",
@@ -121,14 +126,9 @@ export class DocumentBatches {
       ? watch
       : null;
   }
-  private route(id: string, session: string) {
-    const watcher = isWatcherRecipient(session);
-    if (!watcher) this.w.access.require(this.w.access.session(session));
-    const watch = this.watching(id, session);
-    if (watch) return { principal: watch.principal.id, watch: true };
-    const registered = watcher ? null : this.docs.notifications.selected(id, session);
-    if (
-      registered &&
+  private pushRegistration(id: string, session: string) {
+    const registered = this.docs.notifications.selected(id, session);
+    return registered &&
       this.docs.notifications.authorized(
         registered.principal,
         id,
@@ -136,15 +136,23 @@ export class DocumentBatches {
         registered.subscription.grantId,
       ) &&
       this.docs.notifications.target(session)
-    )
-      return { principal: registered.principal, watch: false };
+      ? registered
+      : null;
+  }
+  private route(id: string, session: string, directPush = false) {
+    const watcher = isWatcherRecipient(session);
+    if (!watcher) this.w.access.require(this.w.access.session(session));
+    const watch = !directPush && this.watching(id, session);
+    if (watch) return { principal: watch.principal.id, watch: true };
+    const registered = watcher ? null : this.pushRegistration(id, session);
+    if (registered) return { principal: registered.principal, watch: false };
     throw new AppError(
       "recipient_unavailable",
       "The selected session needs an active watch or an authorized push connection",
       409,
     );
   }
-  send(id: string, sessions: string[]) {
+  send(id: string, sessions: string[], directPush = false) {
     const detail = this.docs.detail(id);
     const snapshot = this.docs.conversations.snapshot(id);
     if (!snapshot.threads.length && !snapshot.comments.length)
@@ -169,7 +177,7 @@ export class DocumentBatches {
       isWatcherRecipient(session) ? session : this.w.sessions.resolve(session),
     );
     for (const session of new Set(recipients)) {
-      const route = this.route(id, session);
+      const route = this.route(id, session, directPush);
       const delivery = route.watch ? null : this.docs.notifications.enqueue(id, session, batch);
       deliveries.push({ session, ...delivery });
       this.w.run(

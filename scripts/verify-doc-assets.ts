@@ -332,9 +332,10 @@ try {
     modifiers: 8,
   });
   await b.until(
-    `[...document.querySelectorAll('[popover] code')].some(c=>c.textContent===${JSON.stringify(`allgather doc comments ${html.id}`)})`,
+    `[...document.querySelectorAll('[role=dialog][aria-label=Agents] details[open] code')].some(c=>c.textContent===${JSON.stringify(`allgather doc watch ${html.id}`)})`,
   );
 
+  await b.evaluate(`document.querySelector('[aria-label="Close agents"]').click()`);
   await running.workspace.dispatch(
     "docs_listen",
     {

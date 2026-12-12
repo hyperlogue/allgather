@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { startServer } from "../server/index.ts";
@@ -318,6 +321,78 @@ try {
   await tower("transcripts", "backfill", "--all");
   await until(() => same("claude-code", subagent), "re-upload of a file the server lost");
 
+  type Report = NonNullable<NonNullable<Machine["transcript_sync"]>["report"]>;
+  const reported = async () =>
+      (await operation<Machine>("machines_get", { machine_id: machineId })).transcript_sync
+        ?.report ?? null,
+    told = () => tower<Report>("transcripts", "status"),
+    agree = (a: Report, b: Report) =>
+      (
+        [
+          "state",
+          "tracked_files",
+          "pending_files",
+          "pending_bytes",
+          "skipped_files",
+          "deleted_files",
+        ] as const
+      ).every((key) => a[key] === b[key]) &&
+      JSON.stringify(a.issues.map((issue) => [issue.kind, issue.harness, issue.path])) ===
+        JSON.stringify(b.issues.map((issue) => [issue.kind, issue.harness, issue.path]));
+  await until(async () => {
+    const report = await reported();
+    return (
+      report?.state === "idle" &&
+      report.pending_files === 0 &&
+      report.tracked_files > 0 &&
+      report.last_upload_at !== null &&
+      agree(report, await told())
+    );
+  }, "the machine record to carry Tower's idle report");
+
+  await running.workspace.transcriptIndex!.flush();
+  assert(
+    running.workspace.one<{ content_length: number }>(
+      "SELECT content_length FROM transcript_files WHERE path=? AND generation=0",
+      output,
+    )!.content_length === large.length,
+    "The server did not hash the whole tool output",
+  );
+  const verifiedRows = JSON.stringify(rows());
+  await tower("transcripts", "backfill", "--all");
+  await until(
+    async () => ((await told()).last_verified_at ?? 0) > 0,
+    "verification against the server's content hash",
+  );
+  assert(JSON.stringify(rows()) === verifiedRows, "A verified file was uploaded again");
+
+  const rewritten = openSync(join(local["claude-code"]![1], output), "r+");
+  writeSync(rewritten, "Z", 5 * 1024 * 1024);
+  closeSync(rewritten);
+  await tower("transcripts", "backfill", "--all");
+  await until(
+    () =>
+      existsSync(mirrored("claude-code", `.replaced/0/${output}`)) && same("claude-code", output),
+    "a file rewritten in place as a new generation",
+  );
+  assert(
+    readFileSync(mirrored("claude-code", `.replaced/0/${output}`)).equals(large),
+    "The copy from before the rewrite was not kept",
+  );
+  await until(async () => {
+    const report = await reported();
+    return (
+      report?.pending_files === 0 &&
+      report.issues.some(
+        (issue) =>
+          issue.kind === "content_mismatch" &&
+          issue.harness === "claude-code" &&
+          issue.path === output,
+      ) &&
+      agree(report, await told())
+    );
+  }, "the machine record to list the content mismatch");
+
   const session = running.workspace.one<{ session_id: string }>(
       "SELECT session_id FROM transcript_files WHERE path=?",
       claudeLog,
@@ -342,8 +417,12 @@ try {
       (await found("fulmar")).length === 0,
     "Deleted content came back",
   );
+  await until(
+    async () => ((await reported())?.deleted_files ?? 0) > 0,
+    "the report to count the file the owner deleted",
+  );
   console.log(
-    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, and owner deletion. Tower status: ${JSON.stringify(status)}`,
+    `Transcript sync passed with actual Tower and Allgather (synthetic session files): startup upload within the lookback, path and directory exclusions, a 9 MiB tool output in chunks, live append, no re-upload after a restart, backfill, replaced file as a new generation, recovery of a file the server lost, a health report on the machine record equal to Tower's own status, verification against the server's content hash without a re-upload, a file rewritten in place past its first 4 KiB as a new generation with a content_mismatch issue, and owner deletion. Tower status: ${JSON.stringify(status)}`,
   );
 } catch (error) {
   if (running) console.error("Server files", JSON.stringify(rows()));

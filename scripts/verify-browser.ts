@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { liveIntervals } from "../web/live.ts";
 import { browserPasskeyLogin, browserSession } from "./browser.ts";
 import { fixtureLogin, fixtureLoginLink, fixtureTowerEnrollment } from "./fixture-auth.ts";
 import { startServer } from "./fixture-server.ts";
@@ -489,6 +490,7 @@ try {
   );
   await b.until(
     `document.querySelector('.checkout-list')?.textContent.includes('/work/moved-feature') && !document.querySelector('.checkout-list')?.textContent.includes('/work/example-feature')`,
+    liveIntervals.normal + 5000,
   );
   checkoutSocket.close();
   await b.until(

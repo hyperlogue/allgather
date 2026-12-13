@@ -127,8 +127,8 @@ export async function browserSession(executable: string, flags: string[] = []) {
       if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
       return (r.result as { value: T }).value;
     };
-    const until = async (expression: string) => {
-      for (let n = 0; n < 100; n++) {
+    const until = async (expression: string, timeoutMs = 10000) => {
+      for (let n = 0; n < timeoutMs / 100; n++) {
         if (await evaluate(expression)) return;
         await Bun.sleep(100);
       }

@@ -118,23 +118,30 @@ function Connections({ mcp, manageMachines }: { mcp: string; manageMachines: () 
   const refresh = useLive({ normal: ["access"] });
   const [clients, setClients] = useState<RegisteredClient[]>([]);
   const [editing, setEditing] = useState<RegisteredClient | null>(null);
+  const [loadError, setLoadError] = useState("");
   const { busy, error, run } = useAction();
   const load = useCallback(() => request<typeof clients>("/api/clients").then(setClients), []);
+  const reload = useCallback(
+    () =>
+      load().then(
+        () => setLoadError(""),
+        (e: Error) => setLoadError(e.message),
+      ),
+    [load],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh the client list when server updates arrive.
   useEffect(() => {
-    void run(async () => {
-      await load();
-    });
-  }, [load, run, refresh]);
+    void reload();
+  }, [reload, refresh]);
   const reloadAccess = async () => {
     const next = await request<RegisteredClient[]>("/api/clients");
     setClients(next);
     setEditing((previous) => next.find((c) => c.id === previous?.id) ?? null);
   };
   useEffect(() => {
-    const timer = setInterval(() => void run(load), 30000);
+    const timer = setInterval(() => void reload(), 30000);
     return () => clearInterval(timer);
-  }, [load, run]);
+  }, [reload]);
   const selected = editing;
   return (
     <div className="page connections">
@@ -147,7 +154,7 @@ function Connections({ mcp, manageMachines }: { mcp: string; manageMachines: () 
           </p>
         </div>
       </header>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>{error || loadError}</ErrorText>
       <section className="page-section" aria-labelledby="clients-title">
         <div className="section-head">
           <div>

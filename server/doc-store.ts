@@ -521,7 +521,18 @@ export class DocStore {
     ) {
       throw new DocError("Publication key was already used for different content or metadata", 409);
     }
+    this.releaseUploads(id, row.seq);
     return versionFromRow(row);
+  }
+
+  private releaseUploads(id: string, seq: number) {
+    this.db
+      .query(
+        `DELETE FROM doc_uploads WHERE doc_id = ?1 AND blob_hash IN (
+        SELECT blob_hash FROM doc_version_files WHERE doc_id = ?1 AND version_seq = ?2
+        UNION SELECT rendered_blob_hash FROM doc_version_files WHERE doc_id = ?1 AND version_seq = ?2)`,
+      )
+      .run(id, seq);
   }
 
   private publicationGate(
@@ -622,8 +633,10 @@ export class DocStore {
   private stagedSizes(id: string, uploader: string, parts: string[]): number[] {
     const now = this.clock();
     const query = this.db.query<{ byteLength: number }, [string, string, string, string]>(
-      `SELECT b.byte_length AS byteLength FROM doc_uploads u JOIN blobs b ON b.hash = u.blob_hash
-      WHERE u.doc_id = ? AND u.uploader = ? AND u.blob_hash = ? AND u.expires_at > ?`,
+      `SELECT byte_length AS byteLength FROM blobs WHERE hash = ?3 AND (
+        EXISTS (SELECT 1 FROM doc_uploads WHERE doc_id = ?1 AND uploader = ?2 AND blob_hash = ?3 AND expires_at > ?4)
+        OR EXISTS (SELECT 1 FROM doc_version_files WHERE blob_hash = ?3 AND doc_id = ?1)
+        OR EXISTS (SELECT 1 FROM doc_version_files WHERE rendered_blob_hash = ?3 AND doc_id = ?1))`,
     );
     return parts.map((part) => {
       const row = query.get(id, uploader, part, now);
@@ -812,6 +825,7 @@ export class DocStore {
           this.db
             .query("UPDATE doc_versions SET published_at = ? WHERE doc_id = ? AND seq = ?")
             .run(time, id, seq);
+          this.releaseUploads(id, seq);
           return this.version(id, seq);
         })
         .immediate(),

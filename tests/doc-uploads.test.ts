@@ -157,6 +157,58 @@ test("staged uploads respect client quotas and the storage reserve", () =>
     });
   }));
 
+test("publishing releases parts that became files while they stay usable for the doc", () =>
+  withWorkspace(async ({ w, doc, upload, publish }) => {
+    const store = w.docs!.store;
+    const staged = () =>
+      w
+        .all<{ blob_hash: string }>("SELECT blob_hash FROM doc_uploads ORDER BY blob_hash")
+        .map((row) => row.blob_hash);
+    store.uploadLimits = { ...UPLOAD_LIMITS, clientParts: 3 };
+    const head = await upload(filled(MiB, "h"));
+    const tail = await upload("tail");
+    const one = await upload("one");
+    await expect(upload("two")).rejects.toMatchObject({ code: "upload_quota" });
+    const first = [
+      { path: "big.bin", mediaType: "application/octet-stream", parts: [head.hash, tail.hash] },
+      { path: "one.txt", mediaType: "text/plain", parts: [one.hash] },
+    ];
+    const key = randomUUID();
+    expect((await publish(0, first, key)).seq).toBe(1);
+    expect(staged()).toEqual([head.hash, tail.hash].sort());
+    const two = await upload("two");
+    await expect(upload("three")).rejects.toMatchObject({ code: "upload_quota" });
+    const second = await publish(1, [
+      { path: "one.txt", mediaType: "text/plain", parts: [one.hash] },
+      { path: "two.txt", mediaType: "text/plain", parts: [two.hash] },
+    ]);
+    expect(second.seq).toBe(2);
+    expect(staged()).toEqual([head.hash, tail.hash].sort());
+    expect((await publish(0, first, key)).seq).toBe(1);
+    await upload("one");
+    expect((await publish(0, first, key)).seq).toBe(1);
+    expect(staged()).toEqual([head.hash, tail.hash].sort());
+    await w.docs!.collectBlobs();
+    expect((await store.readFile(doc.id, 1, "one.txt")).toString()).toBe("one");
+    expect((await store.readFile(doc.id, 2, "two.txt")).toString()).toBe("two");
+  }));
+
+test("a publication that fails to commit keeps its staged parts", () =>
+  withWorkspace(async ({ w, upload, publish }) => {
+    const store = w.docs!.store;
+    const part = await upload("kept");
+    const files = [{ path: "kept.txt", mediaType: "text/plain", parts: [part.hash] }];
+    store.version = () => {
+      throw new Error("commit failed");
+    };
+    await expect(publish(0, files)).rejects.toThrow("commit failed");
+    delete (store as Partial<typeof store>).version;
+    expect(w.all("SELECT blob_hash FROM doc_uploads")).toEqual([{ blob_hash: part.hash }]);
+    expect(w.all("SELECT * FROM doc_versions")).toEqual([]);
+    expect((await publish(0, files)).seq).toBe(1);
+    expect(w.all("SELECT * FROM doc_uploads")).toEqual([]);
+  }));
+
 test("the sweep removes expired parts and blobs left by failed publications", () =>
   withWorkspace(async ({ w, root, upload, publish, advance }) => {
     const service = w.docs!;

@@ -602,7 +602,7 @@ export const operations = {
         .max(Math.ceil(UPLOAD_LIMITS.partBytes / 3) * 4),
     }),
     "docs:publish",
-    "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this doc for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts.",
+    "Stage one part of a file for docs_publish: base64 data of at most 16 MiB. Returns its SHA-256 hash; list distinct hashes in order as a file's parts, each at least 1 MiB except the last. Parts stay available to the same client for this doc for 24 hours and can be reused across files and versions. A client may hold up to 1 GiB of unexpired parts; a part published as a whole file stops counting toward that limit and stays usable for this doc.",
     true,
   ),
   docs_edit: spec(

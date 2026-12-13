@@ -525,7 +525,7 @@ try {
   await field("Connection name", "Approved browser agent", ".mcp-pairing");
   const defaults = await b.evaluate(`(() => {
     const selected = text => Array.from(document.querySelectorAll('.mcp-pairing .permission-choice')).find(e => e.textContent.includes(text))?.querySelector('input')?.checked;
-    return selected('Read machines') && selected('Read retained') && selected('Read docs') && document.querySelector('.mcp-pairing [aria-label="Launch a coding agent on a machine"]')?.value==='approval' && document.querySelector('.mcp-pairing [aria-label="Send work to a running coding agent"]')?.value==='approval';
+    return selected('Read machines') && selected('Read retained') && selected('Read documents') && document.querySelector('.mcp-pairing [aria-label="Launch a coding agent on a machine"]')?.value==='approval' && document.querySelector('.mcp-pairing [aria-label="Send work to a running coding agent"]')?.value==='approval';
   })()`);
   if (!defaults) throw new Error("Pairing defaults grant unexpected permissions");
   await b.evaluate(`(() => {

@@ -208,7 +208,7 @@ function ProjectSwitcher({
   );
 }
 function useRecentSessions(scope: string[]) {
-  const refresh = useLive({ normal: ["sessions"] });
+  const refresh = useLive({ slow: ["sessions"] });
   const [state, setState] = useState<{ rows: AgentSession[]; error: boolean }>({
     rows: [],
     error: false,

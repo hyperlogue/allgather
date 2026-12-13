@@ -152,3 +152,23 @@ test("a rate limit defers every subscription until the retry time", () => {
   f.advance(1);
   expect([tasks.runs, docs.runs]).toEqual([[30000], [30000]]);
 });
+
+test("a slow subscription shows the first change at once and then at most twice a minute", () => {
+  const f = fixture(),
+    recent = f.counter({ slow: ["sessions"] }),
+    open = f.counter({ fast: ["session:s1"], normal: ["sessions"] });
+  for (let i = 0; i < 70; i++) {
+    f.live.publish(["sessions"]);
+    f.advance(1000);
+  }
+  expect(recent.runs).toEqual([0, 30000, 60000]);
+  expect(open.runs).toEqual([0, 10000, 20000, 30000, 40000, 50000, 60000, 70000]);
+  f.advance(60000);
+  expect(recent.runs).toEqual([0, 30000, 60000, 90000]);
+  f.live.publish(["sessions"]);
+  f.live.publish(null);
+  f.advance(29999);
+  expect(recent.runs).toEqual([0, 30000, 60000, 90000, 130000]);
+  f.advance(1);
+  expect(recent.runs).toEqual([0, 30000, 60000, 90000, 130000, 160000]);
+});

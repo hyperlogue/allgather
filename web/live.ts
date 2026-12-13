@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import type { LiveTopic } from "../shared/live-topics.ts";
 import { liveEvents } from "./live-events.ts";
 
-export const liveIntervals = { fast: 2000, normal: 10000 } as const;
+export const liveIntervals = { fast: 2000, normal: 10000, slow: 30000 } as const;
+type LiveTier = keyof typeof liveIntervals;
+const liveTiers = Object.keys(liveIntervals) as LiveTier[];
 const resumeGraceMs = 300;
-export type LiveInterest = { fast?: readonly LiveTopic[]; normal?: readonly LiveTopic[] };
+export type LiveInterest = Partial<Record<LiveTier, readonly LiveTopic[]>>;
 export interface LiveClock {
   now(): number;
   setTimeout(run: () => void, ms: number): unknown;
@@ -12,8 +14,7 @@ export interface LiveClock {
   visible(): boolean;
 }
 type Subscription = {
-  fast: ReadonlySet<LiveTopic>;
-  normal: ReadonlySet<LiveTopic>;
+  topics: Record<LiveTier, ReadonlySet<LiveTopic>>;
   run: () => void;
   fetched: number;
   throttled: number;
@@ -35,8 +36,11 @@ export class LiveUpdates {
   constructor(private clock: LiveClock = browserClock) {}
   subscribe(interest: LiveInterest, run: () => void) {
     const subscription: Subscription = {
-      fast: new Set(interest.fast),
-      normal: new Set(interest.normal),
+      topics: {
+        fast: new Set(interest.fast),
+        normal: new Set(interest.normal),
+        slow: new Set(interest.slow),
+      },
       run,
       fetched: this.clock.now(),
       throttled: Number.NEGATIVE_INFINITY,
@@ -53,23 +57,19 @@ export class LiveUpdates {
   publish(topics: readonly LiveTopic[] | null) {
     if (!topics) {
       this.clock.clearTimeout(this.resume);
-      for (const subscription of this.subscriptions)
-        this.mark(
-          subscription,
-          subscription.fetched +
-            (subscription.fast.size ? liveIntervals.fast : liveIntervals.normal),
-        );
+      for (const subscription of this.subscriptions) {
+        const tier = liveTiers.find((tier) => subscription.topics[tier].size) ?? "normal";
+        this.mark(subscription, subscription.fetched + liveIntervals[tier]);
+      }
       return;
     }
     for (const subscription of this.subscriptions) {
-      const interval = topics.some((topic) => subscription.fast.has(topic))
-        ? liveIntervals.fast
-        : topics.some((topic) => subscription.normal.has(topic))
-          ? liveIntervals.normal
-          : null;
-      if (interval === null) continue;
+      const tier = liveTiers.find((tier) =>
+        topics.some((topic) => subscription.topics[tier].has(topic)),
+      );
+      if (!tier) continue;
       subscription.counts = true;
-      this.mark(subscription, subscription.throttled + interval);
+      this.mark(subscription, subscription.throttled + liveIntervals[tier]);
     }
   }
   invalidate() {
@@ -128,18 +128,12 @@ export function connectLive(connected?: (value: boolean) => void) {
 
 export function useLive(interest: LiveInterest) {
   const [revision, setRevision] = useState(0);
-  const fast = interest.fast?.join("\n") ?? "",
-    normal = interest.normal?.join("\n") ?? "";
-  useEffect(
-    () =>
-      live.subscribe(
-        {
-          fast: fast ? (fast.split("\n") as LiveTopic[]) : [],
-          normal: normal ? (normal.split("\n") as LiveTopic[]) : [],
-        },
-        () => setRevision((value) => value + 1),
-      ),
-    [fast, normal],
-  );
+  const key = JSON.stringify(liveTiers.map((tier) => interest[tier] ?? []));
+  useEffect(() => {
+    const topics = JSON.parse(key) as LiveTopic[][];
+    return live.subscribe(Object.fromEntries(liveTiers.map((tier, i) => [tier, topics[i]])), () =>
+      setRevision((value) => value + 1),
+    );
+  }, [key]);
   return revision;
 }

@@ -327,21 +327,28 @@ export class Sessions {
       );
     if (a.machine_id)
       filter(
-        "EXISTS(SELECT 1 FROM (SELECT session_id,machine_id FROM session_runtimes UNION SELECT session_id,machine_id FROM session_tower_links UNION SELECT session_id,machine_id FROM transcript_files) r JOIN session_members sm ON sm.member_id=r.session_id WHERE sm.session_id=s.id AND r.machine_id=?)",
+        "s.id IN (SELECT sm.session_id FROM (SELECT session_id FROM session_runtimes WHERE machine_id=? UNION SELECT session_id FROM session_tower_links WHERE machine_id=? UNION SELECT session_id FROM transcript_files WHERE machine_id=?) r JOIN session_members sm ON sm.member_id=r.session_id)",
+        String(a.machine_id),
+        String(a.machine_id),
         String(a.machine_id),
       );
     if (a.since) filter("s.created_at>=?", String(a.since));
     if (a.until) filter("s.created_at<=?", String(a.until));
     if (projects)
       filter(
-        `(EXISTS(SELECT 1 FROM session_projects ps JOIN session_members sm ON sm.member_id=ps.session_id WHERE sm.session_id=s.id AND ps.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM relations r JOIN entities e ON e.id=CASE WHEN r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) THEN r.target_id ELSE r.source_id END WHERE (r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) OR r.target_id IN (SELECT member_id FROM session_members WHERE session_id=s.id)) AND e.project_id IN (SELECT value FROM json_each(?))) OR EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND c.project_id IN (SELECT value FROM json_each(?))))`,
-        JSON.stringify(projects),
-        JSON.stringify(projects),
+        `s.id IN (WITH scope(id) AS (SELECT value FROM json_each(?))
+          SELECT sm.session_id FROM session_projects ps JOIN session_members sm ON sm.member_id=ps.session_id WHERE ps.project_id IN scope
+          UNION SELECT sm.session_id FROM relations r JOIN entities e ON e.id=r.target_id JOIN session_members sm ON sm.member_id=r.source_id WHERE e.project_id IN scope
+          UNION SELECT tm.session_id FROM relations r JOIN entities e ON e.id=r.source_id JOIN session_members tm ON tm.member_id=r.target_id WHERE e.project_id IN scope AND NOT EXISTS(SELECT 1 FROM session_members sm WHERE sm.member_id=r.source_id AND sm.session_id=tm.session_id)
+          UNION SELECT sm.session_id FROM session_members sm WHERE EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id=sm.member_id AND c.project_id IN scope))`,
         JSON.stringify(projects),
       );
     if (task)
       filter(
-        `(EXISTS(SELECT 1 FROM relations r WHERE (r.source_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND r.target_id=?) OR (r.target_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND r.source_id=?)) OR EXISTS(SELECT 1 FROM task_comments c WHERE c.session_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND c.task_id=?) OR EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id IN (SELECT member_id FROM session_members WHERE session_id=s.id) AND c.task_id=?))`,
+        `s.id IN (SELECT sm.session_id FROM relations r JOIN session_members sm ON sm.member_id=r.source_id WHERE r.target_id=?
+          UNION SELECT sm.session_id FROM relations r JOIN session_members sm ON sm.member_id=r.target_id WHERE r.source_id=?
+          UNION SELECT sm.session_id FROM task_comments c JOIN session_members sm ON sm.member_id=c.session_id WHERE c.task_id=?
+          UNION SELECT sm.session_id FROM audit_changes c JOIN audit_operations o ON o.id=c.operation_id JOIN session_members sm ON sm.member_id=o.session_id WHERE c.task_id=?)`,
         task,
         task,
         task,
@@ -350,30 +357,29 @@ export class Sessions {
     const access = this.w.access.sessionSql("s");
     filter(access.sql, ...access.args);
     const sql = `FROM agent_sessions s WHERE ${where.join(" AND ")}`,
-      total = this.w.one<{ n: number }>(`SELECT COUNT(*) n ${sql}`, ...args)!.n,
       cursor = Number(a.cursor ?? 0),
-      limit = Number(a.limit ?? 50);
+      limit = Number(a.limit ?? 50),
+      rows = this.w.all<{ id: string; total: number }>(
+        `SELECT s.id,COUNT(*) OVER () total ${sql} ORDER BY s.created_at DESC,s.id LIMIT ? OFFSET ?`,
+        ...args,
+        limit,
+        cursor,
+      ),
+      total = rows[0]?.total ?? this.w.one<{ n: number }>(`SELECT COUNT(*) n ${sql}`, ...args)!.n;
     return {
-      items: this.w
-        .all<AgentSession>(
-          `SELECT s.* ${sql} ORDER BY s.created_at DESC,s.id LIMIT ? OFFSET ?`,
-          ...args,
-          limit,
-          cursor,
-        )
-        .map((row) => {
-          const session = this.get(row.id);
-          if (!a.include_runtime) return session;
-          const runtime = this.w.executions.runtime(session.id);
-          return {
-            ...session,
-            runtime: runtime && {
-              state: runtime.state,
-              connected: runtime.connected,
-              fenced: runtime.fenced,
-            },
-          };
-        }),
+      items: rows.map((row) => {
+        const session = this.get(row.id);
+        if (!a.include_runtime) return session;
+        const runtime = this.w.executions.runtime(session.id);
+        return {
+          ...session,
+          runtime: runtime && {
+            state: runtime.state,
+            connected: runtime.connected,
+            fenced: runtime.fenced,
+          },
+        };
+      }),
       total,
       next_cursor: cursor + limit < total ? cursor + limit : null,
     };

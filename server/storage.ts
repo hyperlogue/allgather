@@ -46,7 +46,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 60;
+export const SCHEMA_VERSION = 61;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -457,6 +457,18 @@ function initializeDatabase(db: Database, path: string) {
       db.exec(`
       CREATE TABLE IF NOT EXISTS machine_health(machine_id TEXT PRIMARY KEY REFERENCES machines(id), report TEXT NOT NULL, received_at TEXT NOT NULL);
       PRAGMA user_version=60;`);
+    }).immediate();
+  if (version < 61)
+    db.transaction(() => {
+      if (hasTable("audit_operations"))
+        db.exec(
+          "CREATE INDEX IF NOT EXISTS audit_session_operations ON audit_operations(session_id)",
+        );
+      if (hasTable("audit_changes"))
+        db.exec(
+          "CREATE INDEX IF NOT EXISTS audit_operation_projects ON audit_changes(operation_id,project_id)",
+        );
+      db.exec("PRAGMA user_version=61");
     }).immediate();
   return db;
 }

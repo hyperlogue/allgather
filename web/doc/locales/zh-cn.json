@@ -889,7 +889,14 @@
     "old": "旧版本"
   },
   "version": {
-    "goToLatest": "前往最新版本"
+    "goToLatest": "前往最新版本",
+    "latest": "最新",
+    "goToCurrentPage": "返回当前页面",
+    "current": "当前",
+    "currentPage": "当前页面",
+    "pageHistory": "页面历史",
+    "history": "历史",
+    "owner": "所有者"
   },
   "discussionToggle": {
     "hide": "隐藏",

@@ -194,21 +194,39 @@ export function DocOpenLatest({
   selected,
   onOpen,
   className,
+  compact = false,
 }: {
-  latest: number | undefined;
+  latest: number | null | undefined;
   selected: number | null;
-  onOpen: (seq: number) => void;
+  onOpen: (seq: number | null) => void;
   className?: string;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   if (latest === undefined || selected === null || selected === latest) return null;
+  const label = t(latest === null ? "version.goToCurrentPage" : "version.goToLatest");
   return (
     <Button
       variant="warning-outline"
-      className={cn("shrink-0 whitespace-nowrap", className)}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "shrink-0 whitespace-nowrap",
+        compact &&
+          "max-md:gap-1 max-md:bg-warning-100 max-md:px-1.5 max-md:text-2xs max-md:font-semibold max-md:text-warning-800 dark:max-md:bg-warning-400/20 dark:max-md:text-warning-300",
+        className,
+      )}
       onClick={() => onOpen(latest)}
     >
-      {t("version.goToLatest")}
+      {compact ? (
+        <>
+          <span className="max-[22.5rem]:hidden">{t("common.v", { seq: selected })}</span>
+          <span aria-hidden="true">→</span>
+          {t(latest === null ? "version.current" : "version.latest")}
+        </>
+      ) : (
+        label
+      )}
     </Button>
   );
 }

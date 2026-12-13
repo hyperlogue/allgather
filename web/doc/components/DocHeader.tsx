@@ -9,6 +9,7 @@ import { useDocClient, useDocUI } from "../doc-ui-context.tsx";
 import { getLanguageTag, useTranslation } from "../i18n.ts";
 import { useKeyBindings } from "../keys.ts";
 import type { MessageRef } from "../markdown.ts";
+import { useIsMobile } from "../mobile/useIsMobile.ts";
 
 import {
   Button,
@@ -359,6 +360,7 @@ export function DocHeader({
 }) {
   const { t } = useTranslation();
   const { chrome } = useDocUI();
+  const mobile = useIsMobile();
   detail = useOptimisticDoc(detail);
   const docApi = useDocClient();
   const qc = useQueryClient();
@@ -422,36 +424,78 @@ export function DocHeader({
         id,
     )
     .join(", ")}`;
+  const pageHistory = detail.kind === "page" && onSelectVersion && (!mobile || detailsOpen) && (
+    <label className="flex items-center gap-1 px-2 text-xs max-md:flex-col max-md:items-stretch max-md:px-0">
+      {t("version.history")}
+      <select
+        className="min-w-0 max-md:h-9 max-md:w-full max-md:truncate max-md:rounded max-md:border max-md:border-neutral-300 max-md:px-2 dark:max-md:border-neutral-700"
+        aria-label={t("version.pageHistory")}
+        value={selectedVersion ?? ""}
+        onChange={(e) => {
+          onSelectVersion(e.target.value ? Number(e.target.value) : null);
+          setDetailsOpen(false);
+        }}
+      >
+        <option value="">{t("version.currentPage")}</option>
+        {detail.versions.toReversed().map((v) => (
+          <option key={v.seq} value={v.seq}>
+            v{v.seq}
+            {v.label && ` · ${v.label}`} ·{" "}
+            {v.publishedBy.sessionId
+              ? (detail.agentLabels?.[v.publishedBy.sessionId] ?? v.publishedBy.sessionId)
+              : t("version.owner")}{" "}
+            · {new Date(v.publishedAt).toLocaleString(getLanguageTag())}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const separateView = chrome?.separateViewHref && (
+    <a
+      href={chrome.separateViewHref}
+      target="_blank"
+      rel="noreferrer"
+      title={t("common.openSeparately")}
+      aria-label={t("common.openSeparately")}
+      className="inline-flex h-[calc(1.75rem-2px)] w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-neutral-600 transition-colors hover:border-neutral-400 focus-visible:outline-2 focus-visible:outline-primary-500 max-md:h-auto max-md:min-h-9 max-md:w-full max-md:justify-start max-md:gap-2 max-md:px-2 max-md:text-xs max-md:font-medium dark:text-neutral-300 dark:hover:border-neutral-500"
+    >
+      <StrokeIcon className="size-4">
+        <path d="M14 4h6v6M20 4l-9 9" />
+        <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+      </StrokeIcon>
+      {mobile && t("common.openSeparately")}
+    </a>
+  );
+  const review = reviewVersion !== undefined && onRequestReview && (
+    <RequestReviewButton
+      docId={detail.id}
+      review={
+        detail.ownerReviews?.find((r) => r.versionId === `${detail.id}@${reviewVersion}`)?.taskId
+      }
+      seq={reviewVersion}
+      onClick={() => {
+        setDetailsOpen(false);
+        onRequestReview();
+      }}
+    />
+  );
+  const commands = onOpenCommandPalette && (
+    <CommandPaletteButton
+      onClick={() => {
+        setDetailsOpen(false);
+        onOpenCommandPalette();
+      }}
+    />
+  );
   const header = chrome?.header ?? ((children) => <WorkspaceHeader>{children}</WorkspaceHeader>);
   return header(
     <>
-      <DocKindIcon kind={detail.kind} />
-      <div className="flex min-w-0 items-center self-stretch">
-        <DocTitleCard detail={detail} />
-        {detail.kind === "page" && onSelectVersion && (
-          <label className="flex items-center gap-1 px-2 text-xs">
-            History
-            <select
-              aria-label="Page history"
-              value={selectedVersion ?? ""}
-              onChange={(e) => onSelectVersion(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">Current Page</option>
-              {detail.versions.toReversed().map((v) => (
-                <option key={v.seq} value={v.seq}>
-                  v{v.seq}
-                  {v.label && ` · ${v.label}`} ·{" "}
-                  {v.publishedBy.sessionId
-                    ? (detail.agentLabels?.[v.publishedBy.sessionId] ?? v.publishedBy.sessionId)
-                    : "Owner"}{" "}
-                  · {new Date(v.publishedAt).toLocaleString(getLanguageTag())}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {onSelectVersion && detail.kind !== "page" && (
-          <div className="flex shrink-0 self-stretch max-md:hidden">
+      {!mobile && <DocKindIcon kind={detail.kind} />}
+      <div className="flex min-w-0 items-center self-stretch max-md:min-w-12 max-md:flex-1">
+        <DocTitleCard detail={detail} mobile={mobile} />
+        {!mobile && pageHistory}
+        {!mobile && onSelectVersion && detail.kind !== "page" && (
+          <div className="flex shrink-0 self-stretch">
             <DocVersionSelect
               versions={detail.versions}
               selected={selectedVersion}
@@ -466,38 +510,22 @@ export function DocHeader({
           </div>
         )}
       </div>
+      {mobile && onSelectVersion && (
+        <DocOpenLatest
+          compact
+          latest={detail.kind === "page" ? null : latest?.seq}
+          selected={selectedVersion}
+          onOpen={onSelectVersion}
+        />
+      )}
       {detail.state === "trashed" && (
         <span className="shrink-0 rounded border border-warning-600/30 bg-warning-50 px-1.5 py-0.5 text-2xs font-medium text-warning-800 dark:border-warning-400/30 dark:bg-warning-400/10 dark:text-warning-300">
           {t("common.trashed")}
         </span>
       )}
-      <div className="min-w-0 flex-1" />
-      {chrome?.separateViewHref && (
-        <a
-          href={chrome.separateViewHref}
-          target="_blank"
-          rel="noreferrer"
-          title={t("common.openSeparately")}
-          aria-label={t("common.openSeparately")}
-          className="inline-flex h-[calc(1.75rem-2px)] w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-neutral-600 transition-colors hover:border-neutral-400 focus-visible:outline-2 focus-visible:outline-primary-500 max-md:size-9 dark:text-neutral-300 dark:hover:border-neutral-500"
-        >
-          <StrokeIcon className="size-4">
-            <path d="M14 4h6v6M20 4l-9 9" />
-            <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
-          </StrokeIcon>
-        </a>
-      )}
-      {reviewVersion !== undefined && onRequestReview && (
-        <RequestReviewButton
-          docId={detail.id}
-          review={
-            detail.ownerReviews?.find((r) => r.versionId === `${detail.id}@${reviewVersion}`)
-              ?.taskId
-          }
-          seq={reviewVersion}
-          onClick={onRequestReview}
-        />
-      )}
+      {!mobile && <div className="min-w-0 flex-1" />}
+      {!mobile && separateView}
+      {!mobile && review}
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
           <DocSendComments detail={detail} visible={!discussionVisible} />
@@ -536,7 +564,7 @@ export function DocHeader({
         </div>
       )}
       <DocAgentsButton delivery={detail.delivery} />
-      {onToggleCommenting && (
+      {onToggleCommenting && (!mobile || detail.state === "active") && (
         <Button
           disabled={commentingLocked}
           variant={commenting ? "primary-outline" : "nav"}
@@ -560,7 +588,7 @@ export function DocHeader({
           className="relative shrink-0 empty:hidden"
         />
       )}
-      {onOpenCommandPalette && <CommandPaletteButton onClick={onOpenCommandPalette} />}
+      {!mobile && commands}
       <MoreActionsButton
         ref={detailsTrigger}
         data-tour="details"
@@ -584,6 +612,13 @@ export function DocHeader({
         aria-label={t("header.docDetails")}
         className="absolute right-2 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg [overflow-wrap:anywhere] border border-neutral-300 bg-white p-3 text-neutral-900 r3-popover dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
       >
+        {mobile && (separateView || review || commands) && (
+          <div className="mb-3 flex flex-col border-b border-neutral-200 pb-3 dark:border-neutral-800">
+            {separateView}
+            {review}
+            {commands}
+          </div>
+        )}
         {chrome?.actions && (
           <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             {chrome.actions(() => setDetailsOpen(false))}
@@ -642,12 +677,17 @@ export function DocHeader({
             </form>
           )}
         </section>
-        {detailsOpen && onSelectVersion && (
-          <section className="mb-3 border-b border-neutral-200 pb-3 md:hidden dark:border-neutral-800">
+        {mobile && detailsOpen && pageHistory && (
+          <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+            {pageHistory}
+          </section>
+        )}
+        {mobile && detailsOpen && onSelectVersion && detail.kind !== "page" && (
+          <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className="text-xs font-medium text-neutral-500">{t("header.version")}</h2>
               <DocOpenLatest
-                latest={detail.versions.at(-1)?.seq}
+                latest={latest?.seq}
                 selected={selectedVersion}
                 onOpen={(seq) => {
                   onSelectVersion(seq);

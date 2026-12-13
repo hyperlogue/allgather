@@ -5,6 +5,7 @@ export async function verifyDocBrowser(
   origin: string,
   loginUrl: string,
   id: string,
+  publishNext?: () => Promise<unknown>,
 ) {
   const b = await browserSession(executable);
   try {
@@ -104,7 +105,7 @@ export async function verifyDocBrowser(
       code: "Escape",
       windowsVirtualKeyCode: 27,
     });
-    for (const width of [1024, 390]) {
+    for (const width of [1024, 390, 320]) {
       await b.command("Emulation.setDeviceMetricsOverride", {
         width,
         height: 900,
@@ -112,6 +113,48 @@ export async function verifyDocBrowser(
         mobile: width < 500,
       });
       await b.until(`document.documentElement.scrollWidth<=innerWidth+1`);
+    }
+    await b.command("Emulation.setTouchEmulationEnabled", { enabled: true });
+    const tap = async (selector?: string) => {
+      const point = selector
+        ? await b.evaluate<{ x: number; y: number }>(`(() => {
+            const r = document.querySelector('${selector}').getBoundingClientRect();
+            if (!r.width || !r.height || r.left < 0 || r.right > innerWidth)
+              throw new Error('Unreachable control: ${selector}');
+            return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+          })()`)
+        : { x: 4, y: 4 };
+      await b.command("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await b.command("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await b.until(
+      `!document.querySelector('[data-app-header] nav').innerText.includes('AllGather')`,
+    );
+    const latest = '[data-app-header] button[aria-label="Go to the latest version"]';
+    if (publishNext) {
+      await publishNext();
+      await b.until(`document.querySelector('${latest}')?.offsetWidth > 0`);
+    }
+    for (const close of [undefined, '[data-doc-title-card] button[aria-label="Close"]']) {
+      await tap("[data-doc-title]");
+      await b.until(`(() => {
+        const card = document.querySelector('[data-doc-title-card]:modal');
+        if (!card) return false;
+        const r = card.getBoundingClientRect();
+        return Math.abs(r.left + r.right - innerWidth) < 2 &&
+          Math.abs(r.top + r.bottom - innerHeight) < 2 &&
+          r.left > 0 && r.top > 0 && document.documentElement.scrollWidth <= innerWidth;
+      })()`);
+      await tap(close);
+      await b.until(
+        `!document.querySelector('[data-doc-title-card]') && document.activeElement.matches('[data-doc-title]')`,
+      );
+    }
+    if (publishNext) {
+      await tap(latest);
+      await b.until(`!document.querySelector('${latest}')`);
+      await tap('[data-tour="details"]');
+      await b.until(`document.querySelector('[data-tour="versions"]')?.value === '2'`);
     }
     const errors = await b.evaluate<string[]>("window.testErrors");
     if (errors.length) throw new Error(errors.join("\n"));

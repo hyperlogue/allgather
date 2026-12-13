@@ -20,32 +20,40 @@ try {
   const doc = (await withFixturePublisher(
     server.workspace,
     "docs_create",
-    { kind: "html", title: "Captured plan", operation_key: "create" },
+    { kind: "html", title: `Captured plan ${"a".repeat(96)}`, operation_key: "create" },
     p,
   )) as { id: string };
-  await withFixturePublisher(
-    server.workspace,
-    "docs_publish",
-    {
-      doc_id: doc.id,
-      expected_seq: 0,
-      content: {
-        kind: "html",
-        files: [
-          {
-            path: "index.html",
-            mediaType: "text/html",
-            base64: Buffer.from(
-              "<h1>A captured plan</h1><p>Keep work and evidence together.</p>",
-            ).toString("base64"),
-          },
-        ],
+  const publish = (expectedSeq: number) =>
+    withFixturePublisher(
+      server.workspace,
+      "docs_publish",
+      {
+        doc_id: doc.id,
+        expected_seq: expectedSeq,
+        content: {
+          kind: "html",
+          files: [
+            {
+              path: "index.html",
+              mediaType: "text/html",
+              base64: Buffer.from(
+                `<h1>A captured plan v${expectedSeq + 1}</h1><p>Keep work and evidence together.</p>`,
+              ).toString("base64"),
+            },
+          ],
+        },
+        operation_key: `publish-${expectedSeq}`,
       },
-      operation_key: "publish",
-    },
-    p,
+      p,
+    );
+  await publish(0);
+  await verifyDocBrowser(
+    executable,
+    server.settings.ownerUrl,
+    await fixtureLoginLink(dir),
+    doc.id,
+    () => publish(1),
   );
-  await verifyDocBrowser(executable, server.settings.ownerUrl, await fixtureLoginLink(dir), doc.id);
   console.log(
     "Doc browser passed: doc-origin preview, runtime handshake, review comment, desktop and mobile.",
   );

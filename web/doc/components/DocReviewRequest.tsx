@@ -35,6 +35,7 @@ export function RequestReviewButton({
   return (
     <>
       <HeaderIconButton
+        mobileMenu
         title={label}
         aria-label={label}
         onClick={() => {

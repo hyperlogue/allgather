@@ -10,7 +10,7 @@ import { WorkspaceHeader } from "./doc/components/WorkspaceHeader.tsx";
 import { docApi } from "./doc/doc-api.ts";
 import { DocPage } from "./doc/doc-page.tsx";
 import { refreshDoc } from "./doc/doc-refresh.ts";
-import { Button } from "./doc/ui.tsx";
+import { Button, StrokeIcon } from "./doc/ui.tsx";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { connectLive, live } from "./live.ts";
 import { useDarkTheme } from "./theme.ts";
@@ -93,8 +93,16 @@ function Workspace() {
             onHome={embedded ? () => libraryAction("library") : undefined}
             tools={
               error && (
-                <Button variant="ghost" onClick={() => void refetch()} title={error}>
-                  Retry refresh
+                <Button
+                  variant="ghost"
+                  className="max-md:size-9 max-md:justify-center max-md:p-0 max-md:text-warning-700 dark:max-md:text-warning-300"
+                  onClick={() => void refetch()}
+                  title={error}
+                >
+                  <StrokeIcon className="size-4 md:hidden">
+                    <path d="M20 4v6h-6M20 10a8 8 0 1 0-1 7" />
+                  </StrokeIcon>
+                  <span className="max-md:sr-only">Retry refresh</span>
                 </Button>
               )
             }

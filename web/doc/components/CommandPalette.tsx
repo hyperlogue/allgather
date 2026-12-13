@@ -23,6 +23,7 @@ export function CommandPaletteButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
     <HeaderIconButton
+      mobileMenu
       aria-label={t("commandPalette.title")}
       aria-haspopup="dialog"
       title={t("commandPalette.openShortcut")}

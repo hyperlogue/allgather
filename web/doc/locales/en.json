@@ -889,7 +889,14 @@
     "old": "old"
   },
   "version": {
-    "goToLatest": "Go to the latest version"
+    "goToLatest": "Go to the latest version",
+    "latest": "Latest",
+    "goToCurrentPage": "Go to the current Page",
+    "current": "Current",
+    "currentPage": "Current Page",
+    "pageHistory": "Page history",
+    "history": "History",
+    "owner": "Owner"
   },
   "discussionToggle": {
     "hide": "Hide",

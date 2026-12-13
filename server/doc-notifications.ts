@@ -257,7 +257,7 @@ export class DocNotifications {
     return changed;
   }
   watchers(id: string): DocWatcher[] {
-    this.docs.store.get(id);
+    this.docs.store.header(id);
     const live = this.docs.watches
       .all(id)
       .filter((w) => !w.info.actor.sessionId || this.w.access.session(w.info.actor.sessionId))

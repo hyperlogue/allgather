@@ -61,9 +61,11 @@ type Owner = { threadId: string } | { commentId: string };
 const ownerColumn = (owner: Owner) => ("threadId" in owner ? "thread_id" : "comment_id");
 const ownerId = (owner: Owner) => ("threadId" in owner ? owner.threadId : owner.commentId);
 const anchorSelect = `SELECT a.id, a.doc_id AS docId, a.blob_hash AS hash, a.media_type AS mediaType, a.width, a.height, b.byte_length AS byteLength, a.capture_json AS captureJson FROM thread_anchor_frames a JOIN blobs b ON b.hash=a.blob_hash`;
-const select = `SELECT a.id, a.doc_id AS docId, a.blob_hash AS hash,
+const imageColumns = `a.id, a.doc_id AS docId, a.blob_hash AS hash,
   a.media_type AS mediaType, a.width, a.height, b.byte_length AS byteLength,
-  a.capture_json AS captureJson FROM message_attachments a JOIN blobs b ON b.hash = a.blob_hash`;
+  a.capture_json AS captureJson`;
+const imageTables = "FROM message_attachments a JOIN blobs b ON b.hash = a.blob_hash";
+const select = `SELECT ${imageColumns} ${imageTables}`;
 const fromRow = ({ captureJson, ...row }: ImageRow): DocAttachment => ({
   ...row,
   ...(captureJson ? { capture: JSON.parse(captureJson) } : {}),
@@ -83,6 +85,29 @@ export class DocAttachments {
       )
       .all(ownerId(owner), purpose)
       .map(fromRow);
+  }
+
+  forDiscussion(scope: { docId: string } | { threadId: string }): DocAttachments["list"] {
+    const filter =
+      "docId" in scope
+        ? "a.doc_id=?1"
+        : "a.thread_id=?1 OR a.comment_id IN (SELECT id FROM comments WHERE thread_id=?1)";
+    type Row = ImageRow & { owner: string; purpose: "message" | "target" };
+    const rows = this.db
+      .query<Row, [string]>(`SELECT ${imageColumns},
+      COALESCE(a.thread_id, a.comment_id) AS owner, a.purpose ${imageTables}
+      WHERE ${filter} ORDER BY a.position`)
+      .all("docId" in scope ? scope.docId : scope.threadId);
+    const groups = {
+      message: new Map<string, DocAttachment[]>(),
+      target: new Map<string, DocAttachment[]>(),
+    };
+    for (const { owner, purpose, ...image } of rows) {
+      const images = groups[purpose].get(owner) ?? [];
+      images.push(fromRow(image));
+      groups[purpose].set(owner, images);
+    }
+    return (owner, purpose = "message") => groups[purpose].get(ownerId(owner)) ?? [];
   }
 
   async read(docId: string, id: string) {

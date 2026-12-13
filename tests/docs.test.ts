@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import {
 } from "../shared/contracts.ts";
 import type { Doc, DocComment, DocThread, DocVersion } from "../shared/docs.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
+import { blueIcon, redIcon } from "./fixtures/project-icons.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] },
   agent: Principal = {
@@ -253,6 +254,7 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
     );
     const updated = w.docs!.conversations.get(thread.id);
     expect(updated.anchor?.target).toMatchObject({ versionSeq: 2 });
+    expect(w.docs!.conversations.list(doc.id)).toContainEqual(updated);
     expect(updated.target).toMatchObject({ versionSeq: 1 });
     expect(updated.claim).toBeNull();
     await expect(
@@ -474,6 +476,65 @@ test("trash and restore signal a library reload with the committed row state", a
     expect(changes).toBeGreaterThan(before);
     expect(await states()).toEqual({ active: [doc.id], trashed: [] });
   } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("doc detail reads discussions in a fixed number of queries and preserves message order and images", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doc-discussion-"));
+  const db = openDatabase(":memory:");
+  const w = new Workspace(db, () => new Date("2026-02-01T00:00:00Z"), undefined, { dataDir: root });
+  const call = <T>(name: Operation, input: Record<string, unknown>) =>
+    withFixturePublisher(w, name, { operation_key: randomUUID(), ...input }, owner) as Promise<T>;
+  const query = spyOn(db, "query");
+  try {
+    const { id } = await call<Doc>("docs_create", { kind: "files" });
+    const add = (body: string) =>
+      call<DocThread>("doc_threads_add", {
+        doc_id: id,
+        input: {
+          target: { kind: "doc" },
+          body,
+          attachments: [{ mediaType: "image/png", base64: redIcon }],
+        },
+      });
+    const first = await add("First");
+    const detail = () => {
+      query.mockClear();
+      const result = w.docs!.detail(id, owner);
+      return { result, reads: query.mock.calls.length };
+    };
+    await withFixturePublisher(
+      w,
+      "doc_threads_claim",
+      { thread_ids: [first.id], session_id: "reviewer", operation_key: randomUUID() },
+      agent,
+    );
+    const baseline = detail().reads;
+    const second = await add("Second");
+    for (const thread of [first, second, first]) {
+      await call("doc_comments_add", {
+        thread_id: thread.id,
+        input: {
+          body: "Reply",
+          attachments: [blueIcon, redIcon].map((base64) => ({ mediaType: "image/png", base64 })),
+        },
+      });
+    }
+    const { result, reads } = detail();
+    expect(reads).toBe(baseline);
+    expect(result.threads).toEqual([first, second].map((t) => w.docs!.conversations.get(t.id)));
+    expect(result.threads[0].comments).toHaveLength(3);
+    expect(result.threads[0].claim).not.toBeNull();
+    expect(result.threads[1].comments[1].attachments).toHaveLength(2);
+    expect(result.openWork?.map((item) => item.id)).toEqual([first.id, second.id].sort());
+    const get = spyOn(w.docs!.store, "get");
+    await call("doc_comments_add", { thread_id: first.id, input: { body: "One more" } });
+    expect(get).not.toHaveBeenCalled();
+    get.mockRestore();
+  } finally {
+    query.mockRestore();
     db.close();
     rmSync(root, { recursive: true, force: true });
   }

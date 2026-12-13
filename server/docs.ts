@@ -25,6 +25,10 @@ import { WorkerRecords } from "./worker-records.ts";
 import type { Workspace } from "./workspace.ts";
 
 type Input = Record<string, unknown>;
+const openWork = `SELECT id FROM threads WHERE doc_id=?1 AND status='open'
+      UNION SELECT t.id FROM tasks t JOIN relations r ON r.source_id=t.id AND r.type='references'
+      JOIN doc_entities a ON a.entity_id=r.target_id JOIN entities v ON v.id=a.entity_id AND v.kind='doc_version'
+      WHERE a.doc_id=?1 AND t.closed_at IS NULL AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review')`;
 export class Docs {
   readonly store: DocStore;
   readonly conversations: DocConversations;
@@ -66,37 +70,44 @@ export class Docs {
     this.notifications = new DocNotifications(w, this);
     this.watches = new DocWatches(w, this);
   }
-  private openWork(id: string) {
-    return this.w.all<{ id: string }>(
-      `SELECT id FROM threads WHERE doc_id=? AND status='open'
-      UNION SELECT t.id FROM tasks t JOIN relations r ON r.source_id=t.id AND r.type='references'
-      JOIN doc_entities a ON a.entity_id=r.target_id JOIN entities v ON v.id=a.entity_id AND v.kind='doc_version'
-      WHERE a.doc_id=? AND t.closed_at IS NULL AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review') ORDER BY id`,
-      id,
+  private workLinks(
+    id: string,
+    principal: Principal,
+    source: "open" | "original",
+  ): DocumentWorkLink[] {
+    const ids =
+      source === "open"
+        ? openWork
+        : "SELECT entity_id AS id FROM document_original_work WHERE copy_id=?1";
+    const work = this.w.all<{
+      id: string;
+      kind: "task" | "doc_thread";
+      project_id: string | null;
+      deleted_at: string | null;
+      label: string | null;
+    }>(
+      `SELECT e.id, e.kind, e.project_id, e.deleted_at,
+          CASE WHEN e.deleted_at IS NOT NULL THEN e.label
+            WHEN e.kind='task' THEN t.title ELSE substr(f.body,1,120) END AS label
+        FROM (${ids}) ids JOIN entities e ON e.id=ids.id
+        LEFT JOIN tasks t ON t.id=e.id LEFT JOIN threads f ON f.id=e.id
+        WHERE e.kind IN ('task','doc_thread') ORDER BY e.id`,
       id,
     );
-  }
-  private workLinks(rows: { id: string }[], principal: Principal): DocumentWorkLink[] {
-    return rows.flatMap(({ id }) => {
-      const entity = this.w.graph.entity(id);
-      if (!this.w.graph.canRead(entity, principal)) return [];
-      const task = entity.kind === "task";
-      const label = entity.deleted_at
-        ? entity.label
-        : task
-          ? this.w.one<{ title: string }>("SELECT title FROM tasks WHERE id=?", id)?.title
-          : this.w
-              .one<{ body: string }>("SELECT body FROM threads WHERE id=?", id)
-              ?.body.slice(0, 120);
-      return [
-        {
-          id,
-          kind: task ? "task" : "doc_thread",
-          label: label || id,
-          deleted: !!entity.deleted_at,
-        },
-      ];
-    });
+    return work
+      .filter(
+        (row) =>
+          this.w.access.project(row.project_id) &&
+          can(principal, row.kind === "task" ? "tasks:read" : "docs:read"),
+      )
+      .map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        label:
+          (row.kind === "doc_thread" && !row.deleted_at ? row.label?.slice(0, 120) : row.label) ||
+          row.id,
+        deleted: !!row.deleted_at,
+      }));
   }
   detail(id: string, principal?: Principal): DocDetail & { delivery: DocDelivery | null } {
     const detail: DocDetail & { delivery: DocDelivery | null } = {
@@ -110,26 +121,22 @@ export class Docs {
     };
     if (detail.kind === "page") detail.pageRevisions = this.store.pages.revisions(id) ?? undefined;
     if (principal) {
-      detail.ownerReviews = this.w
-        .all<{ taskId: string; versionId: string }>(
-          `SELECT t.id AS taskId, r.target_id AS versionId FROM doc_entities d
+      const scope = this.w.access.projectSql("e.project_id");
+      detail.ownerReviews = can(principal, "tasks:read")
+        ? this.w.all<{ taskId: string; versionId: string }>(
+            `SELECT t.id AS taskId, r.target_id AS versionId FROM doc_entities d
          JOIN entities v ON v.id=d.entity_id AND v.kind='doc_version'
          JOIN relations r ON r.target_id=d.entity_id AND r.type='references'
-         JOIN tasks t ON t.id=r.source_id
-         WHERE d.doc_id=? AND t.closed_at IS NULL AND json_extract(t.assignee,'$.kind')='owner'
+         JOIN tasks t ON t.id=r.source_id JOIN entities e ON e.id=t.id AND e.kind='task'
+         WHERE d.doc_id=? AND ${scope.sql} AND t.closed_at IS NULL AND json_extract(t.assignee,'$.kind')='owner'
          AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review')
          ORDER BY t.created_at DESC, t.id`,
-          id,
-        )
-        .filter((row) => this.w.graph.canRead(this.w.graph.entity(row.taskId), principal));
-      detail.openWork = this.workLinks(this.openWork(id), principal);
-      detail.originalWork = this.workLinks(
-        this.w.all<{ id: string }>(
-          "SELECT entity_id AS id FROM document_original_work WHERE copy_id=? ORDER BY entity_id",
-          id,
-        ),
-        principal,
-      );
+            id,
+            ...scope.args,
+          )
+        : [];
+      detail.openWork = this.workLinks(id, principal, "open");
+      detail.originalWork = this.workLinks(id, principal, "original");
     }
     detail.agentLabels = this.store.sessionLabels(docAgentIds(detail));
     return detail;
@@ -160,14 +167,15 @@ export class Docs {
           ? v.id
           : null;
     if (doc) {
-      const root = this.store.get(doc);
-      this.w.graph.ensure(root.id, "doc", root.projectId);
+      const root = this.store.header(doc);
+      const entity = this.w.graph.ensure(root.id, "doc", root.projectId);
       this.w.run("INSERT OR IGNORE INTO doc_entities VALUES(?,?)", root.id, root.id);
-      this.w.run(
-        "UPDATE entities SET project_id=? WHERE id IN (SELECT entity_id FROM doc_entities WHERE doc_id=?)",
-        root.projectId,
-        root.id,
-      );
+      if (entity.project_id !== root.projectId)
+        this.w.run(
+          "UPDATE entities SET project_id=? WHERE id IN (SELECT entity_id FROM doc_entities WHERE doc_id=?)",
+          root.projectId,
+          root.id,
+        );
       const id =
         "seq" in v && "publishedAt" in v
           ? `${doc}@${v.seq}`
@@ -189,7 +197,7 @@ export class Docs {
         this.w.run("INSERT OR IGNORE INTO doc_entities VALUES(?,?)", id, root.id);
       }
     }
-    if (v.comments) this.register(v.comments);
+    if (Array.isArray(v.comments)) this.register("status" in v ? v.comments[0] : v.comments);
     if (v.comment) this.register(v.comment);
     if (v.event && typeof v.event === "object") this.register(v.event);
   }
@@ -326,8 +334,11 @@ export class Docs {
             this.register(copy);
             this.register(this.store.version(copy.id, 1));
             this.w.graph.add("originated_from", `${copy.id}@1`, `${id}@${seq}`);
-            for (const row of this.openWork(id))
-              this.w.run("INSERT INTO document_original_work VALUES(?,?)", copy.id, row.id);
+            this.w.run(
+              `INSERT INTO document_original_work SELECT ?2, id FROM (${openWork})`,
+              id,
+              copy.id,
+            );
           }
           const notice = prepared.notification;
           const notification = notice

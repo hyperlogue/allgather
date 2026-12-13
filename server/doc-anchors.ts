@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import type { DocAttachment } from "../shared/attachments.ts";
 import {
   canonicalJson,
   DocError,
@@ -29,12 +28,20 @@ import {
 
 type ThreadRow = TargetColumns & { id: string; doc_id: string; doc_kind: string };
 type AnchorRow = TargetColumns & {
+  thread_id: string;
+  frame: string | null;
   revision: number;
   author: "human" | "agent";
   agent_session_id: string | null;
   created_at: string;
   updated_at: string;
 };
+
+const anchorSelect = `SELECT a.*, CASE WHEN f.id IS NOT NULL THEN json_object(
+  'id',f.id,'docId',f.doc_id,'hash',f.blob_hash,'mediaType',f.media_type,
+  'width',f.width,'height',f.height,'byteLength',b.byte_length) END AS frame
+  FROM thread_anchors a LEFT JOIN thread_anchor_frames f ON f.thread_id=a.thread_id
+  LEFT JOIN blobs b ON b.hash=f.blob_hash`;
 
 // Original evidence stays in threads. Only this module writes the current
 // destination; callers compose commit() with their own message transaction.
@@ -53,12 +60,17 @@ export class DocAnchors {
     return row;
   }
   get(id: string): DocThreadAnchor | null {
-    const row = this.db
-      .query<AnchorRow, [string]>("SELECT * FROM thread_anchors WHERE thread_id=?")
-      .get(id);
-    if (!row) return null;
+    const row = this.db.query<AnchorRow, [string]>(`${anchorSelect} WHERE a.thread_id=?`).get(id);
+    return row ? this.fromRow(row) : null;
+  }
+  forDocument(id: string) {
+    const rows = this.db.query<AnchorRow, [string]>(`${anchorSelect} WHERE a.doc_id=?`).all(id);
+    return new Map(rows.map((row) => [row.thread_id, this.fromRow(row)]));
+  }
+  private fromRow(row: AnchorRow): DocThreadAnchor {
     const target = targetFromColumns(row) as DocDocumentTarget;
-    if (target.kind === "media") target.locator.frame = this.frame(id) ?? undefined;
+    if (target.kind === "media")
+      target.locator.frame = row.frame ? JSON.parse(row.frame) : undefined;
     return {
       target,
       revision: row.revision,
@@ -69,13 +81,6 @@ export class DocAnchors {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-  }
-  private frame(id: string): DocAttachment | null {
-    return this.db
-      .query<DocAttachment, [string]>(`SELECT a.id, a.doc_id AS docId, a.blob_hash AS hash,
-      a.media_type AS mediaType, a.width, a.height, b.byte_length AS byteLength
-      FROM thread_anchor_frames a JOIN blobs b ON b.hash=a.blob_hash WHERE a.thread_id=?`)
-      .get(id);
   }
   guard(id: string, value: unknown): { expectedSeq: number; expectedAnchorRevision: number } {
     const input = requireObject(value, "Re-anchor guard");

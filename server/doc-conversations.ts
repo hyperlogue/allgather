@@ -15,7 +15,7 @@ import type {
 } from "../shared/docs.ts";
 import { docReferenceContext, hasUnsentDocThread } from "../shared/docs.ts";
 import { DocAnchors } from "./doc-anchors.ts";
-import type { PreparedAttachment } from "./doc-attachments.ts";
+import type { DocAttachments, PreparedAttachment } from "./doc-attachments.ts";
 import { nowIso } from "./doc-clock.ts";
 import { docComment, docComments } from "./doc-comments.ts";
 import type { DocCommit, DocStore } from "./doc-store.ts";
@@ -43,7 +43,12 @@ type ThreadRow = TargetColumns &
     sent_at: string | null;
     ever_delivered: number;
     status_unsent: number;
+    block_id: string | null;
+    block_revision: number | null;
+    snapshot: number | null;
   };
+const threadSelect = `SELECT t.*, b.block_id, b.revision AS block_revision, b.snapshot
+  FROM threads t LEFT JOIN page_thread_blocks b ON b.thread_id=t.id`;
 type CommentRow = Omit<TargetColumns, "target_kind"> &
   AuthoredRow & {
     id: string;
@@ -106,9 +111,9 @@ export class DocConversations {
       .run(time, id);
   }
   private row(id: string): ThreadRow {
-    const row = this.db.query<ThreadRow, [string]>("SELECT * FROM threads WHERE id = ?").get(id);
+    const row = this.db.query<ThreadRow, [string]>(`${threadSelect} WHERE t.id = ?`).get(id);
     if (!row) throw new DocError("Thread not found", 404);
-    this.docs.get(row.doc_id);
+    this.docs.header(row.doc_id);
     return row;
   }
   private editable(author: DocActor, original: AuthoredRow): void {
@@ -121,6 +126,7 @@ export class DocConversations {
   }
   private withFrame<T extends DocTarget | null>(
     target: T,
+    images: DocAttachments["list"],
     owner:
       | {
           threadId: string;
@@ -130,7 +136,7 @@ export class DocConversations {
         },
   ): T {
     if (target?.kind !== "media") return target;
-    const frame = this.docs.attachments.list(owner, "target")[0];
+    const frame = images(owner, "target")[0];
     return { ...target, locator: { ...target.locator, frame } };
   }
   private preparingFrame<T>(
@@ -157,30 +163,35 @@ export class DocConversations {
   private originalTarget(row: ThreadRow): DocTarget {
     const target = targetFromColumns(row);
     if (row.doc_kind !== "page" || target.kind !== "doc") return target;
-    const block = this.db
-      .query<{ blockId: string; revision: number; snapshot: number | null }, [string]>(
-        "SELECT block_id AS blockId, revision,snapshot FROM page_thread_blocks WHERE thread_id=?",
-      )
-      .get(row.id);
-    return block ? { ...target, pageBlock: block } : target;
+    return row.block_id === null
+      ? target
+      : {
+          ...target,
+          pageBlock: {
+            blockId: row.block_id,
+            revision: row.block_revision!,
+            snapshot: row.snapshot,
+          },
+        };
   }
-  get(id: string): DocThread {
-    const row = this.row(id);
-    const target = this.withFrame(this.originalTarget(row), { threadId: id });
+  private thread(
+    row: ThreadRow,
+    images: DocAttachments["list"],
+    anchor: DocThread["anchor"],
+    claim: DocClaim | null,
+  ): DocThread {
+    const id = row.id;
+    const target = this.withFrame(this.originalTarget(row), images, { threadId: id });
     return {
       id: row.id,
       docId: row.doc_id,
       status: row.status,
       target,
-      anchor: this.anchors.get(id),
+      anchor,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       statusUnsent: !!row.status_unsent,
-      claim: this.db
-        .query<DocClaim, [string, string]>(`SELECT thread_id AS threadId,
-        agent_session_id AS sessionId, claimed_at AS claimedAt, renewed_at AS renewedAt, expires_at AS expiresAt
-        FROM thread_claims WHERE thread_id = ? AND expires_at > ?`)
-        .get(id, this.clock()),
+      claim,
       comments: [
         {
           id: `comment_${row.id}`,
@@ -191,30 +202,61 @@ export class DocConversations {
           target: null,
           author: authorFromRow(row),
           body: row.body,
-          attachments: this.docs.attachments.list({ threadId: id }),
+          attachments: images({ threadId: id }),
           sentAt: row.sent_at,
           legacy: row.legacy_anchor_json === null ? null : JSON.parse(row.legacy_anchor_json),
         },
-        ...this.db
-          .query<CommentRow, [string]>(
-            "SELECT * FROM comments WHERE thread_id = ? ORDER BY created_at, rowid",
-          )
-          .all(id)
-          .map((row) => this.comment(row.id)),
       ],
     };
   }
+  private reply(row: CommentRow, images: DocAttachments["list"]): DocComment {
+    const comment = commentFromRow(row);
+    const owner = { commentId: row.id };
+    comment.target = this.withFrame(comment.target, images, owner);
+    comment.attachments = images(owner);
+    return comment;
+  }
+  get(id: string): DocThread {
+    const row = this.row(id);
+    const images = this.docs.attachments.forDiscussion({ threadId: id });
+    const claim = this.db
+      .query<DocClaim, [string, string]>(`SELECT thread_id AS threadId,
+        agent_session_id AS sessionId, claimed_at AS claimedAt, renewed_at AS renewedAt, expires_at AS expiresAt
+        FROM thread_claims WHERE thread_id = ? AND expires_at > ?`)
+      .get(id, this.clock());
+    const thread = this.thread(row, images, this.anchors.get(id), claim);
+    const replies = this.db
+      .query<CommentRow, [string]>(
+        "SELECT * FROM comments WHERE thread_id = ? ORDER BY created_at, rowid",
+      )
+      .all(id);
+    for (const reply of replies) thread.comments.push(this.reply(reply, images));
+    return thread;
+  }
   list(id: string): DocThread[] {
-    this.docs.get(id);
-    return this.db
-      .query<
-        {
-          id: string;
-        },
-        [string]
-      >("SELECT id FROM threads WHERE doc_id = ? ORDER BY created_at, rowid")
-      .all(id)
-      .map(({ id }) => this.get(id));
+    this.docs.header(id);
+    const rows = this.db
+      .query<ThreadRow, [string]>(`${threadSelect} WHERE t.doc_id=? ORDER BY t.created_at, t.rowid`)
+      .all(id);
+    if (!rows.length) return [];
+    const images = this.docs.attachments.forDiscussion({ docId: id });
+    const claims = new Map(this.claims(id).map((claim) => [claim.threadId, claim]));
+    const anchors = this.anchors.forDocument(id);
+    const threads = new Map<string, DocThread>();
+    for (const row of rows) {
+      threads.set(
+        row.id,
+        this.thread(row, images, anchors.get(row.id) ?? null, claims.get(row.id) ?? null),
+      );
+    }
+    const replies = this.db
+      .query<CommentRow, [string]>(
+        "SELECT * FROM comments WHERE doc_id=? ORDER BY created_at, rowid",
+      )
+      .all(id);
+    for (const reply of replies)
+      threads.get(reply.thread_id)!.comments.push(this.reply(reply, images));
+    return [...threads.values()];
   }
   private openingThread(id: string): string | null {
     if (!id.startsWith("comment_")) return null;
@@ -228,20 +270,16 @@ export class DocConversations {
       if (opening) return this.get(opening).comments[0]!;
       const standalone = docComment(this.db, id);
       if (standalone) {
-        this.docs.get(standalone.docId);
+        this.docs.header(standalone.docId);
         return standalone;
       }
       throw new DocError("Comment not found", 404);
     }
-    this.docs.get(this.row(row.thread_id).doc_id);
-    return {
-      ...commentFromRow(row),
-      target: this.withFrame(commentFromRow(row).target, { commentId: id }),
-      attachments: this.docs.attachments.list({ commentId: id }),
-    };
+    this.docs.header(row.doc_id);
+    return this.reply(row, this.docs.attachments.list.bind(this.docs.attachments));
   }
   docComments(id: string): DocComment[] {
-    this.docs.get(id);
+    this.docs.header(id);
     return docComments(this.db, id);
   }
   pendingComments(id: string): DocComment[] {
@@ -524,7 +562,7 @@ export class DocConversations {
           const threads = this.get(id);
           if (threads.status !== "open")
             throw new DocError("Resolved threads cannot be claimed", 409);
-          if (this.docs.get(threads.docId).state !== "active")
+          if (this.docs.header(threads.docId).state !== "active")
             throw new DocError("Doc is trashed", 409);
           if (threads.claim !== null && threads.claim.sessionId !== sessionId)
             throw new DocError("Thread is already claimed by another agent", 409);
@@ -560,15 +598,7 @@ export class DocConversations {
   // Bind the acknowledgment to the doc, selection, and persisted revision.
   // The revision prevents edit/revert cycles from revalidating an old snapshot.
   snapshot(id: string, only?: string[]) {
-    if (this.docs.get(id).state !== "active") throw new DocError("Doc is trashed", 409);
-    const revision = this.db
-      .query<
-        {
-          revision: number;
-        },
-        [string]
-      >("SELECT discussion_revision AS revision FROM docs WHERE id = ?")
-      .get(id)!.revision;
+    const revision = this.docs.requireActive(id).discussionRevision;
     const threads = only ? [...new Set(only)].sort() : undefined;
     const expectedFingerprint = createHash("sha256")
       .update(JSON.stringify([id, revision, threads ?? null]))
@@ -606,7 +636,7 @@ export class DocConversations {
       .immediate();
   }
   placements(id: string): DocPlacement[] {
-    this.docs.get(id);
+    this.docs.header(id);
     type Row = {
       thread_id: string;
       doc_id: string;

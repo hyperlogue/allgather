@@ -166,7 +166,7 @@ export class DocTargets {
 
   async target(id: string, value: unknown, allowMissingDocument = false): Promise<DocTarget> {
     const target = requireObject(value, "Target");
-    const doc = this.docs.get(id);
+    const doc = this.docs.header(id);
     if (target.kind === "doc") {
       if (target.pageBlock === undefined) return { kind: "doc" };
       const block = requireObject(target.pageBlock, "Page block");

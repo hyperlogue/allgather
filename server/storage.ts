@@ -48,7 +48,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 63;
+export const SCHEMA_VERSION = 64;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -474,6 +474,14 @@ function initializeDatabase(db: Database, path: string) {
     }).immediate();
   if (version < 62) migrateTableNames(db);
   if (version < 63) migratePublishEvents(db);
+  if (version < 64)
+    db.transaction(() => {
+      db.exec(`CREATE INDEX IF NOT EXISTS threads_by_doc_time ON threads(doc_id, created_at);
+      CREATE INDEX IF NOT EXISTS comments_by_doc_time ON comments(doc_id, created_at);
+      CREATE INDEX IF NOT EXISTS attachments_by_doc ON message_attachments(doc_id, position);
+      CREATE INDEX IF NOT EXISTS anchor_frames_by_doc ON thread_anchor_frames(doc_id);
+      PRAGMA user_version=64;`);
+    }).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

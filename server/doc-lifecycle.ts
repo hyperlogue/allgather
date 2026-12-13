@@ -61,7 +61,7 @@ export class DocLifecycle {
   ) {}
 
   events(id: string): DocLifecycleEvent[] {
-    this.docs.get(id);
+    this.docs.header(id);
     return this.db
       .query<EventRow, [string]>("SELECT * FROM doc_events WHERE doc_id = ? ORDER BY seq")
       .all(id)

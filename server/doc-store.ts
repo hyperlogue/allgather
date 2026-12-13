@@ -76,10 +76,13 @@ type VersionRow = {
   provenance_json: string;
   entrypoint: "index.html" | "index.md" | null;
   file_count: number | null;
-  patch_body: string | null;
   created_at: string;
   published_at: string;
 };
+
+const VERSION_COLUMNS = `SELECT doc_id, seq, kind, publication_key, content_hash, label, summary,
+  published_by, publisher_session_id, provenance_json, entrypoint, file_count, created_at, published_at
+  FROM doc_versions`;
 
 const FILE_COLUMNS = `SELECT f.path, f.media_type AS mediaType,
   f.blob_hash AS hash, b.byte_length AS byteLength, f.rendered_blob_hash AS renderedHash,
@@ -180,7 +183,7 @@ export class DocStore {
   }
 
   viewed(id: string): string[] {
-    this.get(id);
+    this.header(id);
     return this.db
       .query<{ key: string }, [string]>(
         "SELECT key FROM viewed_marks WHERE doc_id = ? ORDER BY key",
@@ -190,7 +193,7 @@ export class DocStore {
   }
 
   setViewed(id: string, value: unknown): void {
-    this.get(id);
+    this.header(id);
     const input = requireObject(value, "Viewed mark");
     const key = requireString(input.key, "Viewed key", 8192);
     if (typeof input.viewed !== "boolean")
@@ -262,19 +265,10 @@ export class DocStore {
       .immediate();
   }
 
-  get(id: string): Doc {
+  private readDoc<T>(id: string, sql: string, ...params: string[]): T {
     if (!documentIdPattern.test(id)) throw new DocError("Document not found", 404);
     if (this.access && !this.access.doc(id)) throw new DocError("Doc access is not granted", 403);
-    const row = this.db
-      .query<DocRow, [string, string]>(`SELECT a.*, EXISTS (
-      SELECT 1 FROM threads f JOIN thread_claims c ON c.thread_id = f.id
-      WHERE f.doc_id = a.id AND c.expires_at > ?
-    ) AS working, (
-      SELECT count(*) FROM threads f WHERE f.doc_id = a.id AND f.status = 'open'
-      AND COALESCE((SELECT r.author FROM comments r WHERE r.thread_id = f.id
-        ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1), f.author) = 'agent'
-    ) AS unhandled_count FROM docs a WHERE a.id = ?`)
-      .get(this.clock(), id);
+    const row = this.db.query<T, string[]>(sql).get(...params, id);
     if (!row) {
       const deleted = this.db
         .query<{ label: string | null; deleted_at: string }, [string]>(
@@ -289,6 +283,31 @@ export class DocStore {
         );
       throw new DocError("Document not found", 404);
     }
+    return row;
+  }
+
+  header(id: string) {
+    return this.readDoc<
+      Pick<Doc, "id" | "kind" | "state" | "title" | "projectId"> & { discussionRevision: number }
+    >(
+      id,
+      "SELECT id, kind, state, title, project_id AS projectId, discussion_revision AS discussionRevision FROM docs WHERE id=?",
+    );
+  }
+
+  get(id: string): Doc {
+    const row = this.readDoc<DocRow>(
+      id,
+      `SELECT a.*, EXISTS (
+      SELECT 1 FROM threads f JOIN thread_claims c ON c.thread_id = f.id
+      WHERE f.doc_id = a.id AND c.expires_at > ?
+    ) AS working, (
+      SELECT count(*) FROM threads f WHERE f.doc_id = a.id AND f.status = 'open'
+      AND COALESCE((SELECT r.author FROM comments r WHERE r.thread_id = f.id
+        ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1), f.author) = 'agent'
+    ) AS unhandled_count FROM docs a WHERE a.id = ?`,
+      this.clock(),
+    );
     return {
       latestVersion: this.db
         .query<NonNullable<Doc["latestVersion"]>, [string]>(
@@ -334,10 +353,10 @@ export class DocStore {
     // even when the same bytes appear under multiple paths or representations.
     return this.db
       .query<DocStorageUsage, [string, string]>(`WITH published AS (
-        SELECT seq, patch_body FROM doc_versions
+        SELECT seq, octet_length(patch_body) AS patch_bytes FROM doc_versions
         WHERE doc_id = ? AND published_at IS NOT NULL
       ), files AS (
-        SELECT f.* FROM doc_version_files f JOIN published p ON p.seq = f.version_seq
+        SELECT f.version_seq, f.blob_hash, f.rendered_blob_hash FROM doc_version_files f JOIN published p ON p.seq = f.version_seq
         WHERE f.doc_id = ?
       ), references_by_hash AS (
         SELECT hash, MAX(seq) AS last_seq FROM (
@@ -348,7 +367,7 @@ export class DocStore {
       ), sizes AS (
         SELECT b.byte_length, r.last_seq FROM references_by_hash r JOIN blobs b ON b.hash = r.hash
         UNION ALL
-        SELECT length(CAST(patch_body AS BLOB)), seq FROM published WHERE patch_body IS NOT NULL
+        SELECT patch_bytes, seq FROM published WHERE patch_bytes IS NOT NULL
       ) SELECT COALESCE(SUM(byte_length), 0) AS totalBytes,
         COALESCE(SUM(CASE WHEN last_seq = (SELECT MAX(seq) FROM published)
           THEN byte_length ELSE 0 END), 0) AS latestVersionBytes FROM sizes`)
@@ -387,14 +406,15 @@ export class DocStore {
       .map(({ id }) => this.get(id));
   }
 
-  requireActive(id: string): Doc {
-    const doc = this.get(id);
+  requireActive(id: string) {
+    const doc = this.header(id);
     if (doc.state !== "active") throw new DocError("Doc is trashed", 409);
     return doc;
   }
 
   edit(id: string, value: unknown): Doc {
-    const current = this.requireActive(id);
+    const current = this.get(id);
+    if (current.state !== "active") throw new DocError("Doc is trashed", 409);
     const body = requireObject(value, "Doc edit");
     const title =
       body.title === undefined ? current.title : optionalText(body.title, "title", 1000);
@@ -449,10 +469,10 @@ export class DocStore {
   }
 
   versions(id: string): DocVersion[] {
-    this.get(id);
+    this.header(id);
     return this.db
       .query<VersionRow, [string]>(
-        "SELECT * FROM doc_versions WHERE doc_id = ? AND published_at IS NOT NULL ORDER BY seq",
+        `${VERSION_COLUMNS} WHERE doc_id = ? AND published_at IS NOT NULL ORDER BY seq`,
       )
       .all(id)
       .map(versionFromRow);
@@ -463,7 +483,7 @@ export class DocStore {
     requireSequence(seq);
     const row = this.db
       .query<VersionRow, [string, number]>(
-        "SELECT * FROM doc_versions WHERE doc_id = ? AND seq = ? AND published_at IS NOT NULL",
+        `${VERSION_COLUMNS} WHERE doc_id = ? AND seq = ? AND published_at IS NOT NULL`,
       )
       .get(id, seq);
     if (!row) throw new DocError("Published version not found", 404);
@@ -477,7 +497,7 @@ export class DocStore {
   private retry(id: string, publication: ValidatedPublication): DocVersion | null {
     const row = this.db
       .query<VersionRow, [string, string]>(
-        "SELECT * FROM doc_versions WHERE doc_id = ? AND publication_key = ? AND published_at IS NOT NULL",
+        `${VERSION_COLUMNS} WHERE doc_id = ? AND publication_key = ? AND published_at IS NOT NULL`,
       )
       .get(id, publication.publicationKey);
     if (!row) return null;
@@ -841,6 +861,10 @@ export class DocStore {
   patch(id: string, seq: number): string {
     const row = this.versionRow(id, seq);
     if (row.kind !== "diff") throw new DocError("Only diff versions contain patches");
-    return row.patch_body!;
+    return this.db
+      .query<{ patch_body: string }, [string, number]>(
+        "SELECT patch_body FROM doc_versions WHERE doc_id=? AND seq=? AND published_at IS NOT NULL",
+      )
+      .get(id, seq)!.patch_body;
   }
 }

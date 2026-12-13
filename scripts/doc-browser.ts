@@ -93,18 +93,16 @@ export async function verifyDocBrowser(
     await b.until(
       `document.querySelector('[role=dialog][aria-label=Agents] details[open] code')?.textContent === ${JSON.stringify(`allgather doc watch ${id}`)}`,
     );
-    await b.command("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key: "Escape",
-      code: "Escape",
-      windowsVirtualKeyCode: 27,
-    });
-    await b.command("Input.dispatchKeyEvent", {
-      type: "keyUp",
-      key: "Escape",
-      code: "Escape",
-      windowsVirtualKeyCode: 27,
-    });
+    const press = async (key: "Escape" | "Enter") => {
+      for (const type of ["keyDown", "keyUp"])
+        await b.command("Input.dispatchKeyEvent", {
+          type,
+          key,
+          code: key,
+          windowsVirtualKeyCode: key === "Escape" ? 27 : 13,
+        });
+    };
+    await press("Escape");
     for (const width of [1024, 390, 320]) {
       await b.command("Emulation.setDeviceMetricsOverride", {
         width,
@@ -135,7 +133,9 @@ export async function verifyDocBrowser(
       await publishNext();
       await b.until(`document.querySelector('${latest}')?.offsetWidth > 0`);
     }
-    for (const close of [undefined, '[data-doc-title-card] button[aria-label="Close"]']) {
+    const closeButton = '[data-doc-title-card] button[aria-label="Close"]';
+    const focusOutline = "getComputedStyle(document.activeElement).outlineStyle";
+    for (const close of [undefined, closeButton]) {
       await tap("[data-doc-title]");
       await b.until(`(() => {
         const card = document.querySelector('[data-doc-title-card]:modal');
@@ -145,11 +145,20 @@ export async function verifyDocBrowser(
           Math.abs(r.top + r.bottom - innerHeight) < 2 &&
           r.left > 0 && r.top > 0 && document.documentElement.scrollWidth <= innerWidth;
       })()`);
+      await b.until(
+        `document.activeElement.matches('${closeButton}') && ${focusOutline} === 'none'`,
+      );
       await tap(close);
       await b.until(
-        `!document.querySelector('[data-doc-title-card]') && document.activeElement.matches('[data-doc-title]')`,
+        `!document.querySelector('[data-doc-title-card]') && document.activeElement.matches('[data-doc-title]') && ${focusOutline} === 'none'`,
       );
     }
+    await press("Enter");
+    await b.until(`document.activeElement.matches('${closeButton}') && ${focusOutline} !== 'none'`);
+    await press("Escape");
+    await b.until(
+      `document.activeElement.matches('[data-doc-title]') && ${focusOutline} !== 'none'`,
+    );
     if (publishNext) {
       await tap(latest);
       await b.until(`!document.querySelector('${latest}')`);

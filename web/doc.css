@@ -19,6 +19,9 @@ body,
 .doc-boot a {
   color: var(--accent);
 }
+html[data-touch-input] button:focus {
+  outline: none;
+}
 
 html,
 body {

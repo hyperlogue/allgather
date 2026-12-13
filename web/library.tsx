@@ -419,7 +419,23 @@ export function LibraryView({
       )}
       <section ref={mobile ? attachList : undefined} className="doc-list" aria-label="Documents">
         {page.items.map((a) => (
-          <button type="button" className="doc-row" key={a.id} onClick={() => opened(a.id)}>
+          <a
+            href={docHref(a.id)}
+            className="doc-row"
+            key={a.id}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              opened(a.id);
+            }}
+          >
             <span className={`doc-kind ${a.kind}`} aria-hidden="true">
               <Icon name={a.kind === "page" ? "edit" : a.kind} />
             </span>
@@ -464,14 +480,24 @@ export function LibraryView({
               </small>
             </span>
             {a.unhandledCount ? (
-              <Chip tone="action">
-                {a.unhandledCount} {a.unhandledCount === 1 ? "reply" : "replies"} to review
-              </Chip>
+              mobile ? (
+                <span className="doc-row-replies">
+                  <Icon name="replies" />
+                  {a.unhandledCount}
+                  <span className="sr-only">
+                    {a.unhandledCount === 1 ? " reply" : " replies"} to review
+                  </span>
+                </span>
+              ) : (
+                <Chip tone="action">
+                  {a.unhandledCount} {a.unhandledCount === 1 ? "reply" : "replies"} to review
+                </Chip>
+              )
             ) : null}
             <time dateTime={a.updatedAt} title={fullTime(a.updatedAt)}>
               {relativeTime(a.updatedAt)}
             </time>
-          </button>
+          </a>
         ))}
         {!page.items.length && (
           <EmptyState

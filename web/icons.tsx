@@ -57,6 +57,9 @@ const paths = {
   html: <path d="M5.5 4.5 2 8l3.5 3.5m5-7L14 8l-3.5 3.5" />,
   diff: <path d="M5 2v6M2 5h6M2 12h6M10 3h4M10 13h4" />,
   files: <path d="M2 4h4l1.5 1.5H14V13H2z" />,
+  replies: (
+    <path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7l-4 2.4v-2.7a2 2 0 0 1-1-1.7v-5a2 2 0 0 1 2-2Z" />
+  ),
   close: <path d="m4 4 8 8M12 4l-8 8" />,
   check: <path d="m3 8.5 3.2 3L13 4.5" />,
   chevron: <path d="m5 6.5 3 3 3-3" />,

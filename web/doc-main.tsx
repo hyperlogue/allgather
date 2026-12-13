@@ -129,7 +129,6 @@ function Workspace() {
             {children}
           </WorkspaceHeader>
         ),
-        separateViewHref: embedded ? location.href : undefined,
         actions: (close) => (
           <>
             <DocTags doc={detail} updated={() => refreshDoc(queryClient, id)} />

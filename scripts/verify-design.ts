@@ -250,6 +250,14 @@ try {
           document.querySelector('.workspace-topbar').scrollWidth === main.clientWidth;
       })()`);
       await shot("library-small");
+      await b.evaluate(`document.querySelector('a.doc-row[href^="/doc_"]').click()`);
+      await b.until(
+        `!!document.querySelector('.doc-frame[data-doc-kind="page"][data-doc-version="1"]')?.contentDocument?.querySelector('.bn-editor')`,
+      );
+      await b.evaluate(
+        `document.querySelector('.doc-frame').contentDocument.querySelector('[data-app-header] nav a').click()`,
+      );
+      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
       await b.evaluate(`document.querySelector('.library-filter-trigger').click()`);
       await b.until(`!!document.querySelector('.library-filters:modal .library-tag')`);
       await b.evaluate(`document.querySelector('.library-tag').click()`);
@@ -263,6 +271,13 @@ try {
       await b.until(`document.querySelectorAll('.doc-row').length === 2`);
       await b.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
       await b.until(`!!document.querySelector('.library-navigation:modal')`);
+      await b.evaluate(
+        `document.querySelector('.library-navigation').getAnimations().forEach(a => a.finish())`,
+      );
+      await shot("library-navigation");
+      await b.evaluate(`document.querySelector('[aria-label="Close navigation"]').click()`);
+      await b.until(`!document.querySelector('.library-navigation:modal')`);
+      await b.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
       await key("Escape", "Escape");
       await b.until(`!document.querySelector('.library-navigation:modal')`);
       await size(375);

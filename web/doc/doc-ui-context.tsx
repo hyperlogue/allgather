@@ -48,7 +48,6 @@ export interface DocTourWorkspace {
 export interface DocPageChrome {
   tour?: (props: DocTourWorkspace) => ReactNode;
   header?: (children: ReactNode) => ReactNode;
-  separateViewHref?: string;
   actions?: (close: () => void) => ReactNode;
   settings?: (props: {
     onClose: () => void;

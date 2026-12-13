@@ -450,22 +450,6 @@ export function DocHeader({
       </select>
     </label>
   );
-  const separateView = chrome?.separateViewHref && (
-    <a
-      href={chrome.separateViewHref}
-      target="_blank"
-      rel="noreferrer"
-      title={t("common.openSeparately")}
-      aria-label={t("common.openSeparately")}
-      className="inline-flex h-[calc(1.75rem-2px)] w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-neutral-600 transition-colors hover:border-neutral-400 focus-visible:outline-2 focus-visible:outline-primary-500 max-md:h-auto max-md:min-h-9 max-md:w-full max-md:justify-start max-md:gap-2 max-md:px-2 max-md:text-xs max-md:font-medium dark:text-neutral-300 dark:hover:border-neutral-500"
-    >
-      <StrokeIcon className="size-4">
-        <path d="M14 4h6v6M20 4l-9 9" />
-        <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
-      </StrokeIcon>
-      {mobile && t("common.openSeparately")}
-    </a>
-  );
   const review = reviewVersion !== undefined && onRequestReview && (
     <RequestReviewButton
       docId={detail.id}
@@ -524,7 +508,6 @@ export function DocHeader({
         </span>
       )}
       {!mobile && <div className="min-w-0 flex-1" />}
-      {!mobile && separateView}
       {!mobile && review}
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
@@ -612,9 +595,8 @@ export function DocHeader({
         aria-label={t("header.docDetails")}
         className="absolute right-2 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg [overflow-wrap:anywhere] border border-neutral-300 bg-white p-3 text-neutral-900 r3-popover dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
       >
-        {mobile && (separateView || review || commands) && (
+        {mobile && (review || commands) && (
           <div className="mb-3 flex flex-col border-b border-neutral-200 pb-3 dark:border-neutral-800">
-            {separateView}
             {review}
             {commands}
           </div>

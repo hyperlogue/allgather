@@ -241,6 +241,7 @@ export function Sidebar({
   projects,
   pending,
   connected,
+  drawer,
   collapsed,
   navigate,
   choose,
@@ -254,6 +255,7 @@ export function Sidebar({
   projects: Project[];
   pending: number;
   connected: boolean;
+  drawer: boolean;
   collapsed: boolean;
   navigate: (view: View, params?: Record<string, string>) => void;
   choose: (ids: string[]) => void;
@@ -298,6 +300,7 @@ export function Sidebar({
           title="Search or jump (Ctrl/⌘ K)"
           onClick={search}
         />
+        {drawer && <IconButton icon="close" label="Close navigation" onClick={toggle} />}
       </div>
       <div className="sidebar-scroll">
         <div
@@ -364,14 +367,16 @@ export function Sidebar({
             {connected ? "Connected" : "Reconnecting"}
           </span>
         </span>
-        <IconButton
-          icon="panel"
-          className="sidebar-fold"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
-        />
+        {!drawer && (
+          <IconButton
+            icon="panel"
+            className="sidebar-fold"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
+          />
+        )}
       </div>
     </aside>
   );

@@ -479,6 +479,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
       pending={pendingApprovals.length}
       connected={connected}
       collapsed={!mobileLibrary && collapsed}
+      drawer={mobileLibrary}
       navigate={navigate}
       choose={choose}
       newProject={() => setNewProject(true)}

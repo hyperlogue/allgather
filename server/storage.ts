@@ -38,6 +38,7 @@ import { migrateNotifications } from "./notification-migration.ts";
 import {
   migrateSessionIdentity,
   migrateSessionIds,
+  migrateSessionLabels,
   migrateSessionProjects,
 } from "./session-identity-migration.ts";
 import { migrateSessions } from "./session-migration.ts";
@@ -48,7 +49,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 64;
+export const SCHEMA_VERSION = 65;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -482,6 +483,7 @@ function initializeDatabase(db: Database, path: string) {
       CREATE INDEX IF NOT EXISTS anchor_frames_by_doc ON thread_anchor_frames(doc_id);
       PRAGMA user_version=64;`);
     }).immediate();
+  if (version < 65) migrateSessionLabels(db);
   return db;
 }
 export function setting(db: Database, key: string) {

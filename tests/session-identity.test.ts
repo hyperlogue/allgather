@@ -80,6 +80,72 @@ test("CLI activity and later Tower observation share provider/native identity wi
   }
 });
 
+test("Tower renames update the same searchable session across machines without identity warnings", () => {
+  const { db, w, call, project, owner } = fixture();
+  try {
+    const first = call("machines_create", { name: "First" }),
+      second = call("machines_create", { name: "Second" });
+    const record = {
+      harness: "codex",
+      native_session_id: "thread",
+      display_name: "Prompt preview",
+      last_seen: 100,
+    };
+    w.sessions.observe(first.id, "local", record);
+    const before = w.sessions.get("codex:thread");
+    expect(before.label).toBe("Prompt preview");
+    const renamed = { ...record, display_name: "New title", last_seen: 300 };
+    w.sessions.observe(first.id, "local", renamed);
+    expect(call("sessions_search", { query: "Prompt preview" }).total).toBe(0);
+    expect(call("sessions_search", { query: "new title" }).items).toMatchObject([
+      { id: before.id, revision: before.revision + 1, label: "New title", identity_warnings: [] },
+    ]);
+    w.sessions.observe(first.id, "local", { ...renamed, last_seen: 301 });
+    w.sessions.observe(second.id, "remote", { ...record, last_seen: 200 });
+    for (const display_name of [null, "  ", before.id, "codex:thread", "thread"])
+      w.sessions.observe(second.id, "remote", { ...record, display_name, last_seen: 400 });
+    call(
+      "tasks_create",
+      {
+        title: "Work",
+        project_id: project.id,
+        operator_kind: "agent",
+        agent_type: "codex",
+        session_id: "codex:thread",
+        operator_name: "CLI agent",
+      },
+      { ...owner, inlet: "api" },
+    );
+    expect(w.sessions.get(before.id)).toMatchObject({
+      label: "New title",
+      revision: before.revision + 1,
+      identity_warnings: [],
+    });
+    w.sessions.observe(second.id, "remote", {
+      ...record,
+      display_name: "Final title",
+      last_seen: 500,
+    });
+    expect(w.sessions.get("codex:thread")).toMatchObject({
+      id: before.id,
+      label: "Final title",
+      revision: before.revision + 2,
+      identity_warnings: [],
+    });
+    w.sessions.observe(second.id, "remote", {
+      ...record,
+      native_session_id: "another",
+      last_seen: 600,
+    });
+    expect(w.sessions.get(before.id)).toMatchObject({
+      label: "Final title",
+      identity_warnings: [{ field: "native_identity" }],
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test("Tower-first observation is reused by later CLI activity and provider aliases match", () => {
   const { db, w, call, project } = fixture();
   try {
@@ -181,8 +247,9 @@ test("existing records merge histories and relationships while retaining source 
     });
     expect(merged.id).toBe(first.id);
     expect(merged.aliases).toContain(second.id);
+    expect(merged.identity_warnings?.some((warning) => warning.field === "label")).toBe(false);
     expect(merged.identity_warnings?.map((w) => w.field)).toEqual(
-      expect.arrayContaining(["label", "role_id", "transcript_source"]),
+      expect.arrayContaining(["role_id", "transcript_source"]),
     );
     expect(call<Page<AgentSession>>("sessions_list").items).toHaveLength(1);
     expect(call<Page<AgentSession>>("sessions_search", { project_id: other.id }).items[0].id).toBe(

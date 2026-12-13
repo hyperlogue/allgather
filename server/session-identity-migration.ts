@@ -283,3 +283,29 @@ export function migrateSessionIds(db: Database) {
     db.exec("PRAGMA foreign_keys=ON");
   }
 }
+
+export function migrateSessionLabels(db: Database) {
+  db.transaction(() => {
+    if (
+      !db
+        .query("SELECT 1 FROM pragma_table_info('session_identities') WHERE name='label_seen_at'")
+        .get()
+    )
+      db.exec("ALTER TABLE session_identities ADD COLUMN label_seen_at INTEGER");
+    const identity = new SessionIdentity(
+      db,
+      () => new Date().toISOString(),
+      () => {},
+    );
+    const records = db
+      .query<{ session_id: string; record: string }, []>(
+        `SELECT m.session_id,t.record FROM tower_records t
+       JOIN session_tower_links l USING(machine_id,tower_id)
+       JOIN session_members m ON m.member_id=l.session_id
+       ORDER BY json_extract(t.record,'$.last_seen') DESC,t.observed_at,t.machine_id,t.tower_id`,
+      )
+      .all();
+    for (const row of records) identity.observeTowerLabel(row.session_id, JSON.parse(row.record));
+    db.exec("DELETE FROM session_identity_warnings WHERE field='label'; PRAGMA user_version=65;");
+  }).immediate();
+}

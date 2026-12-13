@@ -9,6 +9,7 @@ import {
 import {
   migrateSessionIdentity,
   migrateSessionIds,
+  migrateSessionLabels,
   migrateSessionProjects,
 } from "../server/session-identity-migration.ts";
 import { openDatabase } from "../server/storage.ts";
@@ -165,7 +166,9 @@ test("v54 renames every session to s_<hex> and keeps only externally supplied ID
         now,
       );
     }
-    db.query("INSERT INTO session_identities VALUES('claude','native-a',?)").run(native);
+    db.query(
+      "INSERT INTO session_identities(provider,native_id,session_id) VALUES('claude','native-a',?)",
+    ).run(native);
     db.query(
       "INSERT INTO transcript_sources(id,session_id,kind,source_key,format_version,coverage,created_at) VALUES('source',?,'native_import','export','1','complete',?)",
     ).run(native, now);
@@ -222,6 +225,52 @@ test("v54 renames every session to s_<hex> and keeps only externally supplied ID
     expect(() => db.exec("UPDATE session_events SET payload_hash='changed'")).toThrow(
       "append-only",
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("v65 repairs stale labels from matching Tower records and retires only label warnings", () => {
+  const db = previous();
+  try {
+    migrateSessionIdentity(db);
+    migrateSessionProjects(db);
+    const identity = new SessionIdentity(
+      db,
+      () => "2026-01-03",
+      () => {},
+    );
+    const session = "codex:native";
+    identity.warn(session, "label", "Different names", ["Imported label", "New title"], [session]);
+    db.exec("INSERT INTO machines VALUES('fixture-machine')");
+    for (const [id, native, label, seen] of [
+      ["a", "native", "New title", 300],
+      ["b", "native", "Stale title", 100],
+      ["c", "unrelated", "Other session", 500],
+    ] as const) {
+      db.query(
+        "INSERT INTO session_tower_links VALUES('fixture-machine',?,'imported','processed')",
+      ).run(id);
+      db.query("INSERT INTO tower_records VALUES('fixture-machine',?,?,'2026-01-03')").run(
+        id,
+        JSON.stringify({
+          harness: "codex",
+          native_session_id: native,
+          display_name: label,
+          last_seen: seen,
+        }),
+      );
+    }
+    const before = identity.describe(session);
+    if (!before) throw new Error("Missing fixture session");
+    migrateSessionLabels(db);
+    expect(identity.describe("old-import-alias")).toMatchObject({
+      id: session,
+      label: "New title",
+      revision: before.revision + 1,
+      identity_warnings: [{ field: "transcript_source" }],
+    });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 65 });
   } finally {
     db.close();
   }

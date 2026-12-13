@@ -163,20 +163,11 @@ export class Sessions {
       const id =
         linked?.session_id ??
         known?.session_id ??
-        this.ensure(
-          newSessionId(),
-          String(record.harness),
-          typeof record.display_name === "string" ? record.display_name : undefined,
-          project,
-        ).id;
+        this.ensure(newSessionId(), String(record.harness), undefined, project).id;
       const canonical = this.identity.register(id, provider, native);
-      const binding = this.w.one<{ provider: string; native_id: string }>(
-        "SELECT provider,native_id FROM session_identities WHERE session_id=?",
-        canonical,
-      );
-      if (binding?.provider === provider && binding.native_id === native)
+      const matched = this.identity.observeTowerLabel(canonical, record);
+      if (matched)
         this.identity.enrich(id, {
-          label: typeof record.display_name === "string" ? record.display_name : undefined,
           harness: String(record.harness),
           ...(project ? { project_id: project } : {}),
         });

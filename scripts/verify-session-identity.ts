@@ -50,7 +50,12 @@ try {
   if (
     !(await b.evaluate(`(()=>{
     const warning=document.querySelector('.session-identity-warnings').textContent;
-    return warning.includes('First label') && warning.includes('Second label') && document.querySelectorAll('.session-list .split-row').length===1 && !document.querySelector('.session-composer') && document.querySelector('.session-native-identity').textContent.includes('same-native');
+    return warning.includes('transcript source') && warning.includes('fixture') &&
+      !warning.includes('First label') && !warning.includes('Second label') &&
+      document.querySelector('.session-heading h2')?.textContent==='First label' &&
+      document.querySelectorAll('.session-list .split-row').length===1 &&
+      !document.querySelector('.session-composer') &&
+      document.querySelector('.session-native-identity').textContent.includes('same-native');
   })()`))
   )
     throw new Error("Merged session warning, metadata, or controls are incorrect");

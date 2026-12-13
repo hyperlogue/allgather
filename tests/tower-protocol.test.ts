@@ -214,6 +214,45 @@ test("status snapshots cannot roll back across sequence replay or superseded con
   }
 });
 
+test("a Tower display name delta renames the session once and survives a full resync", () => {
+  const f = fixture();
+  try {
+    const c = f.connect();
+    const record = {
+      id: "local",
+      harness: "codex",
+      native_session_id: "thread",
+      display_name: "Preview",
+    };
+    c.send({ method: "state.push", params: { seq: 0, full: true, records: [record] } });
+    const session = f.w.sessions.get("codex:thread");
+    const set = { display_name: "Release notes" };
+    c.send({
+      method: "state.delta",
+      params: {
+        seq: 1,
+        base_seq: 0,
+        upserts: [{ id: record.id, set, unset: [] }],
+        removed: [],
+      },
+    });
+    const renamed = {
+      id: session.id,
+      label: set.display_name,
+      revision: session.revision + 1,
+      identity_warnings: [],
+    };
+    expect(f.w.sessions.get(session.id)).toMatchObject(renamed);
+    c.send({
+      method: "state.push",
+      params: { seq: 2, full: true, records: [{ ...record, ...set }] },
+    });
+    expect(f.w.sessions.get("codex:thread")).toMatchObject(renamed);
+  } finally {
+    f.close();
+  }
+});
+
 test("status deltas preserve null, remove fields and records, replay exactly, and recover atomically", () => {
   const f = fixture();
   try {

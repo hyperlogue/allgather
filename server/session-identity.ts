@@ -206,6 +206,43 @@ export class SessionIdentity {
       })
       .immediate();
   }
+  observeTowerLabel(canonical: string, record: Record<string, unknown>) {
+    const provider = sessionProvider(record.harness),
+      native = record.native_session_id;
+    if (!provider || typeof native !== "string") return false;
+    this.authorize(canonical);
+    const binding = this.db
+      .query(
+        "SELECT label_seen_at FROM session_identities WHERE session_id=? AND provider=? AND native_id=?",
+      )
+      .get(canonical, provider, native) as { label_seen_at: number | null } | null;
+    if (!binding) return false;
+    const label = typeof record.display_name === "string" ? record.display_name.trim() : "";
+    if (!this.meaningful({ id: canonical, agent_type: provider, native_session_id: native, label }))
+      return true;
+    const seen =
+      typeof record.last_seen === "number" &&
+      Number.isSafeInteger(record.last_seen) &&
+      record.last_seen > 0
+        ? record.last_seen
+        : null;
+    if (binding.label_seen_at !== null && (seen === null || seen < binding.label_seen_at))
+      return true;
+    if (seen !== null) {
+      this.db
+        .query("UPDATE session_identities SET label_seen_at=? WHERE provider=? AND native_id=?")
+        .run(seen, provider, native);
+    }
+    this.setLabel(canonical, label);
+    return true;
+  }
+  private setLabel(id: string, label: string) {
+    this.db
+      .query(
+        "UPDATE agent_sessions SET label=?,revision=revision+1,updated_at=? WHERE id=? AND label IS NOT ?",
+      )
+      .run(label, this.now(), id, label);
+  }
   enrich(
     id: string,
     metadata: {
@@ -224,11 +261,16 @@ export class SessionIdentity {
       this.db
         .query("INSERT OR IGNORE INTO session_projects VALUES(?,?)")
         .run(physical, metadata.project_id);
-    for (const field of ["label", "role_id", "source_namespace"] as const) {
+    if (
+      metadata.label &&
+      !this.meaningful(row) &&
+      this.meaningful({ ...row, label: metadata.label })
+    )
+      this.setLabel(physical, metadata.label);
+    for (const field of ["role_id", "source_namespace"] as const) {
       const value = metadata[field];
       if (value === undefined) continue;
-      if (field === "label" && !this.meaningful({ ...row, label: value })) continue;
-      if (!row[field] || (field === "label" && !this.meaningful(row))) {
+      if (!row[field]) {
         this.db
           .query(`UPDATE agent_sessions SET ${field}=?,revision=revision+1,updated_at=? WHERE id=?`)
           .run(value, this.now(), physical);
@@ -292,30 +334,27 @@ export class SessionIdentity {
       )
       .run(revision.n + deletion.n + 1, this.now(), canonical);
   }
-  private meaningful(row: Row) {
+  private meaningful(row: Pick<Row, "id" | "label" | "agent_type" | "native_session_id">) {
     return (
-      !!row.label &&
+      !!row.label?.trim() &&
       row.label !== row.id &&
+      row.label !== row.native_session_id &&
       (!row.native_session_id ||
         inferredSessionIdentity(row.label, row.agent_type)?.native_id !== row.native_session_id)
     );
   }
   private conflicts(id: string) {
     const rows = this.members(id);
-    for (const field of ["label", "role_id"] as const) {
-      const present = rows.filter((row) =>
-        field === "label" ? this.meaningful(row) : row[field] !== null,
+    const roles = rows.filter((row) => row.role_id !== null);
+    const values = [...new Set(roles.map((row) => row.role_id))];
+    if (values.length > 1)
+      this.warn(
+        id,
+        "role_id",
+        "Merged session records have different role id values. Original values are retained.",
+        values,
+        roles.map((row) => row.id),
       );
-      const values = [...new Set(present.map((row) => row[field]))];
-      if (values.length > 1)
-        this.warn(
-          id,
-          field,
-          `Merged session records have different ${field.replaceAll("_", " ")} values. Original values are retained.`,
-          values,
-          present.map((row) => row.id),
-        );
-    }
     const sources = this.db
       .query(
         "SELECT kind,source_key,group_concat(id) ids,COUNT(*) n FROM transcript_sources WHERE session_id IN (SELECT member_id FROM session_members WHERE session_id=?) GROUP BY kind,source_key HAVING COUNT(*)>1",

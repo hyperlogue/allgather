@@ -114,6 +114,7 @@ function ProjectSwitcher({
   const pick = (ids: string[]) => {
     choose(ids);
     setOpen(false);
+    root.current?.closest("dialog")?.close();
   };
   return (
     <div className="scope-switcher" ref={root}>

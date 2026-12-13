@@ -38,6 +38,7 @@ function NewPage({
   return (
     <Dialog title="New Page" close={close}>
       <form
+        className="library-create"
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
@@ -58,7 +59,7 @@ function NewPage({
           <input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy}>
           Create Page
         </Button>
       </form>
@@ -69,9 +70,29 @@ const docStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
 ];
-export function LibraryView({ scope, changed }: { scope: string[]; changed: () => void }) {
+export function LibraryView({
+  scope,
+  changed,
+  mobile,
+}: {
+  scope: string[];
+  changed: () => void;
+  mobile: boolean;
+}) {
   const refresh = useLive({ normal: ["docs"] });
   const project = singleProject(scope);
+  const listScroll = useRef(0);
+  const listContainer = useRef<HTMLElement | null>(null);
+  const attachList = useCallback((node: HTMLElement | null) => {
+    const container = node?.closest<HTMLElement>(".app-main") ?? null;
+    listContainer.current = container;
+    if (container && listScroll.current) {
+      container.scrollTop = listScroll.current;
+      listScroll.current = 0;
+    }
+  }, []);
+  const filtersDialog = useRef<HTMLDialogElement>(null);
+  const prefixHistory = useRef<"push" | "replace">("push");
   const [page, setPage] = useState<Page<Doc>>({ items: [], total: 0, next_cursor: null }),
     [state, setState] = useState("active"),
     [branch, setBranch] = useState(() => routeParams().get("tag") ?? ""),
@@ -86,21 +107,31 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     [cursor, setCursor] = useState(0),
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
-  function navigateTags(next: string, unassigned = false, startsWith = prefix) {
+  const tagPrefix = prefix.trim();
+  function showPage(offset = 0) {
+    setCursor(offset);
+    listContainer.current?.scrollTo(0, 0);
+  }
+  function navigateTags(next: string, unassigned = false, startsWith?: string) {
+    if (branch !== next) {
+      setBranches([]);
+      filtersDialog.current?.querySelector(".dialog-body")?.scrollTo(0, 0);
+    }
     setBranch(next);
     setUntagged(unassigned);
-    setPrefix(startsWith);
-    setCursor(0);
+    setPrefix(startsWith ?? "");
+    showPage();
+    const mode = startsWith === undefined ? "push" : prefixHistory.current;
     updateRoute((route) => {
       for (const [key, value] of [
         ["tag", next],
         ["untagged", unassigned ? "1" : ""],
-        ["tag_prefix", startsWith],
+        ["tag_prefix", startsWith?.trim() ?? ""],
       ]) {
         if (value) route.set(key, value);
         else route.delete(key);
       }
-    }, "push");
+    }, mode);
   }
   useEffect(() => {
     const pop = () => {
@@ -139,7 +170,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   useEffect(() => {
     if (selected) return;
     let live = true;
-    const filters = { tag: branch || undefined, untagged, tag_prefix: prefix || undefined };
+    const filters = { tag: branch || undefined, untagged, tag_prefix: tagPrefix || undefined };
     const request = query
       ? call<{ docs: Doc[]; total: number; nextOffset: number | null }>("docs_search", {
           query,
@@ -160,7 +191,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     return () => {
       live = false;
     };
-  }, [scope, state, query, cursor, refresh, branch, untagged, prefix, selected]);
+  }, [scope, state, query, cursor, refresh, branch, untagged, tagPrefix, selected]);
   useEffect(() => {
     const listener = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
@@ -192,6 +223,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   }, [back, changed, selected]);
   useDocumentTitle(selected && frameTitle?.id === selected ? frameTitle.title : null);
   const opened = (id: string) => {
+    listScroll.current = listContainer.current?.scrollTop ?? 0;
     setSelected(id);
     updateRoute((route) => {
       route.set("view", "library");
@@ -212,6 +244,80 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
         {context && <ContextDialog id={selected} close={() => setContext(false)} />}
       </div>
     );
+  const applied = [
+    state === "trashed" && "Trash",
+    untagged ? "Untagged" : branch,
+    !untagged && tagPrefix && `Starts with “${tagPrefix}”`,
+  ].filter(Boolean);
+  const stateFilter = (
+    <Segmented
+      label="Document state"
+      options={docStates}
+      value={state}
+      change={(value) => {
+        setState(value);
+        showPage();
+      }}
+    />
+  );
+  const untaggedFilter = (
+    <Button aria-pressed={untagged} onClick={() => navigateTags("", true)}>
+      Untagged
+    </Button>
+  );
+  const tagFilters = (
+    <nav className="library-tags" aria-label="Browse by tag">
+      <Button aria-pressed={!branch && !untagged && !tagPrefix} onClick={() => navigateTags("")}>
+        All documents
+      </Button>
+      {mobile && untaggedFilter}
+      {branch && (
+        <div className="library-tag-path">
+          {branch
+            .split("/")
+            .filter(Boolean)
+            .map((part, i, parts) => {
+              const path = parts.slice(0, i + 1).join("/");
+              return (
+                <Button
+                  key={path}
+                  aria-current={path === branch ? "location" : undefined}
+                  onClick={() => navigateTags(path)}
+                >
+                  {part}
+                </Button>
+              );
+            })}
+        </div>
+      )}
+      {!mobile && untaggedFilter}
+      {!untagged && (
+        <>
+          <label>
+            Tag starts with{" "}
+            <input
+              type="search"
+              value={prefix}
+              maxLength={256}
+              onFocus={() => {
+                prefixHistory.current = "push";
+              }}
+              onChange={(e) => {
+                navigateTags(branch, false, e.target.value);
+                if (mobile) prefixHistory.current = "replace";
+              }}
+            />
+          </label>
+          {branches.map((b) => (
+            <Button className="library-tag" key={b.name} onClick={() => navigateTags(b.name)}>
+              {b.name.split("/").at(-1)}
+              {(!mobile || state === "active") && <span> ({b.count})</span>}
+            </Button>
+          ))}
+        </>
+      )}
+    </nav>
+  );
   return (
     <>
       <PageHeading>
@@ -219,71 +325,84 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
           <h1>Library</h1>
           <p>Pages, published docs, and their discussions.</p>
         </div>
-        {project && <ContextLink id={project} label="Project links" />}
+        {project && <ContextLink id={project} label="Project links" compact={mobile} />}
         <Button variant="primary" onClick={() => setCreate(true)}>
+          {mobile && <Icon name="plus" />}
           New Page
         </Button>
       </PageHeading>
       <div className="task-toolbar library-toolbar">
-        <Segmented
-          label="Document state"
-          options={docStates}
-          value={state}
-          change={(v) => {
-            setState(v);
-            setCursor(0);
-          }}
-        />
+        {!mobile && stateFilter}
         <label className="search">
           <span className="sr-only">Search library</span>
           <Icon name="search" />
           <input
             type="search"
-            placeholder="Search content and comments"
+            placeholder={mobile ? "Search library" : "Search content and comments"}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setCursor(0);
+              showPage();
             }}
           />
         </label>
+        {mobile && (
+          <Button
+            className="library-filter-trigger"
+            aria-label="Library filters"
+            aria-describedby={applied.length > 0 ? "library-applied-filters" : undefined}
+            aria-haspopup="dialog"
+            onClick={() => filtersDialog.current?.showModal()}
+          >
+            <Icon name="settings" />
+            {applied.length > 0 && <span className="filter-count">{applied.length}</span>}
+          </Button>
+        )}
       </div>
       <ErrorText>{error}</ErrorText>
-      <nav className="library-tags" aria-label="Browse by tag">
-        <Button onClick={() => navigateTags("", false, "")}>All documents</Button>
-        {branch
-          .split("/")
-          .filter(Boolean)
-          .map((part, i, parts) => (
-            <Button
-              key={parts.slice(0, i + 1).join("/")}
-              onClick={() => navigateTags(parts.slice(0, i + 1).join("/"), false, "")}
-            >
-              {part}
-            </Button>
-          ))}
-        <Button aria-pressed={untagged} onClick={() => navigateTags("", true, "")}>
-          Untagged
-        </Button>
-        {!untagged && (
-          <>
-            <label>
-              Tag starts with{" "}
-              <input
-                type="search"
-                value={prefix}
-                onChange={(e) => navigateTags(branch, false, e.target.value)}
-              />
-            </label>
-            {branches.map((b) => (
-              <Button key={b.name} onClick={() => navigateTags(b.name, false, "")}>
-                {b.name.split("/").at(-1)} ({b.count})
+      {mobile ? (
+        <>
+          {applied.length > 0 && (
+            <div className="library-filter-summary">
+              <span id="library-applied-filters">{applied.join(" · ")}</span>
+              <Button
+                variant="quiet"
+                aria-label="Clear filters"
+                onClick={() => {
+                  setState("active");
+                  if (branch || prefix || untagged) navigateTags("");
+                  else showPage();
+                }}
+              >
+                Clear
               </Button>
-            ))}
-          </>
-        )}
-      </nav>
-      <section className="doc-list" aria-label="Documents">
+            </div>
+          )}
+          <dialog
+            className="library-filters"
+            ref={filtersDialog}
+            aria-label="Library filters"
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) event.currentTarget.close();
+            }}
+          >
+            <div className="dialog-head">
+              <h2>Library filters</h2>
+              <Button variant="primary" onClick={() => filtersDialog.current?.close()}>
+                Done
+              </Button>
+            </div>
+            <div className="dialog-body">
+              {stateFilter}
+              {tagFilters}
+            </div>
+          </dialog>
+        </>
+      ) : (
+        tagFilters
+      )}
+      <section ref={mobile ? attachList : undefined} className="doc-list" aria-label="Documents">
         {page.items.map((a) => (
           <button type="button" className="doc-row" key={a.id} onClick={() => opened(a.id)}>
             <span className={`doc-kind ${a.kind}`} aria-hidden="true">
@@ -292,30 +411,47 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
             <span className="doc-row-main">
               <strong>{a.title ?? a.id}</strong>
               <small>
-                {a.tags?.map((t) => (
-                  <span key={t}>{t}</span>
-                ))}
-                {a.purgeAfter && (
-                  <span>Eligible for permanent deletion {fullTime(a.purgeAfter)}</span>
+                {mobile && a.tags?.length ? (
+                  <span className="doc-row-tags">{a.tags.join(" · ")}</span>
+                ) : (
+                  a.tags?.map((t) => <span key={t}>{t}</span>)
                 )}
-                <span>
-                  {a.kind === "page"
-                    ? "Page"
-                    : a.kind === "html"
-                      ? "HTML doc"
-                      : a.kind === "files"
-                        ? "Files"
-                        : "Diff"}
+                {a.purgeAfter && (
+                  <span className="doc-row-purge">
+                    Eligible for permanent deletion {fullTime(a.purgeAfter)}
+                  </span>
+                )}
+                <span className="doc-row-type">
+                  {
+                    {
+                      page: "Page",
+                      html: mobile ? "HTML" : "HTML doc",
+                      files: "Files",
+                      diff: "Diff",
+                    }[a.kind]
+                  }
                 </span>
-                <span>
-                  {a.latestVersion
-                    ? `Version ${a.latestVersion.seq}${a.latestVersion.label ? ` · ${a.latestVersion.label}` : ""}`
-                    : "No saved version"}
+                <span className="doc-row-version">
+                  {a.latestVersion ? (
+                    <>
+                      {mobile ? "v" : "Version "}
+                      {a.latestVersion.seq}
+                      {a.latestVersion.label && ` · ${a.latestVersion.label}`}
+                    </>
+                  ) : !mobile ? (
+                    "No saved version"
+                  ) : a.kind === "page" ? (
+                    "No snapshot"
+                  ) : (
+                    "No version"
+                  )}
                 </span>
               </small>
             </span>
             {a.unhandledCount ? (
-              <Chip tone="action">{a.unhandledCount} replies to review</Chip>
+              <Chip tone="action">
+                {a.unhandledCount} {a.unhandledCount === 1 ? "reply" : "replies"} to review
+              </Chip>
             ) : null}
             <time dateTime={a.updatedAt} title={fullTime(a.updatedAt)}>
               {relativeTime(a.updatedAt)}
@@ -323,22 +459,26 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
           </button>
         ))}
         {!page.items.length && (
-          <EmptyState title={query ? "No matching documents" : "No documents here yet"}>
-            {query
-              ? "Try different words, or search documents in Trash."
-              : "Create a Page or publish a doc from an agent."}
+          <EmptyState
+            title={query || applied.length ? "No matching documents" : "No documents here yet"}
+          >
+            {applied.length
+              ? "Clear filters to see more documents."
+              : query
+                ? "Try different words, or search documents in Trash."
+                : "Create a Page or publish a doc from an agent."}
           </EmptyState>
         )}
         {(cursor > 0 || page.next_cursor !== null) && (
           <div className="pagination">
             <span className="muted small">{page.total} documents</span>
             <span className="pagination-buttons">
-              <Button disabled={!cursor} onClick={() => setCursor(Math.max(0, cursor - 50))}>
+              <Button disabled={!cursor} onClick={() => showPage(Math.max(0, cursor - 50))}>
                 Previous
               </Button>
               <Button
                 disabled={page.next_cursor === null}
-                onClick={() => setCursor(page.next_cursor ?? 0)}
+                onClick={() => showPage(page.next_cursor ?? 0)}
               >
                 Next
               </Button>

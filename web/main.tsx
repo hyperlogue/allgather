@@ -1,4 +1,5 @@
 import "./zod-config.ts";
+import "./touch-input.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RegisteredClient } from "../shared/client-access.ts";
@@ -13,6 +14,7 @@ import { CliPairing } from "./cli-pairing.tsx";
 import { ClientGrants } from "./client-grants.tsx";
 import { CommandPalette } from "./command-palette.tsx";
 import { CopyId } from "./copy-id.tsx";
+import { useMediaQuery } from "./doc/mobile/useMediaQuery.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { HistoryView, type Repo } from "./history.tsx";
 import { LibraryView } from "./library.tsx";
@@ -44,6 +46,7 @@ import {
   Checkbox,
   Dialog,
   ErrorText,
+  IconButton,
   LoginFrame,
   useAction,
 } from "./ui.tsx";
@@ -332,8 +335,11 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     [connected, setConnected] = useState(true);
   const projectList = useRef<Project[]>([]);
   projectList.current = projects;
+  const mobileLibrary = useMediaQuery(compactLayout) && view === "library";
+  const drawer = useRef<HTMLDialogElement>(null);
   const openEntities = useRef(new Map<string, string>());
   const navigate = useCallback((next: View, params: Record<string, string> = {}) => {
+    drawer.current?.close();
     updateRoute((route) => {
       const leaving = entityKey(readView(route.get("view")));
       if (leaving) openEntities.current.set(leaving, route.get(leaving) ?? "");
@@ -385,6 +391,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
   useEffect(() => {
     history.replaceState(null, "", routeHref(routeParams(), location.hash));
     const back = () => {
+      drawer.current?.close();
       openEntities.current.clear();
       const p = routeParams();
       setScope(readScope(p, projectList.current));
@@ -405,7 +412,8 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
         !document.querySelector("dialog[open]")
       ) {
         e.preventDefault();
-        setCollapsed((c) => !c);
+        if (drawer.current) drawer.current.showModal();
+        else setCollapsed((c) => !c);
       }
     };
     window.addEventListener("keydown", key);
@@ -463,23 +471,47 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     };
   }, [scope, repositoriesRevision]);
   useEffect(() => connectLive(setConnected), []);
+  const sidebar = (
+    <Sidebar
+      view={view}
+      scope={scope}
+      projects={projects}
+      pending={pendingApprovals.length}
+      connected={connected}
+      collapsed={!mobileLibrary && collapsed}
+      navigate={navigate}
+      choose={choose}
+      newProject={() => setNewProject(true)}
+      editProject={setEditingProject}
+      search={() => setPalette(true)}
+      toggle={() => (mobileLibrary ? drawer.current?.close() : setCollapsed((v) => !v))}
+    />
+  );
   return (
-    <div className={`workspace-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
-      <Sidebar
-        view={view}
-        scope={scope}
-        projects={projects}
-        pending={pendingApprovals.length}
-        connected={connected}
-        collapsed={collapsed}
-        navigate={navigate}
-        choose={choose}
-        newProject={() => setNewProject(true)}
-        editProject={setEditingProject}
-        search={() => setPalette(true)}
-        toggle={() => setCollapsed((v) => !v)}
-      />
-      {!collapsed && (
+    <div
+      className={`workspace-shell ${mobileLibrary ? "mobile-library" : collapsed ? "sidebar-collapsed" : ""}`}
+    >
+      {mobileLibrary ? (
+        <dialog
+          ref={drawer}
+          aria-label="Workspace navigation"
+          className="library-navigation"
+          onKeyDown={(event) => {
+            if (event.key === "[" && !event.altKey && !event.metaKey && !event.ctrlKey) {
+              event.stopPropagation();
+              event.currentTarget.close();
+            }
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) event.currentTarget.close();
+          }}
+        >
+          {sidebar}
+        </dialog>
+      ) : (
+        sidebar
+      )}
+      {!mobileLibrary && !collapsed && (
         <button
           type="button"
           className="sidebar-scrim"
@@ -489,8 +521,20 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
       )}
       <div className="workspace-body">
         <header className="workspace-topbar">
+          {mobileLibrary && (
+            <IconButton
+              icon="menu"
+              label="Open navigation"
+              aria-haspopup="dialog"
+              onClick={() => drawer.current?.showModal()}
+            />
+          )}
           <div className="topbar-scope">
-            {!isScopedView(view) ? (
+            {mobileLibrary ? (
+              <span className="scope-note">
+                {scopeName(projects.filter((p) => scope.includes(p.id)))}
+              </span>
+            ) : !isScopedView(view) ? (
               <span className="scope-note">Workspace</span>
             ) : scope.length ? (
               projects
@@ -547,7 +591,12 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
               newProject={() => setNewProject(true)}
             />
           ) : view === "library" ? (
-            <LibraryView key={routeRevision} scope={scope} changed={changed} />
+            <LibraryView
+              key={routeRevision}
+              scope={scope}
+              changed={changed}
+              mobile={mobileLibrary}
+            />
           ) : view === "sessions" ? (
             <SessionsView key={routeRevision} scope={scope} changed={changed} />
           ) : view === "history" ? (

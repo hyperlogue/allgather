@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Page, Relation } from "../shared/contracts.ts";
 import { call } from "./api.ts";
 import { docHref, sessionHref, taskHref } from "./route.ts";
-import { Banner, Button, Dialog, ErrorText } from "./ui.tsx";
+import { Banner, Button, Dialog, ErrorText, IconButton } from "./ui.tsx";
 
 interface Entity {
   id: string;
@@ -36,13 +36,25 @@ function destination(e: Entity) {
   }
   return null;
 }
-export function ContextLink({ id, label = "View context" }: { id: string; label?: string }) {
+export function ContextLink({
+  id,
+  label = "View context",
+  compact = false,
+}: {
+  id: string;
+  label?: string;
+  compact?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="quiet" onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {compact ? (
+        <IconButton icon="connections" label={label} onClick={() => setOpen(true)} />
+      ) : (
+        <Button variant="quiet" onClick={() => setOpen(true)}>
+          {label}
+        </Button>
+      )}
       {open && <ContextDialog id={id} close={() => setOpen(false)} />}
     </>
   );

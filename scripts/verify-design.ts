@@ -80,6 +80,7 @@ try {
     });
   };
   const nav = async (label: string) => {
+    await b.evaluate(`document.querySelector('[aria-label="Open navigation"]')?.click()`);
     await b.evaluate(
       `document.querySelector('.app-header nav button[aria-label="${label}"]').click()`,
     );
@@ -106,6 +107,8 @@ try {
     await op('session_transcript_import',{target_session_id:'design-recorded-session',source_key:'design-fixture',coverage:'partial',events:[{key:'message-1',kind:'agent_message',payload:{text:'The workspace shell is ready for review. This is synthetic verification content.'}}]});
     const doc=await op('docs_create',{kind:'page',title:'Workspace review',project_id:p.id});
     await op('docs_snapshot',{doc_id:doc.id,expected_revision:0,label:'Workspace review'});
+    const tagged=await op('docs_create',{kind:'page',title:'设计评审 · Reviewing the document list on narrow screens with a long title',tags:['Design/Mobile'],project_id:p.id});
+    await op('docs_snapshot',{doc_id:tagged.id,expected_revision:0,label:'Review of long labels and timestamps on a small phone'});
     return {project:p.id,task:a.id,session:'design-recorded-session'};
   })()`);
   await b.command("Page.navigate", {
@@ -236,6 +239,34 @@ try {
     "Settings",
   ]) {
     await nav(label);
+    if (label === "Library") {
+      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await size(320);
+      await b.until(`(() => {
+        const main = document.querySelector('.app-main');
+        const row = document.querySelector('.doc-row').getBoundingClientRect();
+        return main.clientWidth === 320 && main.scrollWidth === main.clientWidth &&
+          row.top < 140 && row.width === main.clientWidth &&
+          document.querySelector('.workspace-topbar').scrollWidth === main.clientWidth;
+      })()`);
+      await shot("library-small");
+      await b.evaluate(`document.querySelector('.library-filter-trigger').click()`);
+      await b.until(`!!document.querySelector('.library-filters:modal .library-tag')`);
+      await b.evaluate(`document.querySelector('.library-tag').click()`);
+      await b.until(`document.querySelector('.library-tag-path')?.textContent.includes('Design')`);
+      await shot("library-tag-filter");
+      await b.evaluate(`document.querySelector('.library-filters .primary').click()`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 1 &&
+        document.querySelector('.doc-row').textContent.includes('设计评审') &&
+        document.querySelector('.library-filter-summary')?.textContent.includes('Design')`);
+      await b.evaluate(`document.querySelector('[aria-label="Clear filters"]').click()`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await b.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
+      await b.until(`!!document.querySelector('.library-navigation:modal')`);
+      await key("Escape", "Escape");
+      await b.until(`!document.querySelector('.library-navigation:modal')`);
+      await size(375);
+    }
     await shot(`mobile-${label.toLowerCase().replaceAll(" ", "-")}`);
   }
   await b.evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`);

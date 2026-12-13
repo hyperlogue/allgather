@@ -45,6 +45,7 @@ const paths = {
       <path d="m10.5 10.5 3.5 3.5" />
     </>
   ),
+  menu: <path d="M2 3.5h12M2 8h12M2 12.5h12" />,
   panel: (
     <>
       <rect x="2" y="3" width="12" height="10" />

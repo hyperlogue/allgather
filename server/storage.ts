@@ -40,13 +40,14 @@ import {
   migrateSessionProjects,
 } from "./session-identity-migration.ts";
 import { migrateSessions } from "./session-migration.ts";
+import { migrateTableNames } from "./table-name-migration.ts";
 import { migrateTaskWorkflow } from "./task-migration.ts";
 import { migrateTaskSchema } from "./task-schema-migration.ts";
 import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 61;
+export const SCHEMA_VERSION = 62;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -470,6 +471,7 @@ function initializeDatabase(db: Database, path: string) {
         );
       db.exec("PRAGMA user_version=61");
     }).immediate();
+  if (version < 62) migrateTableNames(db);
   return db;
 }
 export function setting(db: Database, key: string) {

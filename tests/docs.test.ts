@@ -372,7 +372,7 @@ test("parallel doc preparation keeps each audit/receipt atomic and rolls back fa
       )!;
       expect(audit.session_id).toBe(sessionIdFor(`publisher-${i}`));
       const changes = w.all<{ entity_id: string }>(
-        "SELECT entity_id FROM audit_changes WHERE operation_id=? AND entity_type='doc_versions'",
+        "SELECT entity_id FROM audit_events WHERE operation_id=? AND entity_type='doc_versions'",
         audit.id,
       );
       expect([...new Set(changes.map((c) => c.entity_id))]).toEqual([`${inputs[i].doc_id}@1`]);

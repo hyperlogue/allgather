@@ -667,7 +667,7 @@ export class Docs {
   async collectBlobs() {
     return this.blobs.collect(() => {
       this.w.run("DELETE FROM doc_uploads WHERE expires_at <= ?", this.w.now());
-      const roots = `SELECT blob_hash hash FROM doc_uploads UNION SELECT blob_hash FROM version_files UNION SELECT rendered_blob_hash FROM version_files WHERE rendered_blob_hash IS NOT NULL UNION SELECT blob_hash FROM message_attachments UNION SELECT blob_hash FROM thread_anchor_frames UNION SELECT blob_hash FROM session_assets`;
+      const roots = `SELECT blob_hash hash FROM doc_uploads UNION SELECT blob_hash FROM doc_version_files UNION SELECT rendered_blob_hash FROM doc_version_files WHERE rendered_blob_hash IS NOT NULL UNION SELECT blob_hash FROM message_attachments UNION SELECT blob_hash FROM thread_anchor_frames UNION SELECT blob_hash FROM session_assets`;
       const live = new Set(this.w.all<{ hash: string }>(roots).map((r) => r.hash));
       this.w.run(`DELETE FROM blobs WHERE hash NOT IN (${roots})`);
       return live;

@@ -89,14 +89,14 @@ test("saved slugs and task counters survive reopen without rewriting records", (
     ) as Task;
     const savedProject = w.project(project.id);
     const savedTask = w.task(task.id);
-    const audit = w.all("SELECT * FROM audit_changes");
+    const audit = w.all("SELECT * FROM audit_events");
     db.close();
     db = openDatabase(path);
     expect(() => db.exec("UPDATE projects SET slug='NEW'")).toThrow("immutable");
     w = new Workspace(db);
     expect(w.project(project.id)).toEqual(savedProject);
     expect(w.task(task.id)).toEqual(savedTask);
-    expect(w.all("SELECT * FROM audit_changes")).toEqual(audit);
+    expect(w.all("SELECT * FROM audit_events")).toEqual(audit);
     expect(
       (
         w.execute(

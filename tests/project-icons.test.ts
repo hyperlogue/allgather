@@ -67,7 +67,7 @@ test("project icons create, replace, preserve on other edits, clear, and retry a
   expect(db.query("SELECT 1 FROM projects WHERE name='Broken'").get()).toBeNull();
   const audit = db
     .query<{ after_value: string }, []>(
-      "SELECT after_value FROM audit_changes WHERE entity_type='project_icons' AND change_kind='insert'",
+      "SELECT after_value FROM audit_events WHERE entity_type='project_icons' AND change_kind='insert'",
     )
     .get()!;
   expect(JSON.parse(audit.after_value)).not.toHaveProperty("bytes");

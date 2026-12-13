@@ -93,7 +93,7 @@ export class Tasks {
   }
   logSequence(id: string) {
     return this.w.one<{ n: number }>(
-      "SELECT COALESCE(MAX(sequence),0) n FROM audit_changes WHERE task_id=? OR related_task_id=?",
+      "SELECT COALESCE(MAX(sequence),0) n FROM audit_events WHERE task_id=? OR related_task_id=?",
       id,
       id,
     )!.n;
@@ -289,7 +289,7 @@ export class Tasks {
     return {
       items: this.w
         .all<TaskComment & { connection_id: string | null }>(
-          "SELECT c.*,(SELECT o.connection_id FROM audit_changes a JOIN audit_operations o ON o.id=a.operation_id WHERE a.task_id=c.task_id AND a.entity_type='task_comments' AND a.entity_id=c.id AND a.change_kind='insert' ORDER BY a.sequence LIMIT 1) connection_id FROM task_comments c WHERE c.task_id=? ORDER BY c.sequence LIMIT ? OFFSET ?",
+          "SELECT c.*,(SELECT o.connection_id FROM audit_events a JOIN audit_operations o ON o.id=a.operation_id WHERE a.task_id=c.task_id AND a.entity_type='task_comments' AND a.entity_id=c.id AND a.change_kind='insert' ORDER BY a.sequence LIMIT 1) connection_id FROM task_comments c WHERE c.task_id=? ORDER BY c.sequence LIMIT ? OFFSET ?",
           id,
           limit,
           start,

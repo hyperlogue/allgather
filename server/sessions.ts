@@ -340,7 +340,7 @@ export class Sessions {
           SELECT sm.session_id FROM session_projects ps JOIN session_members sm ON sm.member_id=ps.session_id WHERE ps.project_id IN scope
           UNION SELECT sm.session_id FROM relations r JOIN entities e ON e.id=r.target_id JOIN session_members sm ON sm.member_id=r.source_id WHERE e.project_id IN scope
           UNION SELECT tm.session_id FROM relations r JOIN entities e ON e.id=r.source_id JOIN session_members tm ON tm.member_id=r.target_id WHERE e.project_id IN scope AND NOT EXISTS(SELECT 1 FROM session_members sm WHERE sm.member_id=r.source_id AND sm.session_id=tm.session_id)
-          UNION SELECT sm.session_id FROM session_members sm WHERE EXISTS(SELECT 1 FROM audit_operations o JOIN audit_changes c ON c.operation_id=o.id WHERE o.session_id=sm.member_id AND c.project_id IN scope))`,
+          UNION SELECT sm.session_id FROM session_members sm WHERE EXISTS(SELECT 1 FROM audit_operations o JOIN audit_events c ON c.operation_id=o.id WHERE o.session_id=sm.member_id AND c.project_id IN scope))`,
         JSON.stringify(projects),
       );
     if (task)
@@ -348,7 +348,7 @@ export class Sessions {
         `s.id IN (SELECT sm.session_id FROM relations r JOIN session_members sm ON sm.member_id=r.source_id WHERE r.target_id=?
           UNION SELECT sm.session_id FROM relations r JOIN session_members sm ON sm.member_id=r.target_id WHERE r.source_id=?
           UNION SELECT sm.session_id FROM task_comments c JOIN session_members sm ON sm.member_id=c.session_id WHERE c.task_id=?
-          UNION SELECT sm.session_id FROM audit_changes c JOIN audit_operations o ON o.id=c.operation_id JOIN session_members sm ON sm.member_id=o.session_id WHERE c.task_id=?)`,
+          UNION SELECT sm.session_id FROM audit_events c JOIN audit_operations o ON o.id=c.operation_id JOIN session_members sm ON sm.member_id=o.session_id WHERE c.task_id=?)`,
         task,
         task,
         task,

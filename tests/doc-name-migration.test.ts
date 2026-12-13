@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateDocNames } from "../server/doc-name-migration.ts";
 import { openDatabase } from "../server/storage.ts";
+import { migrateTableNames } from "../server/table-name-migration.ts";
 import { Workspace } from "../server/workspace.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
 import type { Doc, DocDetail, DocThread } from "../shared/docs.ts";
@@ -68,6 +69,7 @@ test("artifact tables, columns, kinds and audit history move to doc names", asyn
       db.query("SELECT count(*) n FROM audit_changes WHERE after_value LIKE '%artifact%'").get(),
     ).toEqual({ n: 0 });
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 58 });
+    migrateTableNames(db);
     w = new Workspace(db, undefined, undefined, { dataDir: root });
     const detail = await call<DocDetail>(w, "docs_get", { doc_id: doc.id });
     expect(detail.threads.map((t) => [t.id, t.target.kind])).toEqual([[thread.id, "doc"]]);

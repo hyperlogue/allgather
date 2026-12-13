@@ -135,7 +135,7 @@ export class TaskWatches {
   }
   changed(operation: string) {
     const watches = this.w.all<Watch>(
-      `WITH changed(id) AS (SELECT DISTINCT task_id FROM audit_changes WHERE operation_id=? AND task_id IS NOT NULL)
+      `WITH changed(id) AS (SELECT DISTINCT task_id FROM audit_events WHERE operation_id=? AND task_id IS NOT NULL)
     SELECT w.* FROM task_watchers w WHERE w.task_id IN (SELECT id FROM changed UNION SELECT task_id FROM task_blockers WHERE waiting_on_task_id IN (SELECT id FROM changed))`,
       operation,
     );
@@ -165,7 +165,7 @@ export class TaskWatches {
           if (watch.session_id === actor) return;
           const comments = watch.comments
             ? this.w.all<{ id: string; body: string }>(
-                "SELECT c.id,c.body FROM task_comments c JOIN audit_changes d ON d.entity_type='task_comments' AND d.entity_id=c.id AND d.change_kind='insert' WHERE d.operation_id=? AND c.task_id=? ORDER BY c.sequence",
+                "SELECT c.id,c.body FROM task_comments c JOIN audit_events d ON d.entity_type='task_comments' AND d.entity_id=c.id AND d.change_kind='insert' WHERE d.operation_id=? AND c.task_id=? ORDER BY c.sequence",
                 operation,
                 watch.task_id,
               )

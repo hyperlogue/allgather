@@ -172,7 +172,7 @@ test("mutations replay exact retries, reject stale edits, and roll back when aud
   expect(() => call("tasks_update", { ...input, title: "Different" })).toThrow("different request");
   expect(() => call("tasks_update", { ...input, operation_key: "stale" })).toThrow("task changed");
   db.exec(
-    "CREATE TEMP TRIGGER fail_audit BEFORE INSERT ON audit_changes BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",
+    "CREATE TEMP TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",
   );
   expect(() =>
     call("tasks_update", { task_id: t.id, expected_revision: 2, body: "Must roll back" }),

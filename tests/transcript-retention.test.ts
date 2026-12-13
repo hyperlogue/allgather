@@ -100,7 +100,7 @@ test("transcript deletion preserves cursors, replay proof, snapshot boundaries a
     expect(page.items[0].payload).toMatchObject({ deleted: true });
     expect(page.items[1].payload).toEqual({ text: "keep later" });
     expect(page.content_revision).toBeGreaterThan(0);
-    expect(JSON.stringify(w.all("SELECT * FROM audit_changes"))).not.toContain("original capture");
+    expect(JSON.stringify(w.all("SELECT * FROM audit_events"))).not.toContain("original capture");
     expect(() =>
       db
         .query("UPDATE session_event_content SET payload='revived',deleted_at=NULL WHERE id=?")

@@ -273,7 +273,7 @@ test("prefix configuration has independent revision, audit, retry, and scope gua
   ).toHaveLength(1);
   expect(
     f.w.one<{ after_value: string }>(
-      "SELECT after_value FROM audit_changes WHERE entity_type='project_repositories' AND change_kind='update'",
+      "SELECT after_value FROM audit_events WHERE entity_type='project_repositories' AND change_kind='update'",
     )?.after_value,
   ).toContain("apps/web");
 });

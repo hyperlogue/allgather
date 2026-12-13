@@ -26,9 +26,9 @@ export function trashTtlDays(value: unknown): number {
 }
 // Published content and image references share one hash namespace. Patch text
 // lives in SQL and counts once per committed version, independently of blobs.
-const REFERENCES = `SELECT f.doc_id, f.blob_hash AS hash FROM version_files f
+const REFERENCES = `SELECT f.doc_id, f.blob_hash AS hash FROM doc_version_files f
   JOIN doc_versions v ON v.doc_id=f.doc_id AND v.seq=f.version_seq WHERE v.published_at IS NOT NULL
-  UNION SELECT f.doc_id, f.rendered_blob_hash FROM version_files f
+  UNION SELECT f.doc_id, f.rendered_blob_hash FROM doc_version_files f
   JOIN doc_versions v ON v.doc_id=f.doc_id AND v.seq=f.version_seq WHERE v.published_at IS NOT NULL AND f.rendered_blob_hash IS NOT NULL
   UNION SELECT doc_id, blob_hash FROM message_attachments
   UNION SELECT doc_id, blob_hash FROM thread_anchor_frames`;

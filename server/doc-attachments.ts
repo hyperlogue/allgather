@@ -244,7 +244,7 @@ export class DocAttachments {
     if (
       !this.db
         .query(
-          "SELECT 1 FROM version_files f JOIN doc_versions v ON v.doc_id = f.doc_id AND v.seq = f.version_seq WHERE f.doc_id = ? AND f.version_seq = ? AND f.path = ? AND v.published_at IS NOT NULL",
+          "SELECT 1 FROM doc_version_files f JOIN doc_versions v ON v.doc_id = f.doc_id AND v.seq = f.version_seq WHERE f.doc_id = ? AND f.version_seq = ? AND f.path = ? AND v.published_at IS NOT NULL",
         )
         .get(docId, versionSeq, path)
     )

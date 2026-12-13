@@ -664,20 +664,20 @@ export class Workspace {
         (!a.until || String(op.at) <= String(a.until)) &&
         (!a.entity_id ||
           this.one(
-            "SELECT 1 FROM audit_changes WHERE operation_id=? AND (entity_id=? OR entity_id IN (SELECT member_id FROM session_members WHERE session_id=?))",
+            "SELECT 1 FROM audit_events WHERE operation_id=? AND (entity_id=? OR entity_id IN (SELECT member_id FROM session_members WHERE session_id=?))",
             op.id as string,
             entity,
             entity,
           )) &&
         (!projects ||
           this.one(
-            "SELECT 1 FROM audit_changes WHERE operation_id=? AND project_id IN (SELECT value FROM json_each(?))",
+            "SELECT 1 FROM audit_events WHERE operation_id=? AND project_id IN (SELECT value FROM json_each(?))",
             op.id as string,
             JSON.stringify(projects),
           )) &&
         (!a.task_id ||
           this.one(
-            "SELECT 1 FROM audit_changes WHERE operation_id=? AND (task_id=? OR related_task_id=?)",
+            "SELECT 1 FROM audit_events WHERE operation_id=? AND (task_id=? OR related_task_id=?)",
             op.id as string,
             a.task_id as string,
             a.task_id as string,
@@ -692,16 +692,15 @@ export class Workspace {
         details: JSON.parse(String(op.details)),
         changes: this.all<
           { before_value: string | null; after_value: string | null } & Record<string, unknown>
-        >(
-          "SELECT * FROM audit_changes WHERE operation_id=? ORDER BY sequence",
-          op.id as string,
-        ).map((change) => ({
-          ...change,
-          before: change.before_value ? JSON.parse(change.before_value) : null,
-          after: change.after_value ? JSON.parse(change.after_value) : null,
-          before_value: undefined,
-          after_value: undefined,
-        })),
+        >("SELECT * FROM audit_events WHERE operation_id=? ORDER BY sequence", op.id as string).map(
+          (change) => ({
+            ...change,
+            before: change.before_value ? JSON.parse(change.before_value) : null,
+            after: change.after_value ? JSON.parse(change.after_value) : null,
+            before_value: undefined,
+            after_value: undefined,
+          }),
+        ),
       })),
     };
   }

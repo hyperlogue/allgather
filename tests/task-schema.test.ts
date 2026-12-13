@@ -127,7 +127,7 @@ test("blocker target constraints and cycles cover satisfied references too", () 
   expect(
     db
       .query(
-        "SELECT change_kind FROM audit_changes WHERE entity_type='task_blockers' AND entity_id=? ORDER BY sequence DESC LIMIT 1",
+        "SELECT change_kind FROM audit_events WHERE entity_type='task_blockers' AND entity_id=? ORDER BY sequence DESC LIMIT 1",
       )
       .get(blocker.id),
   ).toEqual({ change_kind: "delete" });

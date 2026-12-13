@@ -7,7 +7,7 @@ const taskTableNames = ["task_comments", "task_blockers"] as const;
 const docTableNames = [
   "docs",
   "doc_versions",
-  "version_files",
+  "doc_version_files",
   "threads",
   "comments",
   "doc_comments",
@@ -178,7 +178,7 @@ export class Audit {
       const docEntityId: Record<string, string> = {
         project_icons: `${row}.project_id`,
         doc_versions: `${row}.doc_id||'@'||${row}.seq`,
-        version_files: `${row}.doc_id||'@'||${row}.version_seq||':'||${row}.path`,
+        doc_version_files: `${row}.doc_id||'@'||${row}.version_seq||':'||${row}.path`,
         thread_anchors: `${row}.thread_id`,
         thread_claims: `${row}.thread_id`,
         viewed_marks: `${row}.doc_id||':'||${row}.key`,
@@ -193,7 +193,7 @@ export class Audit {
       const triggerName = `audit_capture_${table}_${operation}`;
       this.db.exec(`DROP TRIGGER IF EXISTS temp.${quoted(triggerName)}`);
       this.db.exec(`CREATE TEMP TRIGGER ${quoted(triggerName)} AFTER ${operation} ON main.${quoted(table)} WHEN (SELECT operation_id FROM temp.operator_write_context LIMIT 1) IS NOT NULL${operation === "UPDATE" ? ` AND (${before} IS NOT ${after})` : ""} BEGIN
-        INSERT INTO audit_changes(operation_id,entity_type,entity_id,change_kind,project_id,task_id,related_task_id,before_value,after_value)
+        INSERT INTO audit_events(operation_id,entity_type,entity_id,change_kind,project_id,task_id,related_task_id,before_value,after_value)
         VALUES((SELECT operation_id FROM temp.operator_write_context LIMIT 1),${literal(table)},${entityId},${literal(operation.toLowerCase())},${project},${task},${related},${before},${after}); END`);
     }
   }

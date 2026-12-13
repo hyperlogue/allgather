@@ -5,7 +5,7 @@ import type { Workspace } from "./workspace.ts";
 const tableDomains: Record<AuditedTable, readonly LiveDomain[]> = {
   docs: ["docs"],
   doc_versions: ["docs"],
-  version_files: ["docs"],
+  doc_version_files: ["docs"],
   threads: ["docs"],
   comments: ["docs"],
   doc_comments: ["docs"],
@@ -96,7 +96,7 @@ export function writeTopics(
        json_extract(COALESCE(after_value,before_value),'$.thread_id') thread_id,
        json_extract(COALESCE(after_value,before_value),'$.source_id') source_id,
        json_extract(COALESCE(after_value,before_value),'$.target_id') target_id
-     FROM audit_changes WHERE operation_id=?`,
+     FROM audit_events WHERE operation_id=?`,
     auditId,
   )) {
     for (const domain of tableDomains[row.entity_type] ?? []) topics.add(domain);

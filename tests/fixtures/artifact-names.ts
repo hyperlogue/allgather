@@ -6,6 +6,12 @@ const renamed = (name: string) =>
 
 export function restoreArtifactNames(db: Database) {
   if (db.query("SELECT 1 FROM sqlite_schema WHERE name='artifacts'").get()) return;
+  for (const [current, previous] of [
+    ["doc_version_files", "version_files"],
+    ["audit_events", "audit_changes"],
+  ])
+    if (db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(current))
+      db.exec(`ALTER TABLE "${current}" RENAME TO "${previous}"`);
   db.exec(
     "PRAGMA foreign_keys=OFF; PRAGMA legacy_alter_table=ON; PRAGMA ignore_check_constraints=ON",
   );

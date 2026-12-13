@@ -83,7 +83,7 @@ type VersionRow = {
 
 const FILE_COLUMNS = `SELECT f.path, f.media_type AS mediaType,
   f.blob_hash AS hash, b.byte_length AS byteLength, f.rendered_blob_hash AS renderedHash,
-  f.renderer_revision AS rendererRevision FROM version_files f JOIN blobs b ON b.hash = f.blob_hash
+  f.renderer_revision AS rendererRevision FROM doc_version_files f JOIN blobs b ON b.hash = f.blob_hash
   WHERE f.doc_id = ? AND f.version_seq = ?`;
 
 function actor(role: "human" | "agent", sessionId: string | null): DocActor {
@@ -337,7 +337,7 @@ export class DocStore {
         SELECT seq, patch_body FROM doc_versions
         WHERE doc_id = ? AND published_at IS NOT NULL
       ), files AS (
-        SELECT f.* FROM version_files f JOIN published p ON p.seq = f.version_seq
+        SELECT f.* FROM doc_version_files f JOIN published p ON p.seq = f.version_seq
         WHERE f.doc_id = ?
       ), references_by_hash AS (
         SELECT hash, MAX(seq) AS last_seq FROM (
@@ -430,8 +430,8 @@ export class DocStore {
       FROM doc_versions WHERE doc_id=? AND seq=?`)
       .run(copy.id, key, `${id}@${seq}`, now, id, seq);
     this.db
-      .query(`INSERT INTO version_files(doc_id,version_seq,doc_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision)
-      SELECT ?,1,doc_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision FROM version_files WHERE doc_id=? AND version_seq=?`)
+      .query(`INSERT INTO doc_version_files(doc_id,version_seq,doc_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision)
+      SELECT ?,1,doc_kind,path,media_type,blob_hash,rendered_blob_hash,renderer_revision FROM doc_version_files WHERE doc_id=? AND version_seq=?`)
       .run(copy.id, id, seq);
     this.db
       .query("UPDATE doc_versions SET published_at=? WHERE doc_id=? AND seq=1")
@@ -634,7 +634,7 @@ export class DocStore {
     if (!row) return false;
     const committed = this.db
       .query<{ path: string; mediaType: string; byteLength: number }, [string, number]>(
-        "SELECT f.path, f.media_type AS mediaType, b.byte_length AS byteLength FROM version_files f JOIN blobs b ON b.hash = f.blob_hash WHERE f.doc_id = ? AND f.version_seq = ? ORDER BY f.path",
+        "SELECT f.path, f.media_type AS mediaType, b.byte_length AS byteLength FROM doc_version_files f JOIN blobs b ON b.hash = f.blob_hash WHERE f.doc_id = ? AND f.version_seq = ? ORDER BY f.path",
       )
       .all(id, row.seq);
     const sorted = [...committed].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -713,7 +713,7 @@ export class DocStore {
       (hash, path, revision) =>
         this.db
           .query<{ hash: string; byteLength: number }, [string, string, string]>(`
-        SELECT b.hash, b.byte_length AS byteLength FROM version_files f
+        SELECT b.hash, b.byte_length AS byteLength FROM doc_version_files f
         JOIN blobs b ON b.hash = f.rendered_blob_hash
         JOIN doc_versions v ON v.doc_id = f.doc_id AND v.seq = f.version_seq
         WHERE f.blob_hash = ? AND f.path = ? AND f.renderer_revision = ?
@@ -765,7 +765,7 @@ export class DocStore {
                   .run(blob.hash, blob.byteLength, time);
             }
             this.db
-              .query(`INSERT INTO version_files
+              .query(`INSERT INTO doc_version_files
           (doc_id, version_seq, doc_kind, path, media_type, blob_hash, rendered_blob_hash, renderer_revision)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
               .run(

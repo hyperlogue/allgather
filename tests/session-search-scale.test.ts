@@ -122,7 +122,7 @@ function seed(db: Database, scale: Scale, start: number) {
       for (let c = 1 + Math.floor(random() * 4); c > 0; c--) {
         const entity = pick(entities);
         insert(
-          "INSERT INTO audit_changes(operation_id,entity_type,entity_id,change_kind,project_id,task_id) VALUES(?,'task',?,'update',?,?)",
+          "INSERT INTO audit_events(operation_id,entity_type,entity_id,change_kind,project_id,task_id) VALUES(?,'task',?,'update',?,?)",
           id,
           entity.id,
           random() < 0.9 ? entity.project : null,
@@ -151,7 +151,7 @@ function expected(db: Database) {
       project_id: string | null;
       task_id: string | null;
     }>(
-      "SELECT o.session_id,c.project_id,c.task_id FROM audit_changes c JOIN audit_operations o ON o.id=c.operation_id",
+      "SELECT o.session_id,c.project_id,c.task_id FROM audit_events c JOIN audit_operations o ON o.id=c.operation_id",
     ),
     comments = rows<{ session_id: string | null; task_id: string }>("SELECT * FROM task_comments"),
     links = rows<{ session_id: string; machine_id: string }>("SELECT * FROM session_tower_links"),

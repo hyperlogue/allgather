@@ -91,7 +91,10 @@ export async function loadAssets(
       built.assets.get(`/${path.split("/").at(-1)}`) ??
       (documentRoute(path) ? built.index : undefined);
     if (!asset || !["GET", "HEAD"].includes(request.method))
-      return new Response("Not found", { status: 404 });
+      return new Response("Not found", {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
     return new Response(request.method === "HEAD" ? null : asset.body, {
       headers: { "content-type": asset.type, "cache-control": "no-cache" },
     });

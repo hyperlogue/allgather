@@ -815,6 +815,6 @@ export function createApp(
     headers.set("Content-Security-Policy", applicationPolicy("'self'", docFrames()));
     return new Response(page.body, { status: page.status, headers });
   });
-  app.all("*", (c) => options.assets?.(c.req.raw) ?? new Response("Not found", { status: 404 }));
+  app.all("*", (c) => options.assets?.(c.req.raw) ?? c.text("Not found", 404));
   return app;
 }

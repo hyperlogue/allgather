@@ -66,6 +66,11 @@ test("module-relative assets resolve under nested document routes", async () => 
     expect(mark).toBeDefined();
     const response = await handler(new Request(`http://localhost/nested/${mark}`));
     expect(response.headers.get("content-type")).toContain("svg");
+    const missing = await handler(new Request("http://localhost/callback?code=x"));
+    expect([missing.status, missing.headers.get("content-type")]).toEqual([
+      404,
+      "text/plain; charset=utf-8",
+    ]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

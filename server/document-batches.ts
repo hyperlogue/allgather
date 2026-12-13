@@ -153,7 +153,7 @@ export class DocumentBatches {
     );
   }
   send(id: string, sessions: string[], directPush = false) {
-    const detail = this.docs.detail(id);
+    const detail = this.docs.store.promptInfo(id);
     const snapshot = this.docs.conversations.snapshot(id);
     if (!snapshot.threads.length && !snapshot.comments.length)
       throw new AppError("empty_batch", "There are no unsent comments", 409);

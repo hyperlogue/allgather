@@ -149,12 +149,13 @@ function block(thread: DocThread, unsent: boolean): string {
 // The caller selects a read-only set or the exact snapshot returned by deliver().
 // Formatting is pure and cannot acknowledge messages accidentally.
 export function buildDocPrompt(
-  detail: DocDetail,
+  detail: Pick<DocDetail, "id" | "title" | "kind" | "state"> &
+    (Pick<DocDetail, "versions"> | { latestSeq: number | undefined }),
   threads: DocThread[],
   unsent = false,
   comments: DocComment[] = [],
 ): string {
-  const latest = detail.versions.at(-1)?.seq;
+  const latest = "versions" in detail ? detail.versions.at(-1)?.seq : detail.latestSeq;
   const lines = [
     `Doc ${detail.id}${detail.title ? ` — ${detail.title}` : ""} (${detail.kind}, ${detail.state}, latest ${latest === undefined ? "none" : `v${latest}`}) · ${threads.length} thread${threads.length === 1 ? "" : "s"}`,
     "",

@@ -468,6 +468,16 @@ export class DocStore {
     this.db.transaction(() => this.db.query("DELETE FROM docs WHERE id = ?").run(id)).immediate();
   }
 
+  promptInfo(id: string) {
+    const doc = this.header(id);
+    const latest = this.db
+      .query<{ seq: number }, [string]>(
+        "SELECT seq FROM doc_versions WHERE doc_id=? AND published_at IS NOT NULL ORDER BY seq DESC LIMIT 1",
+      )
+      .get(id);
+    return { ...doc, latestSeq: latest?.seq };
+  }
+
   versions(id: string): DocVersion[] {
     this.header(id);
     return this.db
@@ -836,16 +846,13 @@ export class DocStore {
     if (rendered && !file.renderedHash && file.mediaType.split(";")[0] !== "text/html") {
       throw new DocError("File has no rendered document representation", 404);
     }
-    const hash = rendered ? (file.renderedHash ?? file.hash) : file.hash;
+    if (!rendered) return this.stored(file.hash, file.byteLength, file.mediaType);
+    const hash = file.renderedHash ?? file.hash;
     const length = this.db
       .query<{ byte_length: number }, [string]>("SELECT byte_length FROM blobs WHERE hash = ?")
       .get(hash);
     if (!length) throw new Error("Published resource is missing its blob metadata");
-    return this.stored(
-      hash,
-      length.byte_length,
-      rendered ? "text/html; charset=utf-8" : file.mediaType,
-    );
+    return this.stored(hash, length.byte_length, "text/html; charset=utf-8");
   }
 
   private stored(hash: string, byteLength: number, mediaType: string): StoredResource {

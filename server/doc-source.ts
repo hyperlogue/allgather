@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import type { DocSource } from "../shared/docs.ts";
-import { docJsonResponse } from "./doc-http.ts";
+import { docEntityTag, docJsonResponse } from "./doc-http.ts";
+import type { StoredResource } from "./doc-resources.ts";
 import type { DocStore } from "./doc-store.ts";
 import { escapeHtml, highlightToLines, langForPath } from "./highlight.ts";
 
@@ -18,23 +18,29 @@ export function docSourceResponse(
   theme?: string,
 ): Promise<Response> {
   // Membership (and route authentication) must precede conditional responses.
-  const file = store.file(id, seq, path);
-  const etag = `W/"${createHash("sha256")
-    .update(JSON.stringify([SOURCE_REVISION, id, seq, file, theme ?? null]))
-    .digest("hex")}"`;
-  return docJsonResponse(request, () => docSource(store, id, seq, path, theme), etag);
+  const file = store.resource(id, seq, path);
+  const etag = docEntityTag(
+    "source",
+    SOURCE_REVISION,
+    id,
+    seq,
+    path,
+    file.hash,
+    file.mediaType,
+    theme,
+  );
+  return docJsonResponse(request, () => docSource(file, id, seq, path, theme), etag);
 }
 
 // Highlight published input only. Rendered Markdown/HTML lives in the isolated
 // preview and never arrives as executable markup inside this source response.
-export async function docSource(
-  store: DocStore,
+async function docSource(
+  file: StoredResource,
   id: string,
   seq: number,
   path: string,
   theme?: string,
 ): Promise<DocSource> {
-  const file = store.file(id, seq, path);
   const result: DocSource = {
     docId: id,
     versionSeq: seq,
@@ -47,7 +53,7 @@ export async function docSource(
     lines: [],
   };
   if (file.byteLength > MAX_SOURCE_BYTES) return { ...result, kind: "oversize" };
-  const bytes = await store.readFile(id, seq, path);
+  const bytes = await file.read();
   let source: string;
   try {
     source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

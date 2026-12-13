@@ -13,7 +13,7 @@ import {
 import { buildDocPrompt, commentAttachments } from "../shared/doc-prompt.ts";
 import { DocError, requireDocPath, requireSequence } from "../shared/doc-validation.ts";
 import type { Auth } from "./auth.ts";
-import { docJson, docJsonResponse } from "./doc-http.ts";
+import { docEntityTag, docJson, docJsonResponse } from "./doc-http.ts";
 import { docResourceResponse } from "./doc-resources.ts";
 import { parseDocSearch } from "./doc-search.ts";
 import { docSourceResponse } from "./doc-source.ts";
@@ -281,9 +281,16 @@ export function docApi(
   });
   get("/api/docs/:id/versions", (c) => json(service.store.versions(param(c, "id"))));
   get("/api/docs/:id/versions/:seq", (c) => json(service.store.version(param(c, "id"), seq(c))));
-  get("/api/docs/:id/versions/:seq/files", (c) =>
-    json(service.store.files(param(c, "id"), seq(c))),
-  );
+  get("/api/docs/:id/versions/:seq/files", (c) => {
+    const id = param(c, "id"),
+      version = service.store.version(id, seq(c));
+    if (version.kind === "diff") throw new DocError("Diff versions contain a patch, not files");
+    return docJsonResponse(
+      c.req.raw,
+      () => service.store.files(id, version.seq),
+      docEntityTag("files", 1, id, version.seq, version.publishedAt, version.contentHash),
+    );
+  });
   get("/api/docs/:id/versions/:seq/source", (c) =>
     docSourceResponse(
       service.store,
@@ -314,24 +321,32 @@ export function docApi(
         },
       }),
   );
-  get("/api/docs/:id/versions/:seq/diff", async (c) =>
-    docJsonResponse(
+  const diffResponse = (c: Context, range?: { path: string; start: number; end: number }) => {
+    const id = param(c, "id"),
+      version = service.store.version(id, seq(c)),
+      theme = c.req.query("theme");
+    if (version.kind !== "diff") throw new DocError("Only diff versions contain patches");
+    const etag = docEntityTag("diff", 1, id, version.seq, version.contentHash, theme, range);
+    return docJsonResponse(
       c.req.raw,
-      await renderStoredPatch(service.store.patch(param(c, "id"), seq(c)), c.req.query("theme")),
-    ),
+      async () => {
+        const patch = service.store.patch(id, version.seq);
+        if (!range) return renderStoredPatch(patch, theme);
+        const lines = await storedPatchContext(patch, range.path, range.start, range.end, theme);
+        if (!lines) throw new DocError("Captured context not found", 404);
+        return { path: range.path, lines };
+      },
+      range && c.req.header("if-none-match") === "*" ? undefined : etag,
+    );
+  };
+  get("/api/docs/:id/versions/:seq/diff", (c) => diffResponse(c));
+  get("/api/docs/:id/versions/:seq/diff-context", (c) =>
+    diffResponse(c, {
+      path: requireDocPath(c.req.query("path")),
+      start: requireSequence(Number(c.req.query("start"))),
+      end: requireSequence(Number(c.req.query("end"))),
+    }),
   );
-  get("/api/docs/:id/versions/:seq/diff-context", async (c) => {
-    const path = requireDocPath(c.req.query("path")),
-      lines = await storedPatchContext(
-        service.store.patch(param(c, "id"), seq(c)),
-        path,
-        requireSequence(Number(c.req.query("start"))),
-        requireSequence(Number(c.req.query("end"))),
-        c.req.query("theme"),
-      );
-    if (!lines) throw new DocError("Captured context not found", 404);
-    return docJsonResponse(c.req.raw, { path, lines });
-  });
   api.post("/api/docs/:id/versions/:seq/previews", async (c) => {
     principal(c);
     const b = await docJson(c.req.raw, 4096);
@@ -409,7 +424,7 @@ export function docApi(
       s = service.conversations.snapshot(id, c.req.query("threads")?.split(","));
     return json({
       ...s,
-      text: buildDocPrompt(service.detail(id), s.threads, true, s.comments),
+      text: buildDocPrompt(service.store.promptInfo(id), s.threads, true, s.comments),
       itemCount: s.threads.length + s.comments.length,
       attachments: commentAttachments(s.threads, true),
     });
@@ -421,7 +436,7 @@ export function docApi(
     return json({
       threads,
       comments,
-      text: buildDocPrompt(service.detail(id), threads, false, comments),
+      text: buildDocPrompt(service.store.promptInfo(id), threads, false, comments),
       itemCount: threads.length + comments.length,
       attachments: commentAttachments(threads),
     });

@@ -48,6 +48,10 @@ export function matchesEntityTag(request: Request, etag: string): boolean {
   );
 }
 
+export function docEntityTag(...parts: unknown[]) {
+  return `W/"${createHash("sha256").update(JSON.stringify(parts)).digest("hex")}"`;
+}
+
 export async function docJsonResponse(
   request: Request,
   value: unknown,

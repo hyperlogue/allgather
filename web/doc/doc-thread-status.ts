@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { type DocDetail, type DocThread, isUnhandledDocThread } from "../../shared/docs.ts";
+import { refreshDoc } from "./doc-refresh.ts";
 import { useDocClient } from "./doc-ui-context.tsx";
 
 type StatusChange = {
@@ -85,10 +86,7 @@ export function useThreadStatus(threads: DocThread) {
       });
     },
     onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: ["doc", threads.docId] }),
-        qc.invalidateQueries({ queryKey: ["docs"] }),
-      ]),
+      Promise.all([refreshDoc(qc, threads.docId), qc.invalidateQueries({ queryKey: ["docs"] })]),
   });
   return {
     isPending: latest?.status === "pending",

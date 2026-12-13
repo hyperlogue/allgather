@@ -51,6 +51,31 @@ test("rendered markers show only the selected discussion queue and flag resolved
   expect(docMarkerTargets(detail([open]), 1, "resolved")).toEqual([]);
 });
 
+test("markers use matching placements only when the thread has no native target for the version", () => {
+  const doc = detail([thread("first", "open"), thread("second", "open")]);
+  const target = { kind: "rendered" as const, versionSeq: 2, path: "placed.html", locator: null };
+  const placement = {
+    threadId: "second",
+    docId: doc.id,
+    target,
+    state: "anchored" as const,
+    createdAt: "",
+    updatedAt: "",
+  };
+  doc.placements = [
+    { ...placement, threadId: "first", state: "ambiguous" },
+    { ...placement, target: { ...target, versionSeq: 1 } },
+    placement,
+  ];
+  expect(docMarkerTargets(doc, 2, "open")).toEqual([
+    { threadId: "second", target, resolved: false },
+  ]);
+  expect(docMarkerTargets(doc, 1, "open").map((marker) => marker.target.path)).toEqual([
+    "index.html",
+    "index.html",
+  ]);
+});
+
 const app = "https://allgather.example";
 
 test("doc links on the app origin open in the doc workspace", () => {

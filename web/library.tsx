@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Page } from "../shared/contracts.ts";
-import type { Doc, DocDetail } from "../shared/docs.ts";
+import type { Doc } from "../shared/docs.ts";
 import type { TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog, ContextLink } from "./context.tsx";
-import { documentTitle, useDocumentTitle } from "./document-title.ts";
+import { useDocumentTitle } from "./document-title.ts";
 import { fullTime, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useLive } from "./live.ts";
@@ -80,7 +80,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     [branches, setBranches] = useState<TagBranch[]>([]),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(() => routeParams().get("doc") ?? ""),
-    [detail, setDetail] = useState<DocDetail | null>(null),
+    [frameTitle, setFrameTitle] = useState<{ id: string; title: string | null } | null>(null),
     [create, setCreate] = useState(false),
     [context, setContext] = useState(false),
     [cursor, setCursor] = useState(0),
@@ -116,6 +116,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reload counts after document changes.
   useEffect(() => {
+    if (selected) return;
     let live = true;
     void call<TagBranch[]>("docs_tags", { ...scopeFilter(scope), branch: branch || undefined })
       .then((data) => {
@@ -125,7 +126,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     return () => {
       live = false;
     };
-  }, [scope, branch, refresh]);
+  }, [scope, branch, refresh, selected]);
   const back = useCallback(() => {
     setSelected("");
     setContext(false);
@@ -136,6 +137,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
+    if (selected) return;
     let live = true;
     const filters = { tag: branch || undefined, untagged, tag_prefix: prefix || undefined };
     const request = query
@@ -158,19 +160,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     return () => {
       live = false;
     };
-  }, [scope, state, query, cursor, refresh, branch, untagged, prefix]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
-  useEffect(() => {
-    let live = true;
-    if (selected)
-      void call<DocDetail>("docs_get", { doc_id: selected })
-        .then((a) => live && setDetail(a))
-        .catch((e) => live && setError(e.message));
-    else setDetail(null);
-    return () => {
-      live = false;
-    };
-  }, [selected, refresh]);
+  }, [scope, state, query, cursor, refresh, branch, untagged, prefix, selected]);
   useEffect(() => {
     const listener = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
@@ -185,7 +175,12 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
         setSelected(e.data.id);
         changed();
       } else if (e.data?.id === selected) {
-        if (e.data.type === "allgather-doc-deleted") {
+        if (
+          e.data.type === "allgather-doc-title" &&
+          (typeof e.data.title === "string" || e.data.title === null)
+        ) {
+          setFrameTitle({ id: selected, title: e.data.title });
+        } else if (e.data.type === "allgather-doc-deleted") {
           back();
           changed();
         } else if (e.data.type === "allgather-doc-library") back();
@@ -195,7 +190,7 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
   }, [back, changed, selected]);
-  useDocumentTitle(selected && detail?.id === selected ? documentTitle(detail.title) : null);
+  useDocumentTitle(selected && frameTitle?.id === selected ? frameTitle.title : null);
   const opened = (id: string) => {
     setSelected(id);
     updateRoute((route) => {
@@ -208,7 +203,6 @@ export function LibraryView({ scope, changed }: { scope: string[]; changed: () =
   if (selected)
     return (
       <div className="doc-workspace">
-        <ErrorText>{error}</ErrorText>
         <iframe
           ref={frame}
           title="Document workspace"

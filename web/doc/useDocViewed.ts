@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useDocClient } from "./doc-ui-context.tsx";
 export function useDocViewed(id: string) {
   const docApi = useDocClient();
   const qc = useQueryClient();
   const key = ["doc-viewed", id];
-  const { data: keys = [] } = useQuery({ queryKey: key, queryFn: () => docApi.viewed(id) });
+  const { data: keys } = useQuery({ queryKey: key, queryFn: () => docApi.viewed(id) });
   const mutation = useMutation({
     mutationFn: ({ key, viewed }: { key: string; viewed: boolean }) =>
       docApi.setViewed(id, key, viewed),
@@ -23,7 +23,8 @@ export function useDocViewed(id: string) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
-  const isViewed = useCallback((key: string) => keys.includes(key), [keys]);
+  const viewedKeys = useMemo(() => new Set(keys), [keys]);
+  const isViewed = useCallback((key: string) => viewedKeys.has(key), [viewedKeys]);
   const toggle = useCallback(
     (key: string) => {
       const current = qc.getQueryData<string[]>(["doc-viewed", id]);

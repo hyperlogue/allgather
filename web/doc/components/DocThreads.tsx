@@ -26,6 +26,7 @@ import { PendingMessages, useOutgoingCount } from "../discussion-outbox-ui.tsx";
 import type { DocComparison } from "../doc-comparison.ts";
 import { docDrafts, useDocNoteOpen } from "../doc-drafts.ts";
 import { targetLabel as docTargetLabel, hasHistoricalTarget } from "../doc-labels.ts";
+import { refreshDoc, showEditedComment } from "../doc-refresh.ts";
 import { useOptimisticDoc, useThreadStatus } from "../doc-thread-status.ts";
 import { activeDocThreads, docNeedsAttention } from "../doc-threads.ts";
 import { useDocClient } from "../doc-ui-context.tsx";
@@ -222,7 +223,7 @@ export const DocThreadCard = memo(function DocThreadCard({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   usePopoverFocus(menuOpen, menu, menuTrigger);
   useEscape(menuOpen, () => setMenuOpen(false));
-  const lastComment = thread.comments.slice(1).at(-1);
+  const lastComment = thread.comments.length > 1 ? thread.comments.at(-1) : undefined;
   const canEdit = (lastComment?.author ?? thread.comments[0]!.author).role === "human";
   const openComment = () => {
     docDrafts.beginComment(thread.docId, thread.id, originalContext);
@@ -248,17 +249,22 @@ export const DocThreadCard = memo(function DocThreadCard({
       bubble.hide();
     }
   }, [visible, bubble.hide]);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["doc", thread.docId] });
   const edit = useMutation({
     mutationFn: async () => {
       if (!editing) return;
       const attachments = await editableImageInputs(editing.attachments);
-      if (editing.commentId) await docApi.editComment(editing.commentId, editing.body, attachments);
-      else await docApi.editThread(thread.id, { body: editing.body, attachments });
+      const original = editing.commentId
+        ? thread.comments.find((c) => c.id === editing.commentId)
+        : thread.comments[0];
+      const saved = editing.commentId
+        ? await docApi.editComment(editing.commentId, editing.body, attachments)
+        : (await docApi.editThread(thread.id, { body: editing.body, attachments })).comments[0];
+      return { original, saved };
     },
-    onSuccess: () => {
+    onSuccess: (edit) => {
+      if (edit?.original && edit.saved) showEditedComment(qc, edit.original, edit.saved);
+      else void refreshDoc(qc, thread.docId);
       setEditing(null);
-      void refresh();
     },
   });
   const editTextarea = useRef<HTMLTextAreaElement>(null);
@@ -285,7 +291,7 @@ export const DocThreadCard = memo(function DocThreadCard({
   const status = useThreadStatus(thread);
   const remove = useMutation({
     mutationFn: () => docApi.deleteThread(thread.id),
-    onSuccess: refresh,
+    onSuccess: () => refreshDoc(qc, thread.docId),
   });
   const navigationTarget = currentThreadTarget(thread);
   const historical = hasHistoricalTarget(thread);

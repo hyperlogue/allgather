@@ -76,6 +76,13 @@ export function useDocContent(
         : { versionSeq: null, representation: null },
     [version, representation, detail.kind, view.versionSeq],
   );
+  const renamedPaths = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const file of diffQuery.data ?? []) {
+      if (file.oldPath && !names.has(file.oldPath)) names.set(file.oldPath, file.path);
+    }
+    return names;
+  }, [diffQuery.data]);
   const regions = useMemo(
     () =>
       version
@@ -85,27 +92,26 @@ export function useDocContent(
             detail.kind === "files" ? "source" : view.representation,
           ).map((region) => ({
             ...region,
-            file: diffQuery.data?.find((file) => file.oldPath === region.file)?.path ?? region.file,
+            file: renamedPaths.get(region.file) ?? region.file,
           }))
         : [],
-    [detail, version, view.representation, diffQuery.data],
+    [detail, version, view.representation, renamedPaths],
   );
   const renderedTargets = useMemo(
     () => (version ? docMarkerTargets(detail, version.seq, markerStatus) : []),
     [detail, version, markerStatus],
   );
-  const viewedPaths = useMemo(
-    () =>
-      new Set(
-        paths.filter((path) => {
-          const file = files?.find((file) => file.path === path);
-          return detail.kind === "diff"
-            ? !!version && viewed.isViewed(diffViewedKey(version.seq, path))
-            : !!file && viewed.isViewed(fileViewedKey(path, file.hash));
-        }),
-      ),
-    [paths, files, detail.kind, version, viewed.isViewed],
-  );
+  const viewedPaths = useMemo(() => {
+    const seen = new Set<string>();
+    if (detail.kind === "diff" && version) {
+      for (const path of paths)
+        if (viewed.isViewed(diffViewedKey(version.seq, path))) seen.add(path);
+    } else {
+      for (const file of files ?? [])
+        if (viewed.isViewed(fileViewedKey(file.path, file.hash))) seen.add(file.path);
+    }
+    return seen;
+  }, [paths, files, detail.kind, version, viewed.isViewed]);
   const patch = useMemo<PatchDiff | null>(
     () => (version && diffQuery.data ? { seq: version.seq, files: diffQuery.data } : null),
     [version, diffQuery.data],

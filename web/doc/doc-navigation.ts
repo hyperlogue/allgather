@@ -80,6 +80,15 @@ export function visibleDocTargets(
   seq: number,
   representation: Representation,
 ): { threadId: string; target: DocDocumentTarget }[] {
+  const placements = new Map<string, DocDocumentTarget[]>();
+  for (const placement of detail.placements) {
+    const { threadId, target, state } = placement;
+    if (state !== "anchored" || target.versionSeq !== seq || target.kind !== representation)
+      continue;
+    const targets = placements.get(threadId) ?? [];
+    targets.push(target);
+    placements.set(threadId, targets);
+  }
   return detail.threads.flatMap((threads) => {
     const current = threads.anchor?.target;
     if (current && current.versionSeq === seq && current.kind === representation)
@@ -91,15 +100,7 @@ export function visibleDocTargets(
       original.kind === representation
     )
       return [{ threadId: threads.id, target: original }];
-    return detail.placements
-      .filter(
-        (placement) =>
-          placement.threadId === threads.id &&
-          placement.state === "anchored" &&
-          placement.target.versionSeq === seq &&
-          placement.target.kind === representation,
-      )
-      .map((placement) => ({ threadId: threads.id, target: placement.target }));
+    return (placements.get(threads.id) ?? []).map((target) => ({ threadId: threads.id, target }));
   });
 }
 

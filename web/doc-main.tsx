@@ -2,12 +2,14 @@ import "./theme.ts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, loadBoot } from "./doc/api.ts";
+import { DocApiError } from "../shared/doc-client.ts";
+import { api, loadDoc } from "./doc/api.ts";
 import { DocPreview } from "./doc/components/DocPreview.tsx";
 import { DocTags } from "./doc/components/DocTags.tsx";
 import { WorkspaceHeader } from "./doc/components/WorkspaceHeader.tsx";
 import { docApi } from "./doc/doc-api.ts";
 import { DocPage } from "./doc/doc-page.tsx";
+import { refreshDoc } from "./doc/doc-refresh.ts";
 import { Button } from "./doc/ui.tsx";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { connectLive, live } from "./live.ts";
@@ -20,37 +22,42 @@ function Workspace() {
   );
   useDarkTheme();
   const id = decodeURIComponent(location.pathname.split("/").at(-1) ?? "");
-  const boot = useQuery(
-    { queryKey: ["boot"], queryFn: loadBoot, staleTime: Infinity },
-    queryClient,
-  );
-  const auth = boot.data?.needsAuth;
-  const { data: detail, error: detailError } = useQuery(
+  const {
+    data: detail,
+    error: detailError,
+    refetch,
+  } = useQuery(
     {
       queryKey: ["doc", id],
-      queryFn: ({ signal }) => docApi.detail(id, signal),
-      enabled: auth === false,
+      queryFn: ({ signal, queryKey }) => loadDoc(id, signal, !queryClient.getQueryData(queryKey)),
     },
     queryClient,
   );
-  const error = (boot.error ?? detailError)?.message;
+  const auth = detailError instanceof DocApiError && detailError.status === 401;
+  const unavailable = detailError instanceof DocApiError && detailError.status < 500;
+  const ready = !!detail && !unavailable;
+  const error = detailError?.message;
   const embedded = parent !== window;
   const libraryAction = (action: "library" | "publish" | "context") =>
     parent.postMessage({ type: `allgather-doc-${action}`, id }, location.origin);
   useEffect(() => {
-    if (auth !== false) return;
+    if (!ready) return;
     const stop = live.subscribe({ fast: [`doc:${id}`], normal: ["docs", "tasks"] }, () => {
       void queryClient.invalidateQueries({ queryKey: ["doc-watchers", id] });
-      void queryClient.invalidateQueries({ queryKey: ["doc", id] });
+      void refreshDoc(queryClient, id);
     });
     const disconnect = connectLive();
     return () => {
       stop();
       disconnect();
     };
-  }, [auth, id, queryClient]);
-  useDocumentTitle(detail ? documentTitle(detail.title) : null);
-  if (auth || error || !detail)
+  }, [ready, id, queryClient]);
+  const title = ready ? documentTitle(detail.title) : null;
+  useDocumentTitle(title);
+  useEffect(() => {
+    if (embedded) parent.postMessage({ type: "allgather-doc-title", id, title }, location.origin);
+  }, [embedded, id, title]);
+  if (!ready)
     return (
       <>
         <WorkspaceHeader
@@ -84,6 +91,13 @@ function Workspace() {
           <WorkspaceHeader
             embedded={embedded}
             onHome={embedded ? () => libraryAction("library") : undefined}
+            tools={
+              error && (
+                <Button variant="ghost" onClick={() => void refetch()} title={error}>
+                  Retry refresh
+                </Button>
+              )
+            }
           >
             {children}
           </WorkspaceHeader>
@@ -91,10 +105,7 @@ function Workspace() {
         separateViewHref: embedded ? location.href : undefined,
         actions: (close) => (
           <>
-            <DocTags
-              doc={detail}
-              updated={() => queryClient.invalidateQueries({ queryKey: ["doc", id] })}
-            />
+            <DocTags doc={detail} updated={() => refreshDoc(queryClient, id)} />
             {embedded && (
               <>
                 <Button

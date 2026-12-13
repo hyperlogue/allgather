@@ -10,6 +10,7 @@ import { MessageAttachments } from "./components/MessageAttachments.tsx";
 import { discussionOutbox, type OutgoingMessage } from "./discussion-outbox.ts";
 import { docDrafts, useDocDraft } from "./doc-drafts.ts";
 import { targetLabel } from "./doc-labels.ts";
+import { refreshDoc } from "./doc-refresh.ts";
 import { withSavedComment } from "./doc-threads.ts";
 import type { DocPageClient } from "./doc-ui-context.tsx";
 import { useTranslation } from "./i18n.ts";
@@ -63,7 +64,7 @@ export function useDiscussionOutbox(client: DocPageClient) {
             );
             discussionOutbox.remove(item.id);
           });
-          void qc.invalidateQueries({ queryKey: ["doc", item.docId] });
+          void refreshDoc(qc, item.docId);
           void qc.invalidateQueries({ queryKey: ["docs"] });
         } catch (error) {
           // A full disk must not turn a background failure into an unhandled rejection.

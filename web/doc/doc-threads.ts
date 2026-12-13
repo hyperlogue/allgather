@@ -34,7 +34,7 @@ function attentionRank(note: DocThread): number {
   if (
     note.comments[0]!.author.role === "human" &&
     note.comments[0]!.sentAt === null &&
-    note.comments.slice(1).length === 0 &&
+    note.comments.length === 1 &&
     !note.claim
   )
     return 0;

@@ -3,6 +3,7 @@ import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DocComment, DocDetail, DocVersion } from "../../../shared/docs.ts";
 import { formatBytes } from "../../../shared/format-bytes.ts";
 import { syncOpenPage } from "../../page-sync.ts";
+import { showEditedComment } from "../doc-refresh.ts";
 import { useOptimisticDoc } from "../doc-thread-status.ts";
 import { useDocClient, useDocUI } from "../doc-ui-context.tsx";
 import { getLanguageTag, useTranslation } from "../i18n.ts";
@@ -67,10 +68,13 @@ function DocHistoryComment({ comment, readOnly }: { comment: DocComment; readOnl
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(comment.body);
   const save = useMutation({
-    mutationFn: () => docApi.editComment(comment.id, body),
-    onSuccess: () => {
+    mutationFn: async () => ({
+      original: comment,
+      saved: await docApi.editComment(comment.id, body),
+    }),
+    onSuccess: ({ original, saved }) => {
+      showEditedComment(qc, original, saved);
       setEditing(false);
-      void qc.invalidateQueries({ queryKey: ["doc", comment.docId] });
       void qc.invalidateQueries({ queryKey: ["docs"] });
     },
   });

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureResources } from "../scripts/fixture-auth.ts";
-import { startServer } from "../server/index.ts";
+import { startServer } from "../scripts/fixture-server.ts";
 import {
   type Machine,
   type Operation,

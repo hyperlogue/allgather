@@ -221,6 +221,22 @@ test("public listener only serves MCP/OAuth and completes consent through the pr
       ),
     );
     expect(initialized.status).toBe(200);
+    const tasks = await request(
+      "public",
+      "/mcp",
+      post(
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "tasks_search", arguments: {} },
+        },
+        headers,
+      ),
+    );
+    expect(await tasks.json()).toMatchObject({
+      result: { structuredContent: { result: { items: [], total: 0 } } },
+    });
     expect(
       (await request("private", "/api/operations/projects_list", post({}, headers))).status,
     ).toBe(401);

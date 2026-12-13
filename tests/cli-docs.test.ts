@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixtureApiToken, fixtureLogin } from "../scripts/fixture-auth.ts";
-import { startServer } from "../server/index.ts";
+import { startServer } from "../scripts/fixture-server.ts";
 import { sessionIdFor } from "../server/session-identity.ts";
 import { redIcon } from "./fixtures/project-icons.ts";
 

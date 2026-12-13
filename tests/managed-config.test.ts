@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureBrowserCookie } from "../scripts/fixture-passkey.ts";
+import { startServer } from "../scripts/fixture-server.ts";
 import { Auth } from "../server/auth.ts";
 import { config } from "../server/config.ts";
-import { startServer } from "../server/index.ts";
 import type { Machine, SessionCommand } from "../shared/contracts.ts";
 import { fullControls } from "./fixtures/tower-controls.ts";
 

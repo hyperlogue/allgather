@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { startServer } from "../server/index.ts";
 import type { Machine, SessionCommand, SessionRuntime } from "../shared/contracts.ts";
 import { fixtureLogin } from "./fixture-auth.ts";
+import { startServer } from "./fixture-server.ts";
 import { stopFixturePool, towerFixture } from "./tower-fixture.ts";
 
 const bundle = towerFixture("ag-managed-");

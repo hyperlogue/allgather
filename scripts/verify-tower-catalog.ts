@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { startServer } from "../server/index.ts";
 import {
   type Machine,
   type Operation,
@@ -16,6 +15,7 @@ import type {
   TowerCheckout,
 } from "../shared/tower-catalog.ts";
 import { fixtureLogin } from "./fixture-auth.ts";
+import { startServer } from "./fixture-server.ts";
 import { stopFixturePool, towerFixture } from "./tower-fixture.ts";
 
 // Actual Tower + Allgather + host Git. All data, credentials, and Git history are synthetic.

@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "../server/index.ts";
 import type { Machine } from "../shared/contracts.ts";
 import { fixtureOwner } from "../tests/fixtures/tower-controls.ts";
 import { browserPasskeyLogin, browserSession } from "./browser.ts";
 import { fixtureLoginLink } from "./fixture-auth.ts";
+import { startServer } from "./fixture-server.ts";
 
 const executable = process.env.ALLGATHER_TEST_BROWSER;
 if (!executable) throw new Error("Set ALLGATHER_TEST_BROWSER to Chromium");

@@ -84,13 +84,12 @@ export async function serverStatus(directory: string): Promise<ServerStatus> {
 }
 export function startLocalControl(
   settings: Config,
-  workspace: Workspace,
+  handle: (request: Request) => Promise<Response>,
   shutdown: () => Promise<void>,
   gatewayStatus: () => GatewayStatus[] = () => [],
 ) {
   const token = secret(),
     instance = secret();
-  const auth = new Auth(workspace.db, settings.ownerUrl);
   let stopping = false;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -124,29 +123,7 @@ export function startLocalControl(
           }, 0);
           return Response.json({ state: "stopping", instance });
         }
-        if (path === "/backup" && request.method === "GET")
-          return new Response(backupWorkspace(workspace), {
-            headers: { "content-type": "application/zip" },
-          });
-        if (path === "/auth/reset" && request.method === "POST") {
-          auth.resetAccess();
-          workspace.onChange("access", "machines");
-          return Response.json({ reset: true });
-        }
-        if (path === "/auth/passkeys" && request.method === "GET")
-          return Response.json(auth.browser.list());
-        if (path === "/auth/login" && request.method === "POST") {
-          const input = (await request.json()) as { label?: string };
-          return Response.json(auth.browser.createLink(input.label));
-        }
-        if (path === "/auth/revoke-passkey" && request.method === "POST") {
-          const input = (await request.json()) as { id?: string };
-          if (!input.id || typeof input.id !== "string") throw new Error("Supply a passkey ID");
-          auth.browser.revoke(input.id);
-          workspace.onChange("access");
-          return Response.json({ revoked: true });
-        }
-        return new Response("Unknown local control action", { status: 404 });
+        return await handle(request);
       } catch (error) {
         return new Response(error instanceof Error ? error.message : "Local control failed", {
           status: 400,
@@ -176,5 +153,40 @@ export function startLocalControl(
       await server.stop(true);
       if (record(settings.dataDir)?.instance === instance) unlinkSync(path);
     },
+  };
+}
+export function controlActions(workspace: Workspace, ownerUrl: string) {
+  const auth = new Auth(workspace.db, ownerUrl);
+  return async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    try {
+      if (path === "/backup" && request.method === "GET")
+        return new Response(backupWorkspace(workspace), {
+          headers: { "content-type": "application/zip" },
+        });
+      if (path === "/auth/reset" && request.method === "POST") {
+        auth.resetAccess();
+        workspace.onChange("access", "machines");
+        return Response.json({ reset: true });
+      }
+      if (path === "/auth/passkeys" && request.method === "GET")
+        return Response.json(auth.browser.list());
+      if (path === "/auth/login" && request.method === "POST") {
+        const input = (await request.json()) as { label?: string };
+        return Response.json(auth.browser.createLink(input.label));
+      }
+      if (path === "/auth/revoke-passkey" && request.method === "POST") {
+        const input = (await request.json()) as { id?: string };
+        if (!input.id || typeof input.id !== "string") throw new Error("Supply a passkey ID");
+        auth.browser.revoke(input.id);
+        workspace.onChange("access");
+        return Response.json({ revoked: true });
+      }
+      return new Response("Unknown local control action", { status: 404 });
+    } catch (error) {
+      return new Response(error instanceof Error ? error.message : "Local control failed", {
+        status: 400,
+      });
+    }
   };
 }

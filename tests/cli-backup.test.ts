@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureApiToken, fixtureLogin } from "../scripts/fixture-auth.ts";
-import { startServer } from "../server/index.ts";
+import { startServer } from "../scripts/fixture-server.ts";
 import type {
   EpicProgress,
   Page,

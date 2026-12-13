@@ -1,4 +1,3 @@
-import type { ServerWebSocket } from "bun";
 import { AppError } from "../shared/contracts.ts";
 import {
   type CheckoutObservation,
@@ -12,10 +11,9 @@ import {
 } from "../shared/tower-catalog.ts";
 import { machineSessionTopics } from "./change-topics.ts";
 import { remoteUrl } from "./native-git.ts";
-import type { TowerSocketData } from "./tower.ts";
+import type { TowerSocket as Socket } from "./tower.ts";
 import { canonical, digest, uid, type Workspace } from "./workspace.ts";
 
-type Socket = ServerWebSocket<TowerSocketData>;
 type Frame = { jsonrpc: "2.0"; id?: string; method: string; params: unknown };
 export interface CatalogConnection {
   acknowledged: RepositoryCatalog | null;

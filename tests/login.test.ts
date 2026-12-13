@@ -9,9 +9,9 @@ import {
   fixtureLogin,
   fixtureResources,
 } from "../scripts/fixture-auth.ts";
+import { startServer } from "../scripts/fixture-server.ts";
 import { Auth, hash, secret } from "../server/auth.ts";
 import { controlRequest } from "../server/control.ts";
-import { startServer } from "../server/index.ts";
 import { serverConfigCommand } from "../server/server-config.ts";
 import { openDatabase } from "../server/storage.ts";
 import type { Project } from "../shared/contracts.ts";

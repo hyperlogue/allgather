@@ -46,6 +46,21 @@ export const liveChangeDelayMs = 250;
 const liveKeepaliveMs = 15000;
 const applicationPolicy = (ancestors: string, docs: string) =>
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' ${docs}; media-src 'self' blob:; frame-ancestors ${ancestors}; object-src 'none'; base-uri 'none'`;
+const securityHeaders = (path: string, docs: string): Record<string, string> => ({
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": applicationPolicy("'none'", docs),
+  "Cache-Control": "no-store",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  ...(path.startsWith("/oauth/") ? {} : { "Cross-Origin-Opener-Policy": "same-origin" }),
+});
+export function healthResponse(docs: string) {
+  return Response.json(
+    { ok: true, version: VERSION },
+    { headers: securityHeaders("/health", docs) },
+  );
+}
 export function createApp(
   workspace: Workspace,
   auth: Auth,
@@ -66,15 +81,6 @@ export function createApp(
       return "";
     }
   };
-  const securityHeaders = (path: string): Record<string, string> => ({
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "X-Frame-Options": "DENY",
-    "Content-Security-Policy": applicationPolicy("'none'", docFrames()),
-    "Cache-Control": "no-store",
-    "Cross-Origin-Resource-Policy": "same-origin",
-    ...(path.startsWith("/oauth/") ? {} : { "Cross-Origin-Opener-Policy": "same-origin" }),
-  });
   const enrollment = new TowerEnrollment(workspace, auth.baseUrl);
   const pairings = new McpPairings(workspace.db, auth);
   const cliPairings = new CliPairings(workspace.db, auth);
@@ -86,7 +92,7 @@ export function createApp(
   const renewals = new WeakMap<Request, string>();
   app.use("*", async (c, next) => {
     await next();
-    const defaults = securityHeaders(c.req.path);
+    const defaults = securityHeaders(c.req.path, docFrames());
     const missing = Object.entries(defaults).filter(([name]) => !c.res.headers.has(name));
     const renewed = renewals.get(c.req.raw);
     const renewal =
@@ -183,7 +189,7 @@ export function createApp(
     console.error("Request failed", error.name, error.message);
     return c.json({ error: { code: "internal_error", message: "Internal server error" } }, 500);
   });
-  app.get("/health", (c) => c.json({ ok: true, version: VERSION }));
+  app.get("/health", () => healthResponse(docFrames()));
   app.get("/.well-known/oauth-authorization-server", (c) => c.json(auth.metadata()));
   app.get("/.well-known/oauth-protected-resource/mcp", (c) => c.json(auth.resourceMetadata()));
   app.get("/.well-known/oauth-protected-resource", (c) => c.json(auth.resourceMetadata()));

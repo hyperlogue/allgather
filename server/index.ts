@@ -8,23 +8,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { documentIdPattern } from "../shared/library.ts";
 import { ACP_ENVELOPE_MAX_BYTES } from "../shared/tower-acp.ts";
-import docPage from "../web/doc.html";
-import page from "../web/index.html";
-import { createApp, Updates } from "./app.ts";
-import { loadAssets, watchAssets } from "./assets.ts";
-import { Auth } from "./auth.ts";
-import { backupWorkspace } from "./backup.ts";
+import { healthResponse } from "./app.ts";
+import type { Surface } from "./application.ts";
 import { type Config, config, docHostLabel } from "./config.ts";
 import { startLocalControl } from "./control.ts";
 import { Gateways } from "./gateways.ts";
-import { NativeGit } from "./native-git.ts";
 import { listenerRejection, NetworkBoundary } from "./network.ts";
-import { openDatabase } from "./storage.ts";
-import { Tower, type TowerSocketData } from "./tower.ts";
-import { UpstreamSync } from "./upstream-sync.ts";
-import { Workspace } from "./workspace.ts";
+import { openWorker } from "./service.ts";
+import type { Tower, TowerSocketData } from "./tower.ts";
 
 const heldLocks = new Set<string>();
 function lockOwnerAlive(pid: number) {
@@ -42,6 +34,21 @@ function releaseLock(lock: string) {
 }
 
 export async function startServer(overrides: Partial<Config> = {}) {
+  const { server, mcpServer, stop, settings } = await listen(overrides, openWorker);
+  return { server, mcpServer, stop, settings };
+}
+export interface Application {
+  fetch(request: Request, surface: Surface, peer: string): Promise<Response>;
+  tower: Pick<Tower, "open" | "message" | "close"> & {
+    authenticate(request: Request): TowerSocketData | null | Promise<TowerSocketData | null>;
+  };
+  close(): Promise<void>;
+}
+
+export async function listen<T extends Application>(
+  overrides: Partial<Config>,
+  open: (settings: Config, onFailure: () => void) => Promise<T>,
+) {
   const settings = config(overrides);
   const ownerNetwork = new NetworkBoundary(settings.ownerTrustedProxies, settings.privateNetworks);
   const mcpNetwork = new NetworkBoundary(settings.mcpTrustedProxies, []);
@@ -58,59 +65,28 @@ export async function startServer(overrides: Partial<Config> = {}) {
   writeFileSync(fd, String(process.pid));
   closeSync(fd);
   heldLocks.add(lock);
-  let database: ReturnType<typeof openDatabase> | undefined;
-  let upstream: UpstreamSync | undefined;
-  let tower: Tower | undefined;
+  let application: T | undefined;
   let gateways: Gateways | undefined;
   let control: ReturnType<typeof startLocalControl> | undefined;
   let stopHttp: (() => Promise<void>) | undefined;
-  let unwatchAssets: (() => void) | undefined;
+  let closing: Promise<void> | undefined;
+  const stop = () =>
+    (closing ??= (async () => {
+      control?.beginShutdown();
+      await gateways?.stop();
+      await stopHttp?.();
+      await application?.close();
+      await control?.close();
+      releaseLock(lock);
+    })());
   try {
-    database = openDatabase(join(settings.dataDir, "allgather.sqlite"));
-    for (const name of ["owner-key", "login-token"]) {
-      const path = join(settings.dataDir, name);
-      if (existsSync(path)) unlinkSync(path);
-    }
-    const updates = new Updates(),
-      workspace = new Workspace(
-        database,
-        undefined,
-        (...topics) => {
-          updates.emit(topics);
-          upstream?.wake();
-          tower?.wake();
-        },
-        {
-          dataDir: settings.dataDir,
-          managedSessions: settings.managedSessions,
-          trashTtlDays: settings.trashTtlDays,
-        },
-      );
-    upstream = new UpstreamSync(
-      workspace,
-      new NativeGit(join(settings.dataDir, "git-cache")),
-      settings.gitSyncSeconds,
-    );
-    const [mainAssets, docAssets] = await Promise.all([
-      loadAssets(page),
-      loadAssets(docPage, (path) => documentIdPattern.test(path.slice(1))),
-    ]);
-    const assets = async (request: Request) => {
-      const response = await mainAssets(request);
-      return response.status === 404 ? docAssets(request) : response;
-    };
-    if (process.env.ALLGATHER_DEV === "1" && !page.files)
-      unwatchAssets = watchAssets(join(import.meta.dir, "..", "web"), [page, docPage]);
-    const peers = new WeakMap<Request, string>();
-    let app: ReturnType<typeof createApp> | undefined;
-    let publicApp: ReturnType<typeof createApp> | undefined;
     let mcpServer: Bun.Server<undefined> | undefined;
     const server = Bun.serve<TowerSocketData>({
       hostname: settings.hostname,
       port: settings.port,
       idleTimeout: 60,
       maxRequestBodySize: 200 * 1024 * 1024,
-      fetch(request, server) {
+      async fetch(request, server) {
         const host = request.headers.get("host") ?? new URL(request.url).host;
         const docHost = docHostLabel(settings.docUrl, host) !== null;
         const rejected = listenerRejection(
@@ -120,23 +96,31 @@ export async function startServer(overrides: Partial<Config> = {}) {
         );
         if (rejected) return rejected;
         const peer = ownerNetwork.client(server.requestIP(request)?.address ?? "", request.headers);
-        if (!ownerNetwork.allowsPrivate(peer))
+        if (!peer || !ownerNetwork.allowsPrivate(peer))
           return new Response("Private network required", { status: 403 });
-        peers.set(request, peer!);
-        if (docHost) return workspace.docs!.previews.fetch(request);
-        if (new URL(request.url).pathname === "/tower") {
-          const data = tower?.authenticate(request);
+        if (!application) return new Response("Starting", { status: 503 });
+        if (docHost) return application.fetch(request, "preview", peer);
+        const { pathname } = new URL(request.url);
+        if (
+          pathname === "/health" &&
+          request.method === "GET" &&
+          !request.headers.has("origin") &&
+          !request.headers.has("cookie")
+        )
+          return healthResponse(settings.docUrl);
+        if (pathname === "/tower") {
+          const data = await application.tower.authenticate(request);
           if (!data) return new Response("Machine authentication required", { status: 401 });
           if (server.upgrade(request, { data })) return;
           return new Response("WebSocket upgrade required", { status: 426 });
         }
-        return app?.fetch(request) ?? new Response("Starting", { status: 503 });
+        return application.fetch(request, "private", peer);
       },
       websocket: {
         maxPayloadLength: ACP_ENVELOPE_MAX_BYTES,
-        open: (socket) => tower?.open(socket),
-        message: (socket, message) => tower?.message(socket, message),
-        close: (socket) => tower?.close(socket),
+        open: (socket) => application?.tower.open(socket),
+        message: (socket, message) => application?.tower.message(socket, message),
+        close: (socket) => application?.tower.close(socket),
       },
     });
     stopHttp = async () => {
@@ -155,95 +139,48 @@ export async function startServer(overrides: Partial<Config> = {}) {
       settings.ownerUrl = url.origin;
       settings.docUrl = settings.docUrl.replace(/:0$/, `:${settings.port}`);
     }
-    workspace.docs?.previews.configure({
-      docUrl: settings.docUrl,
-      applicationOrigin: settings.ownerUrl,
-    });
-    try {
-      if (settings.mcpUrl && settings.mcpPort !== null) {
-        mcpServer = Bun.serve({
-          hostname: settings.mcpHostname,
-          port: settings.mcpPort,
-          idleTimeout: 60,
-          maxRequestBodySize: 32 * 1024 * 1024,
-          fetch(request, server) {
-            const rejected = listenerRejection(request, settings.mcpUrl!, "public");
-            if (rejected) return rejected;
-            const peer = mcpNetwork.client(
-              server.requestIP(request)?.address ?? "",
-              request.headers,
-            );
-            if (!peer) return new Response("Invalid proxy chain", { status: 403 });
-            peers.set(request, peer);
-            return publicApp?.fetch(request) ?? new Response("Starting", { status: 503 });
-          },
-        });
-        settings.mcpPort = mcpServer.port!;
-        if (new URL(settings.mcpUrl).port === "0") {
-          const url = new URL(settings.mcpUrl);
-          url.port = String(settings.mcpPort);
-          settings.mcpUrl = url.origin;
-        }
-      }
-      const auth = new Auth(database, settings.ownerUrl, settings.mcpUrl ?? settings.ownerUrl);
-      tower = new Tower(workspace, settings.ownerUrl);
-      tower.start();
-      app = createApp(workspace, auth, updates, {
-        assets,
-        peer: (r) => peers.get(r) ?? "unknown",
-        backup: () => backupWorkspace(workspace),
-        docUrl: () => settings.docUrl,
+    if (settings.mcpUrl && settings.mcpPort !== null) {
+      mcpServer = Bun.serve({
+        hostname: settings.mcpHostname,
+        port: settings.mcpPort,
+        idleTimeout: 60,
+        maxRequestBodySize: 32 * 1024 * 1024,
+        fetch(request, server) {
+          const rejected = listenerRejection(request, settings.mcpUrl!, "public");
+          if (rejected) return rejected;
+          const peer = mcpNetwork.client(server.requestIP(request)?.address ?? "", request.headers);
+          if (!peer) return new Response("Invalid proxy chain", { status: 403 });
+          return (
+            application?.fetch(request, "public", peer) ?? new Response("Starting", { status: 503 })
+          );
+        },
       });
-      if (mcpServer)
-        publicApp = createApp(workspace, auth, updates, {
-          surface: "public",
-          peer: (r) => peers.get(r) ?? "unknown",
-        });
-    } catch (error) {
-      await stopHttp();
-      throw error;
+      settings.mcpPort = mcpServer.port!;
+      if (new URL(settings.mcpUrl).port === "0") {
+        const url = new URL(settings.mcpUrl);
+        url.port = String(settings.mcpPort);
+        settings.mcpUrl = url.origin;
+      }
     }
-    workspace.approvals.recover();
-    upstream.start();
-    workspace.transcripts.start();
-    workspace.mirror?.start();
-    workspace.transcriptIndex?.start();
-    workspace.docs?.start();
-    let closing: Promise<void> | undefined;
-    const stop = () =>
-      (closing ??= (async () => {
-        control?.beginShutdown();
-        unwatchAssets?.();
-        workspace.approvals.close();
-        await gateways?.stop();
-        await workspace.transcripts.stop();
-        workspace.transcriptIndex?.stop();
-        workspace.docs?.stop();
-        await upstream?.stop();
-        workspace.docs?.watches.close();
-        tower?.stop();
-        workspace.docs?.previews.close();
-        await stopHttp!();
-        workspace.db.close();
-        await control?.close();
-        releaseLock(lock);
-      })());
+    const app = await open(settings, () => {
+      process.exitCode = 1;
+      void stop();
+    });
+    application = app;
     gateways = new Gateways(settings);
-    control = startLocalControl(settings, workspace, stop, () => gateways!.status());
+    control = startLocalControl(
+      settings,
+      (request) => app.fetch(request, "control", "local"),
+      stop,
+      () => gateways!.status(),
+    );
     gateways.start();
     console.log(
       `Allgather: ${settings.ownerUrl}\nRegister your passkey with: allgather-server login --data-dir ${settings.dataDir}`,
     );
-    return { server, mcpServer, workspace, updates, stop, settings };
+    return { server, mcpServer, app, stop, settings };
   } catch (error) {
-    unwatchAssets?.();
-    await gateways?.stop();
-    await upstream?.stop();
-    tower?.stop();
-    await control?.close();
-    await stopHttp?.();
-    database?.close();
-    releaseLock(lock);
+    await stop();
     throw error;
   }
 }

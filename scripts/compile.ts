@@ -11,6 +11,8 @@ for (const server of [false, true]) {
       ? [
           join(root, "server/cli.ts"),
           join(root, "server/highlight-worker.ts"),
+          join(root, "server/read-worker.ts"),
+          join(root, "server/application-worker.ts"),
           join(root, "server/transcript-index-worker.ts"),
         ]
       : [join(root, "cli/index.ts")],

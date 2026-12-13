@@ -1,4 +1,3 @@
-import type { ServerWebSocket } from "bun";
 import { z } from "zod";
 import { AppError, type SessionRuntime } from "../shared/contracts.ts";
 import {
@@ -98,7 +97,12 @@ export interface TowerSocketData {
   } | null;
   policyForceFull: boolean;
 }
-type Socket = ServerWebSocket<TowerSocketData>;
+export interface TowerSocket {
+  data: TowerSocketData;
+  send(body: string): number;
+  close(code: number, reason: string): void;
+}
+type Socket = TowerSocket;
 export class Tower {
   private readonly catalog: TowerCatalog;
   private readonly acp: AcpClient;

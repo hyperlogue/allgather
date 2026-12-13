@@ -13,10 +13,10 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { startServer } from "../server/index.ts";
 import { type Machine, type Operation, operations } from "../shared/contracts.ts";
 import type { TranscriptSearchPage } from "../shared/transcript-entries.ts";
 import { fixtureLogin } from "./fixture-auth.ts";
+import { startServer } from "./fixture-server.ts";
 import { stopFixturePool, towerFixture } from "./tower-fixture.ts";
 
 // Actual Tower + Allgather. Every session file, credential and directory is synthetic.

@@ -49,7 +49,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 65;
+export const SCHEMA_VERSION = 66;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -484,6 +484,13 @@ function initializeDatabase(db: Database, path: string) {
       PRAGMA user_version=64;`);
     }).immediate();
   if (version < 65) migrateSessionLabels(db);
+  if (version < 66)
+    db.transaction(() => {
+      if (["blobs", "doc_uploads", "doc_version_files"].every(hasTable))
+        db.exec(`DELETE FROM doc_uploads WHERE EXISTS (SELECT 1 FROM doc_version_files f
+          WHERE f.doc_id = doc_uploads.doc_id AND doc_uploads.blob_hash IN (f.blob_hash, f.rendered_blob_hash))`);
+      db.exec("PRAGMA user_version=66");
+    }).immediate();
   return db;
 }
 export function setting(db: Database, key: string) {

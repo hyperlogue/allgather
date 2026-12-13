@@ -4,11 +4,11 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageLargeFiles } from "../cli/doc-upload.ts";
-import { openDatabase } from "../server/storage.ts";
+import { openDatabase, SCHEMA_VERSION } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
 import { UPLOAD_LIMITS } from "../shared/doc-limits.ts";
-import type { Doc, DocUpload, DocVersion } from "../shared/docs.ts";
+import type { Doc, DocFile, DocUpload, DocVersion } from "../shared/docs.ts";
 import { withFixturePublisher } from "./fixtures/document-publisher.ts";
 
 const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
@@ -239,6 +239,69 @@ test("the sweep removes expired parts and blobs left by failed publications", ()
     expect(w.all("SELECT * FROM doc_uploads")).toEqual([]);
     expect(existsSync(location(kept.hash))).toBe(false);
   }));
+
+test("version 65 staged parts already published in their doc are released on upgrade", async () => {
+  const root = mkdtempSync(join(tmpdir(), "allgather-upload-release-"));
+  const path = join(root, "data.sqlite");
+  let db = openDatabase(path);
+  try {
+    const w = new Workspace(db, undefined, undefined, { dataDir: root });
+    const call = <T>(name: Operation, input: Record<string, unknown>) =>
+      withFixturePublisher(
+        w,
+        name,
+        { ...(name === "docs_upload" ? {} : { operation_key: randomUUID() }), ...input },
+        owner,
+      ) as Promise<T>;
+    const upload = (docId: string, text: string) =>
+      call<DocUpload>("docs_upload", { doc_id: docId, data: btoa(text) });
+    const [doc, other] = [
+      await call<Doc>("docs_create", { kind: "files" }),
+      await call<Doc>("docs_create", { kind: "files" }),
+    ];
+    const markdown = Buffer.from("# Notes\n").toString("base64");
+    await call("docs_publish", {
+      doc_id: doc.id,
+      expected_seq: 0,
+      content: {
+        kind: "files",
+        files: [
+          { path: "a.txt", mediaType: "text/plain", base64: btoa("published") },
+          { path: "notes.md", mediaType: "text/markdown", base64: markdown },
+        ],
+      },
+    });
+    const [published, rendered] = ["a.txt", "notes.md"].map((name) =>
+      w.docs!.store.file(doc.id, 1, name),
+    ) as [DocFile, DocFile];
+    const pending = await upload(doc.id, "pending");
+    const elsewhere = await upload(other.id, "published");
+    const insert = db.query("INSERT INTO doc_uploads VALUES (?, ?, ?, ?)");
+    for (const [uploader, hash] of [
+      ["fixture-publisher", published.hash],
+      ["another-client", published.hash],
+      ["fixture-publisher", rendered.renderedHash],
+    ])
+      insert.run(doc.id, uploader!, hash!, "2999-01-01T00:00:00.000Z");
+    db.exec("PRAGMA user_version=65");
+    db.close();
+
+    db = openDatabase(path);
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(readdirSync(root).some((name) => name.startsWith("data.sqlite.before-v65-"))).toBe(true);
+    expect(
+      db.query("SELECT doc_id, blob_hash FROM doc_uploads ORDER BY doc_id, blob_hash").all(),
+    ).toEqual(
+      [
+        { doc_id: doc.id, blob_hash: pending.hash },
+        { doc_id: other.id, blob_hash: elsewhere.hash },
+      ].sort((a, b) => (a.doc_id < b.doc_id ? -1 : 1)),
+    );
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("the CLI stages the largest files until the inline request fits", async () => {
   const file = (path: string, size: number) => ({

@@ -5,7 +5,6 @@ import type { Workspace } from "./workspace.ts";
 const tableDomains: Record<AuditedTable, readonly LiveDomain[]> = {
   docs: ["docs"],
   doc_versions: ["docs"],
-  doc_version_files: ["docs"],
   threads: ["docs"],
   comments: ["docs"],
   doc_comments: ["docs"],

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AppError } from "../shared/contracts.ts";
 import { migrateArtifacts } from "./artifact-migration.ts";
+import { migratePublishEvents } from "./audit-event-migration.ts";
 import {
   migrateApprovals,
   migrateAuthentication,
@@ -47,7 +48,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 62;
+export const SCHEMA_VERSION = 63;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -472,6 +473,7 @@ function initializeDatabase(db: Database, path: string) {
       db.exec("PRAGMA user_version=61");
     }).immediate();
   if (version < 62) migrateTableNames(db);
+  if (version < 63) migratePublishEvents(db);
   return db;
 }
 export function setting(db: Database, key: string) {

@@ -51,10 +51,16 @@ export const auditedTables = [
   "doc_notifications",
   ...observedTableNames,
 ] as const;
-export type AuditedTable = (typeof auditedTables)[number];
+export type AuditedTable = Exclude<(typeof auditedTables)[number], "doc_version_files">;
 const taskTables = new Set<string>(taskTableNames);
 const docTables = new Set<string>(docTableNames);
 const guarded = new Set<string>(guardedTableNames);
+const changeKind = (table: string, operation: "INSERT" | "UPDATE" | "DELETE") =>
+  table === "doc_version_files" || (table === "doc_versions" && operation === "INSERT")
+    ? null
+    : table === "doc_versions" && operation === "UPDATE"
+      ? "publish"
+      : operation.toLowerCase();
 
 /** Capture domain writes inside the operator transaction. Sync/auth writes are excluded. */
 export class Audit {
@@ -94,7 +100,8 @@ export class Audit {
         .join(",")})`;
     for (const operation of ["INSERT", "UPDATE", "DELETE"] as const) {
       const row = operation === "DELETE" ? "OLD" : "NEW";
-      const before = operation === "INSERT" ? "NULL" : snapshot("OLD");
+      const kind = changeKind(table, operation);
+      const before = operation === "INSERT" || kind === "publish" ? "NULL" : snapshot("OLD");
       const after = operation === "DELETE" ? "NULL" : snapshot("NEW");
       const guardName = `audit_guard_${table}_${operation}`;
       this.db.exec(`DROP TRIGGER IF EXISTS temp.${quoted(guardName)}`);
@@ -178,7 +185,6 @@ export class Audit {
       const docEntityId: Record<string, string> = {
         project_icons: `${row}.project_id`,
         doc_versions: `${row}.doc_id||'@'||${row}.seq`,
-        doc_version_files: `${row}.doc_id||'@'||${row}.version_seq||':'||${row}.path`,
         thread_anchors: `${row}.thread_id`,
         thread_claims: `${row}.thread_id`,
         viewed_marks: `${row}.doc_id||':'||${row}.key`,
@@ -192,9 +198,10 @@ export class Audit {
             : `${row}.id`);
       const triggerName = `audit_capture_${table}_${operation}`;
       this.db.exec(`DROP TRIGGER IF EXISTS temp.${quoted(triggerName)}`);
+      if (!kind) continue;
       this.db.exec(`CREATE TEMP TRIGGER ${quoted(triggerName)} AFTER ${operation} ON main.${quoted(table)} WHEN (SELECT operation_id FROM temp.operator_write_context LIMIT 1) IS NOT NULL${operation === "UPDATE" ? ` AND (${before} IS NOT ${after})` : ""} BEGIN
         INSERT INTO audit_events(operation_id,entity_type,entity_id,change_kind,project_id,task_id,related_task_id,before_value,after_value)
-        VALUES((SELECT operation_id FROM temp.operator_write_context LIMIT 1),${literal(table)},${entityId},${literal(operation.toLowerCase())},${project},${task},${related},${before},${after}); END`);
+        VALUES((SELECT operation_id FROM temp.operator_write_context LIMIT 1),${literal(table)},${entityId},${literal(kind)},${project},${task},${related},${before},${after}); END`);
     }
   }
   begin(

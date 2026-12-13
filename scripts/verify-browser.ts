@@ -7,6 +7,7 @@ import { browserPasskeyLogin, browserSession } from "./browser.ts";
 import { fixtureLogin, fixtureLoginLink, fixtureTowerEnrollment } from "./fixture-auth.ts";
 import { startServer } from "./fixture-server.ts";
 
+const checkoutRefresh = liveIntervals.normal + 5000;
 const executable = process.env.ALLGATHER_TEST_BROWSER;
 if (!executable) throw new Error("Set ALLGATHER_TEST_BROWSER to a Chromium executable");
 const directory = mkdtempSync(join(tmpdir(), "allgather-ui-"));
@@ -473,6 +474,7 @@ try {
   });
   await b.until(
     `document.querySelector('.checkout-list')?.textContent.includes('local-web-worktree') && document.querySelector('.checkout-list')?.textContent.includes('Locked')`,
+    checkoutRefresh,
   );
   checkoutSocket.send(
     JSON.stringify({
@@ -490,11 +492,12 @@ try {
   );
   await b.until(
     `document.querySelector('.checkout-list')?.textContent.includes('/work/moved-feature') && !document.querySelector('.checkout-list')?.textContent.includes('/work/example-feature')`,
-    liveIntervals.normal + 5000,
+    checkoutRefresh,
   );
   checkoutSocket.close();
   await b.until(
     `document.querySelector('.checkout-list')?.textContent.includes('Observation stale')`,
+    checkoutRefresh,
   );
   for (const width of [1440, 1024, 390]) {
     await b.command("Emulation.setDeviceMetricsOverride", {

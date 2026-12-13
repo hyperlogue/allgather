@@ -32,7 +32,7 @@ import {
 } from "./navigation.tsx";
 import { ProjectEditorDialog, ProjectIcon, ProjectIconInput } from "./project-icon.tsx";
 import { projectColor, scopeFilter, scopeName } from "./project-scope.ts";
-import { routeHref, routeParams, updateRoute } from "./route.ts";
+import { entityKey, routeHref, routeParams, updateRoute } from "./route.ts";
 import { SessionsView } from "./sessions.tsx";
 import { SettingsView } from "./settings.tsx";
 import { TasksView } from "./tasks.tsx";
@@ -325,10 +325,16 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     [connected, setConnected] = useState(true);
   const projectList = useRef<Project[]>([]);
   projectList.current = projects;
+  const openEntities = useRef(new Map<string, string>());
   const navigate = useCallback((next: View, params: Record<string, string> = {}) => {
     updateRoute((route) => {
+      const leaving = entityKey(readView(route.get("view")));
+      if (leaving) openEntities.current.set(leaving, route.get(leaving) ?? "");
       route.set("view", next);
       for (const key of ["action", "task", "session"]) route.delete(key);
+      const returning = entityKey(next);
+      const reopened = returning && openEntities.current.get(returning);
+      if (reopened) route.set(returning, reopened);
       for (const [key, value] of Object.entries(params)) route.set(key, value);
     }, "push");
     setView(next);
@@ -348,6 +354,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
       }
       for (const key of ["task", "session", "action"]) route.delete(key);
     }, "push");
+    openEntities.current.clear();
     setScope(ids);
     setRouteRevision((r) => r + 1);
     try {
@@ -371,6 +378,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
   useEffect(() => {
     history.replaceState(null, "", routeHref(routeParams(), location.hash));
     const back = () => {
+      openEntities.current.clear();
       const p = routeParams();
       setScope(readScope(p, projectList.current));
       setView(readView(p.get("view")));

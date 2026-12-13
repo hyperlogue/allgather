@@ -5,6 +5,8 @@ const entityPaths = [
   { prefix: "/s/", view: "sessions", key: "session" },
 ] as const;
 
+export const entityKey = (view: string) => entityPaths.find((path) => path.view === view)?.key;
+
 export function routeParams(place: Place = location) {
   const params = new URLSearchParams(place.search);
   const segment = (prefix: string) =>

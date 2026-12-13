@@ -39,6 +39,7 @@ import { rejectWatcherSession } from "./watcher-recipients.ts";
 type Input = Record<string, unknown>;
 export const uid = (prefix: string) => `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const slowOperationMs = 500;
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
@@ -77,6 +78,7 @@ export class Workspace {
       allowLocalGit?: boolean;
       managedSessions?: boolean;
       trashTtlDays?: number;
+      slowOperationMs?: number;
     } = {},
   ) {
     this.access = new Access(db);
@@ -325,9 +327,28 @@ export class Workspace {
     principal: Principal,
     prepared?: (projectId: string | null) => unknown,
   ): unknown {
-    return this.access.run(principal, (current) =>
-      this.executeScoped(name, input, current, prepared),
-    );
+    const started = performance.now();
+    let ok = false;
+    try {
+      const result = this.access.run(principal, (current) =>
+        this.executeScoped(name, input, current, prepared),
+      );
+      ok = true;
+      return result;
+    } finally {
+      const duration = performance.now() - started;
+      if (duration >= (this.options.slowOperationMs ?? slowOperationMs))
+        console.error(
+          JSON.stringify({
+            event: "slow_operation",
+            operation: name,
+            duration_ms: Math.round(duration),
+            principal_kind: principal.kind,
+            inlet: principal.inlet ?? null,
+            ok,
+          }),
+        );
+    }
   }
   private executeScoped(
     name: Operation,

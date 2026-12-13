@@ -26,6 +26,7 @@ import { Graph } from "./graph.ts";
 import { History } from "./history.ts";
 import { projectIcon, setProjectIcon } from "./project-icons.ts";
 import { availableProjectSlug } from "./project-slugs.ts";
+import { independentRead, type ReadPool } from "./read-pool.ts";
 import { sessionOperatorId } from "./session-identity.ts";
 import { SessionMessages } from "./session-messages.ts";
 import { Sessions } from "./sessions.ts";
@@ -66,7 +67,7 @@ export class Workspace {
   readonly docs?: Docs;
   private writingOperation?: string;
   private writingSessionAlias?: string;
-  private audit: Audit;
+  private readonly audit?: Audit;
   private writingOperator?: OperatorContext;
   private writingPrincipal?: Principal;
   constructor(
@@ -79,6 +80,8 @@ export class Workspace {
       managedSessions?: boolean;
       trashTtlDays?: number;
       slowOperationMs?: number;
+      reads?: ReadPool;
+      readOnly?: boolean;
     } = {},
   ) {
     this.access = new Access(db);
@@ -92,7 +95,7 @@ export class Workspace {
       this.mirror = new TranscriptMirror(this, join(options.dataDir, "transcripts"));
       this.transcriptIndex = new TranscriptIndex(this, join(options.dataDir, "transcripts.sqlite"));
     }
-    this.audit = new Audit(db);
+    if (!options.readOnly) this.audit = new Audit(db);
     if (this.blobs) this.docs = new Docs(this, this.blobs);
     this.approvals = new Approvals(this);
     this.transcripts = new Transcripts(this);
@@ -255,6 +258,8 @@ export class Workspace {
       throw new AppError("not_found", "Operation is not available through MCP", 404);
     if (this.approvals.requires(name, principal))
       return this.approvals.request(name, input, principal, options);
+    if (this.options.reads && independentRead(name))
+      return this.options.reads.run({ name, input, principal }, options.signal);
     if (/^docs?_/.test(name)) {
       if (!this.docs)
         throw new AppError("storage_unavailable", "Doc storage is not configured", 503);
@@ -432,6 +437,8 @@ export class Workspace {
     principal: Principal,
     work: (projectId: string | null) => unknown,
   ): unknown {
+    const audit = this.audit;
+    if (!audit) throw new Error("Cannot write on a read-only workspace");
     const inputHash =
       name === "session_reply" ? this.executions.privateFingerprint(a) : digest(canonical(a));
     let changed: LiveTopics | undefined;
@@ -482,7 +489,7 @@ export class Workspace {
               .filter((k) => a[k] !== undefined)
               .map((k) => [k, a[k]]),
           );
-          this.audit.begin(
+          audit.begin(
             auditId,
             name,
             a.operation_key as string,
@@ -539,7 +546,7 @@ export class Workspace {
           this.writingSessionAlias = undefined;
           this.writingPrincipal = undefined;
           this.writingOperation = undefined;
-          this.audit.end();
+          audit.end();
         }
       })
       .immediate();

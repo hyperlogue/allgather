@@ -38,8 +38,9 @@ export class Executions {
   readonly managed: ManagedControl;
   private fingerprintKey: string;
   constructor(private w: Workspace) {
-    this.fingerprintKey = setting(w.db, "private_fingerprint_key") ?? secret();
-    setSetting(w.db, "private_fingerprint_key", this.fingerprintKey);
+    const saved = setting(w.db, "private_fingerprint_key");
+    this.fingerprintKey = saved ?? secret();
+    if (saved === undefined) setSetting(w.db, "private_fingerprint_key", this.fingerprintKey);
     this.managed = new ManagedControl(w);
   }
   privateFingerprint(value: unknown) {

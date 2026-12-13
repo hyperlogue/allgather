@@ -1,4 +1,4 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { closeSync, openSync, readSync } from "node:fs";
 import { AppError } from "../shared/contracts.ts";
 import {
@@ -107,7 +107,9 @@ export class TranscriptIndex {
   ) {}
   get db() {
     if (!this.reader) {
-      this.reader = openTranscriptIndex(this.path);
+      this.reader = this.w.options.readOnly
+        ? new Database(this.path, { readonly: true, strict: true })
+        : openTranscriptIndex(this.path);
       this.reader.exec("PRAGMA query_only=1");
     }
     return this.reader;

@@ -21,19 +21,23 @@ try {
   await b.command("Page.navigate", { url: running.settings.ownerUrl });
   await browserPasskeyLogin(b, await fixtureLoginLink(directory));
   await b.until("!!document.querySelector('.app-header')");
-  await b.evaluate(`(async()=>{
+  const first = await b.evaluate<string>(`(async()=>{
     const op=async(name,input)=>{const r=await fetch('/api/operations/'+name,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...input,operation_key:crypto.randomUUID()})});const d=await r.json();if(!r.ok)throw new Error(JSON.stringify(d));return d.result;};
+    const ids={};
     for(const [id,label,text] of [['first','First label','First captured message'],['second','Second label','Second captured message']]) {
-      await op('sessions_declare',{target_session_id:id,harness:'claude-code',label});
+      ids[id]=(await op('sessions_declare',{target_session_id:id,harness:'claude-code',label})).id;
       await op('session_transcript_import',{target_session_id:id,source_key:'fixture',coverage:'partial',events:[{key:'one',kind:'agent_message',payload:{text}}]});
     }
     await op('sessions_declare',{target_session_id:'first',harness:'claude',source_namespace:'first-import',native_session_id:'same-native'});
     await op('sessions_declare',{target_session_id:'second',harness:'claude-code',source_namespace:'second-import',native_session_id:'same-native'});
+    return ids.first;
   })()`);
+  if (!/^s_[0-9a-f]{16}$/.test(first))
+    throw new Error(`Declared session lacks a canonical ID: ${first}`);
   await b.command("Page.navigate", {
     url: `${running.settings.ownerUrl}/?view=sessions&project=&session=second`,
   });
-  await b.until(`new URL(location.href).searchParams.get('session')==='first'`);
+  await b.until(`location.pathname===${JSON.stringify(`/s/${first}`)}`);
   await b.until(
     `document.querySelector('.session-identity-warnings')?.textContent.includes('Session identity needs review')`,
   );

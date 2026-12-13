@@ -1,5 +1,7 @@
 import "./theme.ts";
 import "./touch-input.ts";
+import "@blocknote/core/style.css";
+import "@blocknote/react/style.css";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,6 +14,7 @@ import { docApi } from "./doc/doc-api.ts";
 import { DocPage } from "./doc/doc-page.tsx";
 import { refreshDoc } from "./doc/doc-refresh.ts";
 import { Button, StrokeIcon } from "./doc/ui.tsx";
+import { prefetchDocFiles } from "./doc/useDocContent.ts";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
 import { connectLive, live } from "./live.ts";
 import { useDarkTheme } from "./theme.ts";
@@ -23,6 +26,21 @@ function Workspace() {
   );
   useDarkTheme();
   const id = decodeURIComponent(location.pathname.split("/").at(-1) ?? "");
+  useEffect(() => {
+    const frame = window.frameElement;
+    if (!frame) return;
+    const kind = frame.getAttribute("data-doc-kind");
+    if (kind === "page") void import("./library-page.tsx").catch(() => {});
+    else
+      void prefetchDocFiles(
+        queryClient,
+        data,
+        id,
+        kind,
+        Number(frame.getAttribute("data-doc-version")),
+        location.search,
+      );
+  }, [queryClient, id]);
   const {
     data: detail,
     error: detailError,

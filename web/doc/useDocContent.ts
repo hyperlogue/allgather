@@ -1,10 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { PatchDiff } from "../../shared/doc-presentation.ts";
 import type { DocDetail, DocFile, DocReferenceContext, DocThread } from "../../shared/docs.ts";
 import type { FetchContext } from "./components/DiffView.tsx";
-import { defaultFileRepresentation, docMarkerTargets, docRegions } from "./doc-navigation.ts";
-import { useDocClient } from "./doc-ui-context.tsx";
+import {
+  defaultFileRepresentation,
+  docMarkerTargets,
+  docRegions,
+  readDocLocation,
+} from "./doc-navigation.ts";
+import { type DocPageData, useDocClient } from "./doc-ui-context.tsx";
 import { type DocViewSelection, selectedDocVersion } from "./doc-version.ts";
 import { compareFilePaths } from "./file-order.ts";
 import { useTranslation } from "./i18n.ts";
@@ -14,6 +19,32 @@ import { diffViewedKey, fileViewedKey } from "./viewed.ts";
 
 const filesInTreeOrder = (files: DocFile[]) =>
   files.toSorted((left, right) => compareFilePaths(left.path, right.path));
+
+export function docFilesQuery(
+  data: Pick<DocPageData, "files">,
+  id: string,
+  seq: number | undefined,
+) {
+  return {
+    queryKey: ["doc-files", id, seq],
+    queryFn: seq === undefined ? undefined : () => data.files(id, seq),
+    staleTime: Infinity,
+  };
+}
+
+export function prefetchDocFiles(
+  client: QueryClient,
+  data: Pick<DocPageData, "files">,
+  id: string,
+  kind: string | null,
+  latest: number,
+  search: string,
+) {
+  if (kind !== "files" && kind !== "html") return;
+  const seq = readDocLocation(kind, search).versionSeq ?? latest;
+  if (Number.isSafeInteger(seq) && seq > 0)
+    return client.prefetchQuery(docFilesQuery(data, id, seq));
+}
 
 // All content reads are keyed by the publication and representation. Metadata
 // invalidation never replaces immutable source, patch, or retained document bytes.
@@ -30,11 +61,9 @@ export function useDocContent(
   const theme = useSyntaxTheme();
   const viewed = useDocViewed(detail.id);
   const filesQuery = useQuery({
-    queryKey: ["doc-files", detail.id, version?.seq],
-    queryFn: () => docApi.files(detail.id, version!.seq),
+    ...docFilesQuery(docApi, detail.id, version?.seq),
     enabled: !!version && (detail.kind === "files" || detail.kind === "html"),
     select: detail.kind === "files" ? filesInTreeOrder : undefined,
-    staleTime: Infinity,
   });
   const diffQuery = useQuery({
     queryKey: ["doc-diff", detail.id, version?.seq, theme],

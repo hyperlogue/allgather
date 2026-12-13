@@ -108,6 +108,20 @@ export function LibraryView({
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
   const tagPrefix = prefix.trim();
+  const browsing = !selected && page.items.length > 0;
+  useEffect(() => {
+    if (!browsing) return;
+    const { connection } = navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    };
+    if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
+    for (const hint of document.querySelectorAll<HTMLMetaElement>('meta[name="doc-asset"]')) {
+      hint.remove();
+      void fetch(hint.content, { mode: "same-origin", priority: "low" })
+        .then((response) => response.blob())
+        .catch(() => {});
+    }
+  }, [browsing]);
   function showPage(offset = 0) {
     setCursor(offset);
     listContainer.current?.scrollTo(0, 0);
@@ -204,7 +218,6 @@ export function LibraryView({
           if (typeof version === "string") route.set("version", version);
         });
         setSelected(e.data.id);
-        changed();
       } else if (e.data?.id === selected) {
         if (
           e.data.type === "allgather-doc-title" &&
@@ -230,14 +243,16 @@ export function LibraryView({
       route.set("doc", id);
       route.delete("version");
     }, "push");
-    changed();
   };
+  const opening = page.items.find((doc) => doc.id === selected);
   if (selected)
     return (
       <div className="doc-workspace">
         <iframe
           ref={frame}
           title="Document workspace"
+          data-doc-kind={opening?.kind}
+          data-doc-version={opening?.latestVersion?.seq}
           src={`${docHref(selected)}${routeParams().has("version") ? `?version=${encodeURIComponent(routeParams().get("version") ?? "")}` : ""}`}
           className="doc-frame"
         />
@@ -487,7 +502,15 @@ export function LibraryView({
         )}
       </section>
       {create && (
-        <NewPage project={project} branch={branch} close={() => setCreate(false)} opened={opened} />
+        <NewPage
+          project={project}
+          branch={branch}
+          close={() => setCreate(false)}
+          opened={(id) => {
+            opened(id);
+            changed();
+          }}
+        />
       )}
     </>
   );

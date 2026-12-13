@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { docCssPlugin } from "./doc-css.ts";
+import { docAssetsPlugin } from "./doc-assets.ts";
 
 const root = join(import.meta.dir, "..");
 mkdirSync(join(root, "dist"), { recursive: true });
@@ -16,7 +16,7 @@ for (const server of [false, true]) {
           join(root, "server/transcript-index-worker.ts"),
         ]
       : [join(root, "cli/index.ts")],
-    plugins: server ? [await docCssPlugin()] : [],
+    plugins: server ? [await docAssetsPlugin()] : [],
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
     compile: { outfile: join(root, "dist", name) },

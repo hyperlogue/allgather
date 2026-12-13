@@ -52,7 +52,7 @@ export async function openApplication(settings: Config) {
       settings.gitSyncSeconds,
     );
     const [mainAssets, docAssets] = await Promise.all([
-      loadAssets(page),
+      loadAssets(page, undefined, docPage),
       loadAssets(docPage, (path) => documentIdPattern.test(path.slice(1))),
     ]);
     const assets = async (request: Request) => {

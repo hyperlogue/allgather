@@ -1,11 +1,46 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { DocApiError } from "../shared/doc-client.ts";
-import type { DocDetail } from "../shared/docs.ts";
+import type { DocDetail, DocFile } from "../shared/docs.ts";
 import { loadDoc } from "../web/doc/api.ts";
 import { draftImages } from "../web/doc/attachment-drafts.ts";
 import { docApi } from "../web/doc/doc-api.ts";
 import { refreshDoc, showEditedComment } from "../web/doc/doc-refresh.ts";
+import { docFilesQuery, prefetchDocFiles } from "../web/doc/useDocContent.ts";
+
+test("the workspace shares the Library manifest request only for the selected publication", async () => {
+  const client = new QueryClient();
+  const pending = Promise.withResolvers<DocFile[]>();
+  const data = { files: mock(() => pending.promise) };
+  try {
+    const opening = prefetchDocFiles(client, data, "a", "files", 2, "");
+    expect(data.files).toHaveBeenCalledWith("a", 2);
+    const selected = client.fetchQuery(docFilesQuery(data, "a", 2));
+    pending.resolve([]);
+    await Promise.all([opening, selected]);
+    await client.fetchQuery(docFilesQuery(data, "a", 2));
+    expect(data.files).toHaveBeenCalledTimes(1);
+    await client.fetchQuery(docFilesQuery(data, "a", 3));
+    expect(data.files).toHaveBeenCalledWith("a", 3);
+  } finally {
+    client.clear();
+  }
+});
+
+test("manifest hints respect explicit versions and skip pages, patches and unpublished docs", async () => {
+  const client = new QueryClient();
+  const data = { files: mock(async () => []) };
+  try {
+    await prefetchDocFiles(client, data, "a", "html", 4, "?version=1");
+    await prefetchDocFiles(client, data, "b", "page", 4, "");
+    await prefetchDocFiles(client, data, "c", "diff", 4, "");
+    await prefetchDocFiles(client, data, "d", "files", 0, "");
+    expect(data.files).toHaveBeenCalledTimes(1);
+    expect(data.files).toHaveBeenCalledWith("a", 1);
+  } finally {
+    client.clear();
+  }
+});
 
 test("opening a doc resumes drafts only after authenticating the detail request", async () => {
   const doc = { id: "doc_example" } as DocDetail;

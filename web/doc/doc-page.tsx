@@ -1,5 +1,14 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { hasMessageContent } from "../../shared/attachments.ts";
 import type { DiffSide } from "../../shared/doc-presentation.ts";
 import type { DocSearchMatch } from "../../shared/doc-search.ts";
@@ -15,7 +24,6 @@ import {
 } from "../../shared/docs.ts";
 import type { PreviewLocateState } from "../../shared/preview-protocol.ts";
 import { ContextLink } from "../context.tsx";
-import { LibraryPage } from "../library-page.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
 import { DiffView } from "./components/DiffView.tsx";
 import { type ComparisonSide, DocComparison } from "./components/DocComparison.tsx";
@@ -94,6 +102,11 @@ import { useScrollSpy } from "./useScrollSpy.ts";
 import { useSyntaxPalette } from "./useSyntaxPalette.ts";
 import { diffViewedKey, fileViewedKey } from "./viewed.ts";
 import { useVirtualPaneController, VirtualPaneProvider } from "./virtual.tsx";
+
+const LibraryPage = lazy(async () => ({
+  default: (await import("../library-page.tsx")).LibraryPage,
+}));
+
 export interface DocRenderedPaneProps {
   detail: DocDetail;
   version: DocVersion;
@@ -1129,21 +1142,23 @@ function Workspace({
                   </p>
                 )}
                 {detail.kind === "page" ? (
-                  <LibraryPage
-                    key={`${detail.id}:${view.versionSeq ?? "current"}`}
-                    id={detail.id}
-                    seq={view.versionSeq}
-                    active={detail.state === "active"}
-                    select={selectVersion}
-                    onDiscuss={(blockId) =>
-                      anchor({
-                        kind: "doc",
-                        pageBlock: { blockId, snapshot: view.versionSeq },
-                      })
-                    }
-                    blockJump={blockJump}
-                    onReview={setReviewSeq}
-                  />
+                  <Suspense fallback={<DocLoading />}>
+                    <LibraryPage
+                      key={`${detail.id}:${view.versionSeq ?? "current"}`}
+                      id={detail.id}
+                      seq={view.versionSeq}
+                      active={detail.state === "active"}
+                      select={selectVersion}
+                      onDiscuss={(blockId) =>
+                        anchor({
+                          kind: "doc",
+                          pageBlock: { blockId, snapshot: view.versionSeq },
+                        })
+                      }
+                      blockJump={blockJump}
+                      onReview={setReviewSeq}
+                    />
+                  </Suspense>
                 ) : !version ? (
                   <p className="p-6 text-sm text-neutral-500">
                     {view.versionSeq === null

@@ -1,8 +1,6 @@
 import type { Block } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteViewRaw, useCreateBlockNote } from "@blocknote/react";
-import "@blocknote/core/style.css";
-import "@blocknote/react/style.css";
 import { useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import * as Y from "yjs";

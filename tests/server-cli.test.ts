@@ -72,8 +72,16 @@ test("people and agents can discover upload help before login or session detecti
     expect(welcome).toContain("allgather guide");
     expect(welcome).toContain("allgather help");
     expect(welcome).not.toContain("api OPERATION");
-    for (const entry of [welcome, await read("guide")])
-      expect(entry).toContain("allgather doc create --help");
+    const guide = await read("guide");
+    for (const entry of [welcome, guide]) expect(entry).toContain("allgather doc create --help");
+    const review = await read("doc", "guide");
+    for (const entry of [guide, review]) {
+      expect(entry).toContain("reply briefly in each relevant thread");
+      expect(entry).toContain("No separate approval is needed for those replies");
+    }
+    expect(review).toContain("allgather doc comments ID --all");
+    expect(review).toContain("allgather doc comment THREAD --body TEXT");
+    expect(review).toContain("Avoid repeating the revised content");
     const upload = await read("doc", "create", "--help");
     for (const term of ["index.html", "--project Tento", "slug", "url", "id", "publication.seq"])
       expect(upload).toContain(term);
@@ -100,6 +108,9 @@ test("client guide is offline and hostname login normalization is explicit", asy
     expect(guide.code).toBe(0);
     expect(JSON.parse(guide.stdout).workflow).toContain("context");
     expect(JSON.parse(guide.stdout).guidance.join("\n")).toContain("allgather doc create --help");
+    expect(JSON.parse(guide.stdout).guidance.join("\n")).toContain(
+      "reply briefly in each relevant thread",
+    );
     expect(existsSync(join(f.root, "config"))).toBe(false);
     const help = await f.invoke("cli/index.ts", "help");
     for (const command of ["key", "keys", "revoke-key"]) {

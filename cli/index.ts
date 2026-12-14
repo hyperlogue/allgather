@@ -12,7 +12,7 @@ import {
 import { PROJECT_ICON_MAX_BYTES } from "../shared/project-icon.ts";
 import { parse } from "./args.ts";
 import { Client } from "./client.ts";
-import { docCreateHelp, docGuide } from "./doc-guide.ts";
+import { docCreateHelp, docGuide, reviewReplyGuide } from "./doc-guide.ts";
 import { validateDocOptions } from "./doc-options.ts";
 import { login } from "./login.ts";
 import { currentOperator } from "./operator.ts";
@@ -41,6 +41,7 @@ const libraryGuide = [
   "Author an HTML page → allgather doc guide html",
   "Collect choices on a page → allgather doc guide page-utility",
   "Publish a revision or respond to feedback → allgather doc guide",
+  reviewReplyGuide,
 ];
 const taskGuide = [
   "Find work → allgather task ready --unassigned or allgather task search QUERY",

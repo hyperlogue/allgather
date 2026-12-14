@@ -36,6 +36,9 @@ Other options
   For an editable Page, run allgather doc create --kind page --title Review.
   For authoring help, run allgather doc guide html (or use files or diff).`;
 
+export const reviewReplyGuide =
+  "When updating an Allgather document to address the owner's review comments, reply briefly in each relevant thread. No separate approval is needed for those replies unless the owner says otherwise.";
+
 const workflow = `Allgather Library workflow
 For a prepared upload, run allgather doc create --help.
 Create and publish: allgather doc create --kind files --root ./prepared --title Review
@@ -44,7 +47,13 @@ Update: allgather doc publish ID --root ./prepared --expected-seq N --key KEY
 Owner review: add --request-review to create or publish whenever the owner should review or approve that version. It assigns the owner a review task; --summary becomes its body. With docs:notify, the publishing agent session watches the returned review task for status changes and comments; Tower pushes each update when it can reach the session. Read them with task updates ID and acknowledge with task ack-update ID --update-id UPDATE_ID.
 Inspect: doc show ID; doc versions ID; doc files ID --version N
 Read: doc source ID --path FILE --version N; doc download ID --path FILE
-Review: doc comments ID; doc thread-add ID --body TEXT; doc comment THREAD --body TEXT
+
+Respond to review feedback
+${reviewReplyGuide}
+Read the full discussion with allgather doc comments ID --all. Check for prior replies.
+Reply with allgather doc comment THREAD --body TEXT. Aim for one sentence that answers the question, explains a decision, or flags what remains open. Avoid repeating the revised content. If the fix is clear, "Fixed in v4." is enough.
+Use doc thread-add ID --body TEXT for a new topic.
+
 Target: --file PATH --version N --view source --line 2-4 --quote 'exact excerpt'
 Rendered: --file index.html --version N --view rendered --selector CSS [--route QUERY_OR_HASH]
 Diff: --file PATH --version N --view diff --line 2-4 --quote TEXT --side old|new
@@ -58,7 +67,7 @@ Targeted replies to the latest version move the anchor atomically; historical re
 Create a shared Page with allgather doc create --kind page --title TITLE. Read its blocks with doc page ID.
 Use doc page-edit ID --revision N --input FILE --key KEY to apply one batch. Take a snapshot with doc snapshot ID --revision N [--label TEXT]. Link a review task to ID@N with task create --review-version ID@N.
 Browse tags with doc tags, doc list --tag plan, doc list --tag-prefix plan/20, and doc list --untagged. Set an assignment with doc tag ID --tag NAME. Add --remove to remove it.
-Submit discussion with doc submit ID --recipient SESSION [--recipient SESSION]. Use doc recipients ID to see who is ready. Posting a comment and reading the discussion leave it unsent.
+Replies appear in the document immediately. To also send a discussion to agent sessions, use doc submit ID --recipient SESSION [--recipient SESSION]. Use doc recipients ID to see who is ready.
 In the selected session, doc comments ID --batch BATCH prints its delivery. It acknowledges after output and image saves succeed. --no-ack keeps that receipt pending. --all reads document history.
 Register a background watch with doc watch ID --session SESSION --operator-kind agent [--timeout SECONDS]. Different sessions can watch simultaneously. A new watch supersedes an earlier watch by the same session.
 Without a session, doc watch ID [--name NAME] waits as this client and its process ID, or as NAME across re-runs, and appears in doc recipients ID while it runs. --name takes 1 to 64 letters, digits, dots, underscores or hyphens.

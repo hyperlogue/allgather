@@ -630,28 +630,31 @@ html.dark .r3-ref {
 
 /* Arms share the body's bob and tilt; only the antenna and eyes move separately.
    SVG transforms use the icon's 24-unit viewBox, so motion scales with UI size. */
-.r3-agent-robot {
+[data-agent-working] .doc-agent-robot {
   overflow: visible;
+  color: var(--agent);
 }
-.r3-agent-bob {
-  animation: r3-agent-bob 2.4s ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+  [data-agent-working] .doc-agent-bob {
+    animation: doc-agent-bob 2.4s ease-in-out infinite;
+  }
+  [data-agent-working] .doc-agent-tilt {
+    transform-origin: 12px 13px;
+    animation: doc-agent-tilt 4.8s ease-in-out infinite;
+  }
+  [data-agent-working] .doc-agent-antenna {
+    transform-origin: 12px 6px;
+    animation: doc-agent-antenna 4.8s ease-in-out infinite;
+  }
+  [data-agent-working] .doc-agent-glance {
+    animation: doc-agent-glance 4.8s ease-in-out infinite;
+  }
+  [data-agent-working] .doc-agent-blink {
+    transform-origin: 12px 12px;
+    animation: doc-agent-blink 4.8s linear infinite;
+  }
 }
-.r3-agent-tilt {
-  transform-origin: 12px 13px;
-  animation: r3-agent-tilt 4.8s ease-in-out infinite;
-}
-.r3-agent-antenna {
-  transform-origin: 12px 6px;
-  animation: r3-agent-antenna 4.8s ease-in-out infinite;
-}
-.r3-agent-glance {
-  animation: r3-agent-glance 4.8s ease-in-out infinite;
-}
-.r3-agent-blink {
-  transform-origin: 12px 12px;
-  animation: r3-agent-blink 4.8s linear infinite;
-}
-@keyframes r3-agent-bob {
+@keyframes doc-agent-bob {
   0%,
   100% {
     transform: translateY(0);
@@ -660,7 +663,7 @@ html.dark .r3-ref {
     transform: translateY(-1.54px);
   }
 }
-@keyframes r3-agent-tilt {
+@keyframes doc-agent-tilt {
   0%,
   48%,
   100% {
@@ -675,7 +678,7 @@ html.dark .r3-ref {
     transform: rotate(-4.2deg);
   }
 }
-@keyframes r3-agent-antenna {
+@keyframes doc-agent-antenna {
   0%,
   12%,
   52%,
@@ -701,7 +704,7 @@ html.dark .r3-ref {
     transform: rotate(3.5deg);
   }
 }
-@keyframes r3-agent-glance {
+@keyframes doc-agent-glance {
   0%,
   12%,
   88%,
@@ -717,7 +720,7 @@ html.dark .r3-ref {
     transform: translateX(-0.595px);
   }
 }
-@keyframes r3-agent-blink {
+@keyframes doc-agent-blink {
   0%,
   45%,
   49%,
@@ -726,11 +729,6 @@ html.dark .r3-ref {
   }
   47% {
     transform: scaleY(0.384);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .r3-agent-robot * {
-    animation: none;
   }
 }
 

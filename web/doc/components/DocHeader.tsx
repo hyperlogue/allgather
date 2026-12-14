@@ -415,15 +415,6 @@ export function DocHeader({
   });
   const error = edit.error ?? restore.error;
   const latest = detail.versions.at(-1);
-  const workingThreads = detail.threads.filter((thread) => thread.claim);
-  const workingAgents = [...new Set(workingThreads.map((thread) => thread.claim!.sessionId))];
-  const workingDescription = `${t("header.onThreadPlural", { agents: t("header.workingAgent", { count: workingAgents.length }), count: workingThreads.length })}\n${workingAgents
-    .map(
-      (id) =>
-        (detail.agentLabels && Object.hasOwn(detail.agentLabels, id) && detail.agentLabels[id]) ||
-        id,
-    )
-    .join(", ")}`;
   const pageHistory = detail.kind === "page" && onSelectVersion && (!mobile || detailsOpen) && (
     <label className="flex items-center gap-1 px-2 text-xs max-md:flex-col max-md:items-stretch max-md:px-0">
       {t("version.history")}
@@ -512,31 +503,6 @@ export function DocHeader({
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
           <DocSendComments detail={detail} visible={!discussionVisible} />
-          {workingThreads.length > 0 && (
-            <span
-              role="img"
-              aria-label={workingDescription}
-              title={workingDescription}
-              data-agent-working
-              className="mr-2 flex size-7 shrink-0 items-center justify-center text-(--agent)"
-            >
-              <StrokeIcon className="r3-agent-robot size-4">
-                <g className="r3-agent-bob">
-                  <g className="r3-agent-tilt">
-                    <path d="M3 11v6M21 11v6" />
-                    <path className="r3-agent-antenna" d="M12 3v3M9 3h3" />
-                    <rect x="6" y="6" width="12" height="14" rx="3" />
-                    <g className="r3-agent-glance">
-                      <g className="r3-agent-blink">
-                        <path d="M9 11v2M15 11v2" />
-                      </g>
-                    </g>
-                    <path d="M10 16h4" />
-                  </g>
-                </g>
-              </StrokeIcon>
-            </span>
-          )}
           <DocDiscussionToggle
             disabled={discussionLocked}
             docId={detail.id}
@@ -546,7 +512,7 @@ export function DocHeader({
           />
         </div>
       )}
-      <DocAgentsButton delivery={detail.delivery} />
+      <DocAgentsButton detail={detail} />
       {onToggleCommenting && (!mobile || detail.state === "active") && (
         <Button
           disabled={commentingLocked}

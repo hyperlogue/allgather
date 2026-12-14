@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { DocDelivery } from "../../../shared/doc-delivery.ts";
+import type { DocDetail } from "../../../shared/docs.ts";
 import { call } from "../../api.ts";
 import { useLive } from "../../live.ts";
 import { copyText } from "../clipboard.ts";
@@ -146,11 +146,22 @@ export function SendIcon({ className = "size-4" }: { className?: string }) {
   );
 }
 
-function AgentIcon({ className = "size-4" }: { className?: string }) {
+function AgentIcon() {
   return (
-    <StrokeIcon className={className}>
-      <rect x="3" y="7" width="18" height="13" rx="3" />
-      <path d="M12 7V3m-2 0h4M8 12v2m8-2v2m-6 3h4" />
+    <StrokeIcon className="doc-agent-robot size-4">
+      <g className="doc-agent-bob">
+        <g className="doc-agent-tilt">
+          <path d="M3 11v6M21 11v6" />
+          <path className="doc-agent-antenna" d="M12 3v3M9 3h3" />
+          <rect x="6" y="6" width="12" height="14" rx="3" />
+          <g className="doc-agent-glance">
+            <g className="doc-agent-blink">
+              <path d="M9 11v2M15 11v2" />
+            </g>
+          </g>
+          <path d="M10 16h4" />
+        </g>
+      </g>
     </StrokeIcon>
   );
 }
@@ -184,7 +195,11 @@ function Disclosure({
   );
 }
 
-export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null }) {
+export function DocAgentsButton({
+  detail: { delivery, threads, agentLabels },
+}: {
+  detail: Pick<DocDetail, "delivery" | "threads" | "agentLabels">;
+}) {
   const { t } = useTranslation();
   const { open, setOpen, agents, target, select, options, doc } = useDocAgents();
   const trigger = useRef<HTMLButtonElement>(null),
@@ -194,6 +209,19 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
   usePopoverFocus(open, panel, trigger);
   useEscape(open, () => setOpen(false));
   const { copied, flash } = useCopyFlash();
+  const claims = threads.flatMap(({ claim }) => (claim ? [claim.sessionId] : []));
+  const workingAgents = [...new Set(claims)];
+  const summary = claims.length
+    ? t("header.onThreadPlural", {
+        agents: t("header.workingAgent", { count: workingAgents.length }),
+        count: claims.length,
+      })
+    : null;
+  const names = workingAgents
+    .map((id) => (agentLabels && Object.hasOwn(agentLabels, id) && agentLabels[id]) || id)
+    .join(", ");
+  const description = summary ? `${summary}\n${names}` : undefined;
+  const label = t("agents.agents");
   const command = `allgather doc watch ${doc}`;
   const visible = agents.filter((a) =>
     [a.label, a.session_id].some((text) =>
@@ -219,8 +247,10 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
     <>
       <HeaderIconButton
         ref={trigger}
-        aria-label={t("agents.agents")}
-        title={t("agents.agents")}
+        aria-label={label}
+        aria-description={description}
+        title={description ? `${label}\n${description}` : label}
+        data-agent-working={summary ? true : undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
@@ -239,7 +269,7 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
             ref={panel}
             role="dialog"
             id={id}
-            aria-label={t("agents.agents")}
+            aria-label={label}
             onKeyDown={moveFocus}
             className="absolute top-full right-2 z-50 mt-1 max-h-[75dvh] w-[22rem] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg [scrollbar-width:thin] border border-(--border-control) bg-(--bg-overlay) text-(--text) r3-popover"
           >
@@ -259,6 +289,12 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
                   className="h-10 min-w-0 flex-1 bg-transparent text-xs text-(--text) outline-none placeholder:text-(--text-faint) max-md:text-md"
                 />
               </label>
+            )}
+            {summary && (
+              <p className="border-b border-(--border) px-3 py-2 text-xs text-(--agent)">
+                {summary}
+                <span className="block break-all text-(--text-secondary)">{names}</span>
+              </p>
             )}
             <section className="p-1.5">
               <h2 className="px-2 pt-1 pb-1.5 text-2xs font-semibold tracking-wide text-(--text-faint) uppercase">
@@ -289,7 +325,7 @@ export function DocAgentsButton({ delivery }: { delivery?: DocDelivery | null })
                         onClick={() => select(a.session_id)}
                       >
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-(--radius-control) bg-(--agent-surface) text-(--agent)">
-                          <AgentIcon className="size-4" />
+                          <AgentIcon />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate text-xs font-medium text-(--text)">

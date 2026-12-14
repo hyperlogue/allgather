@@ -54,7 +54,7 @@ function sharedEvents(url: string, handlers: LiveEventHandlers): () => void {
           else candidate.signal.addEventListener("abort", () => resolve(), { once: true });
         });
         close();
-        if (connected && !stopped) broadcast("error");
+        connected = false;
       })
       .catch(() => {
         if (!candidate.signal.aborted && !stopped)

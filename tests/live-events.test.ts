@@ -165,14 +165,24 @@ test("tabs share one live event connection elected through a lock", async () => 
     await settle();
     expect(FakeEventSource.all[1]?.closed).toBe(true);
     expect(FakeEventSource.all).toHaveLength(2);
-    expect(second.seen.at(-1)).toBe("error");
-    expect(late.seen.at(-1)).toBe("error");
+    expect(second.seen).not.toContain("error");
+    expect(late.seen).not.toContain("error");
 
     doc.visibilityState = "visible";
     doc.dispatchEvent(new Event("visibilitychange"));
     await settle();
     expect(FakeEventSource.all).toHaveLength(3);
     expect(FakeEventSource.all.filter((source) => !source.closed)).toHaveLength(1);
+    const resumed = FakeEventSource.all[2];
+    resumed?.dispatchEvent(new Event("ready"));
+    await settle();
+    for (const tab of [second, late]) expect(tab.seen.slice(-2)).toEqual(["ready", "ready"]);
+    resumed?.onerror?.();
+    await settle();
+    for (const tab of [second, late]) expect(tab.seen.at(-1)).toBe("error");
+    resumed?.dispatchEvent(new Event("ready"));
+    await settle();
+    for (const tab of [second, late]) expect(tab.seen.slice(-2)).toEqual(["error", "ready"]);
 
     second.stop();
     late.stop();

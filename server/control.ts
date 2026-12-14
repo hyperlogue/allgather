@@ -111,18 +111,20 @@ export function startLocalControl(
           settings,
           gateways: gatewayStatus(),
         });
-      if (stopping) return new Response("Server is stopping", { status: 409 });
       try {
         if (path === "/stop" && request.method === "POST") {
-          stopping = true;
-          setTimeout(() => {
-            void shutdown().catch((error) => {
-              console.error(error);
-              process.exitCode = 1;
-            });
-          }, 0);
+          if (!stopping) {
+            stopping = true;
+            setTimeout(() => {
+              void shutdown().catch((error) => {
+                console.error(error);
+                process.exitCode = 1;
+              });
+            }, 0);
+          }
           return Response.json({ state: "stopping", instance });
         }
+        if (stopping) return new Response("Server is stopping", { status: 409 });
         return await handle(request);
       } catch (error) {
         return new Response(error instanceof Error ? error.message : "Local control failed", {

@@ -12,7 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { baseUrl } from "../cli/client.ts";
 import { fixtureRegisterPasskey } from "../scripts/fixture-passkey.ts";
-import { controlRequest, type ServerStatus, serverStatus } from "../server/control.ts";
+import { config } from "../server/config.ts";
+import {
+  controlRequest,
+  type ServerStatus,
+  serverStatus,
+  startLocalControl,
+} from "../server/control.ts";
 
 function fixture(overrides: Record<string, string | undefined> = {}) {
   const root = mkdtempSync(join(tmpdir(), "allgather-lifecycle-")),
@@ -126,6 +132,35 @@ test("client guide is offline and hostname login normalization is explicit", asy
     for (const command of ["server", "auth", "backup", "restore"])
       expect((await f.invoke("cli/index.ts", command)).stderr).toContain("allgather-server");
   } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent stop requests acknowledge the same shutdown and reject other actions", async () => {
+  const f = fixture();
+  mkdirSync(f.state);
+  const shutdown = Promise.withResolvers<void>();
+  let shutdowns = 0;
+  const control = startLocalControl(
+    config({}, {}, f.env),
+    async () => new Response("unexpected action"),
+    async () => {
+      shutdowns++;
+      shutdown.resolve();
+    },
+  );
+  try {
+    const { instance } = await serverStatus(f.state);
+    const stop = async () => (await controlRequest(f.state, "stop", {}, instance)).json();
+    const stopping = { state: "stopping", instance };
+    expect(await Promise.all([stop(), stop()])).toEqual([stopping, stopping]);
+    await shutdown.promise;
+    await expect(controlRequest(f.state, "auth/reset", {}, instance)).rejects.toThrow(
+      "Server is stopping",
+    );
+    expect(shutdowns).toBe(1);
+  } finally {
+    await control.close();
     rmSync(f.root, { recursive: true, force: true });
   }
 });

@@ -334,6 +334,9 @@ export class Sessions {
           UNION SELECT sm.session_id FROM session_members sm WHERE EXISTS(SELECT 1 FROM audit_operations o JOIN audit_events c ON c.operation_id=o.id WHERE o.session_id=sm.member_id AND c.project_id IN scope))`,
         JSON.stringify(projects),
       );
+    else if (!task)
+      filter(`s.id NOT IN (SELECT sm.session_id FROM session_projects sp JOIN session_members sm ON sm.member_id=sp.session_id
+        JOIN projects p ON p.id=sp.project_id GROUP BY sm.session_id HAVING COUNT(p.archived_at)=COUNT(*))`);
     if (task)
       filter(
         `s.id IN (SELECT sm.session_id FROM relations r JOIN session_members sm ON sm.member_id=r.source_id WHERE r.target_id=?

@@ -9,7 +9,11 @@ export const permissions = {
   "tasks:read": permission("Tasks", "Read tasks and comments", true),
   "tasks:write": permission("Tasks", "Create and update tasks, comments, blockers and links", true),
   "projects:read": permission("Projects", "Read projects", true),
-  "projects:write": permission("Projects", "Create projects and change their settings"),
+  "projects:write": permission("Projects", "Create, edit, archive and restore projects"),
+  "projects:delete": permission(
+    "Unrecoverable operations",
+    "Permanently delete projects and their work",
+  ),
   "repositories:read": permission(
     "Repositories",
     "Read repository settings and project mappings",

@@ -67,12 +67,15 @@ export class History {
     }
     return aliases;
   }
-  repositories(projects: string[] | null = null) {
-    const scope = this.w.projectScopeSql("pr.project_id", projects);
+  repositories(projects: string[] | null | "all" = null) {
+    const scope = this.w.projectScopeSql("pr.project_id", projects === "all" ? null : projects);
     return this.w
       .all<{ id: string }>(
-        `SELECT id FROM repositories WHERE (? IS NULL OR EXISTS(SELECT 1 FROM project_repositories pr WHERE pr.repository_id=repositories.id AND ${scope.sql})) ORDER BY name,id`,
-        scope.args[0],
+        projects === "all"
+          ? "SELECT id FROM repositories ORDER BY name,id"
+          : `SELECT id FROM repositories WHERE
+          ${projects ? "" : "NOT EXISTS(SELECT 1 FROM project_repositories WHERE repository_id=repositories.id) OR "}
+          EXISTS(SELECT 1 FROM project_repositories pr WHERE pr.repository_id=repositories.id AND ${scope.sql}) ORDER BY name,id`,
         ...scope.args,
       )
       .filter(({ id }) => this.w.access.repository(id))
@@ -166,6 +169,10 @@ export class History {
     ];
     let match = projects ? ` AND ${RepositoryProjects.commitFilter}` : "";
     if (projects) args.push(JSON.stringify(projects));
+    else if (!a.repository_id)
+      match += ` AND (NOT EXISTS(SELECT 1 FROM project_repositories WHERE repository_id=c.repository_id)
+        OR EXISTS(SELECT 1 FROM project_repositories pr JOIN projects p ON p.id=pr.project_id
+          WHERE pr.repository_id=c.repository_id AND p.archived_at IS NULL))`;
     if (a.query) {
       const terms = String(a.query).trim().split(/\s+/).filter(Boolean).slice(0, 16);
       if (terms.length) {
@@ -345,7 +352,7 @@ export class History {
   }
   write(name: Operation, a: Input): unknown {
     if (name === "repositories_create") {
-      const project = this.w.project(String(a.project_id)),
+      const project = this.w.activeProject(String(a.project_id)),
         url = remoteUrl(String(a.upstream_url), this.w.options.allowLocalGit),
         same = this.findUpstream(url);
       if (same) {
@@ -389,7 +396,7 @@ export class History {
     }
     const r = this.repository(String(a.repository_id));
     if (name === "repositories_attach") {
-      const project = this.w.project(String(a.project_id));
+      const project = this.w.activeProject(String(a.project_id));
       if (a.remove && a.path_prefixes !== undefined)
         throw new AppError("invalid_input", "Do not set paths when removing a repository link");
       if (a.remove)
@@ -402,7 +409,7 @@ export class History {
       return this.repository(r.id);
     }
     if (name === "repositories_set_paths") {
-      const project = this.w.project(String(a.project_id));
+      const project = this.w.activeProject(String(a.project_id));
       this.projects.setPaths(
         r.id,
         project.id,

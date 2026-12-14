@@ -72,7 +72,7 @@ export class Audit {
       "CREATE TEMP TRIGGER IF NOT EXISTS comments_immutable_update BEFORE UPDATE ON main.task_comments BEGIN SELECT RAISE(ABORT,'Task comments are append-only'); END",
     );
     db.exec(
-      "CREATE TEMP TRIGGER IF NOT EXISTS comments_immutable_delete BEFORE DELETE ON main.task_comments BEGIN SELECT RAISE(ABORT,'Task comments are append-only'); END",
+      "CREATE TEMP TRIGGER IF NOT EXISTS comments_immutable_delete BEFORE DELETE ON main.task_comments WHEN NOT EXISTS (SELECT 1 FROM temp.operator_write_context c JOIN audit_operations a ON a.id=c.operation_id WHERE a.operation='projects_delete') BEGIN SELECT RAISE(ABORT,'Task comments are append-only'); END",
     );
   }
   private install(table: string) {

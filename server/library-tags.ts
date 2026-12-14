@@ -57,7 +57,7 @@ export class LibraryTags {
     const rows = this.db
       .query<{ id: string; project_id: string | null; name: string }, [string | null, string]>(
         `SELECT a.id,a.project_id,t.name FROM docs a JOIN document_tags d ON d.document_id=a.id JOIN library_tags t ON t.id=d.tag_id
-      WHERE a.state='active' AND (?1 IS NULL OR a.project_id IN (SELECT value FROM json_each(?1))) AND instr(t.normalized_name,?2)=1 ORDER BY t.normalized_name`,
+      WHERE a.state='active' AND ((?1 IS NULL AND (a.project_id IS NULL OR a.project_id NOT IN (SELECT id FROM projects WHERE archived_at IS NOT NULL))) OR a.project_id IN (SELECT value FROM json_each(?1))) AND instr(t.normalized_name,?2)=1 ORDER BY t.normalized_name`,
       )
       .all(projects ? JSON.stringify(projects) : null, prefix);
     for (const row of rows) {

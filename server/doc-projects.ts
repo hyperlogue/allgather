@@ -11,7 +11,7 @@ export class DocProjects {
   list(): DocProject[] {
     return this.db
       .query<DocProject, []>(
-        "SELECT id,name,NULL AS remoteUrl,created_at AS createdAt FROM projects ORDER BY name,id",
+        "SELECT id,name,NULL AS remoteUrl,created_at AS createdAt FROM projects WHERE archived_at IS NULL ORDER BY name,id",
       )
       .all();
   }
@@ -19,9 +19,7 @@ export class DocProjects {
   resolve(body: Record<string, unknown>): string | null {
     if ("projectId" in body) {
       const id = optionalText(body.projectId, "projectId", 160);
-      if (id !== null && !this.db.query("SELECT 1 FROM projects WHERE id=?").get(id))
-        throw new DocError("Project not found", 404);
-      return id;
+      return id === null ? null : this.active(id);
     }
     const remote = normalizeGitRemote(body.remoteUrl);
     if (!remote) return null;
@@ -41,6 +39,17 @@ export class DocProjects {
           .map((row) => row.project_id),
       ),
     ];
-    return projects.length === 1 ? projects[0] : null;
+    return projects.length === 1 ? this.active(projects[0]) : null;
+  }
+
+  private active(id: string) {
+    const project = this.db
+      .query<{ archived_at: string | null }, [string]>(
+        "SELECT archived_at FROM projects WHERE id=?",
+      )
+      .get(id);
+    if (!project) throw new DocError("Project not found", 404);
+    if (project.archived_at) throw new DocError("Restore the archived project first", 409);
+    return id;
   }
 }

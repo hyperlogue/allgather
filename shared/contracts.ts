@@ -136,7 +136,17 @@ export interface EpicProgress {
   percent_done: number;
   can_resolve: boolean;
 }
+export interface ProjectDeletePreview {
+  external_blockers: number;
+  preview_token: string;
+  tasks: number;
+  documents: number;
+  sessions: number;
+  repositories: number;
+  links: number;
+}
 export interface Project {
+  archived_at: string | null;
   is_fallback: boolean;
   icon: ProjectIconInfo | null;
   id: string;
@@ -1045,7 +1055,34 @@ export const operations = {
     "Record an explicit reconciliation of unknown command acceptance. Does not resend.",
     true,
   ),
-  projects_list: spec(z.object({}), "projects:read", "List projects."),
+  projects_list: spec(
+    z.object({ state: z.enum(["active", "archived", "all"]).default("active") }),
+    "projects:read",
+    "List projects, active by default.",
+  ),
+  projects_archive: spec(
+    z.object({ ...revision, project_id: id }),
+    "projects:write",
+    "Archive a project and hide its work from default lists.",
+    true,
+  ),
+  projects_restore: spec(
+    z.object({ ...revision, project_id: id }),
+    "projects:write",
+    "Restore an archived project.",
+    true,
+  ),
+  projects_delete_preview: spec(
+    z.object({ project_id: id }),
+    "projects:delete",
+    "Count the work and links affected by deleting a project.",
+  ),
+  projects_delete: spec(
+    z.object({ ...revision, project_id: id, confirm_slug: id, preview_token: id }),
+    "projects:delete",
+    "Permanently delete a project and its work after reviewing the deletion preview.",
+    true,
+  ),
   projects_get: spec(z.object({ project_id: id }), "projects:read", "Read a project."),
   projects_create: spec(
     z.object({

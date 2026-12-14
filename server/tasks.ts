@@ -180,7 +180,7 @@ export class Tasks {
       projectId ??= version.project_id ?? undefined;
       labels = [...new Set([...(labels ?? []), "review"])].sort();
     }
-    const project = projectId ? this.w.project(projectId) : this.w.fallbackProject();
+    const project = projectId ? this.w.activeProject(projectId) : this.w.fallbackProject();
     this.w.access.require(this.w.access.project(project.id));
     const sequence = this.w.one<{ task_sequence: number }>(
         "UPDATE projects SET task_sequence=task_sequence+1 WHERE id=? RETURNING task_sequence",
@@ -210,7 +210,7 @@ export class Tasks {
     return this.get(id);
   }
   private move(t: Task, projectId: string) {
-    const project = this.w.project(projectId);
+    const project = this.w.activeProject(projectId);
     if (project.id === t.project_id) return;
     const ids = [t.id, ...this.descendants(t.id)];
     for (const id of ids) this.raw(id);

@@ -392,6 +392,10 @@ export class DocStore {
     if (filter.projectIds) {
       clauses.push("project_id IN (SELECT value FROM json_each(?))");
       args.push(JSON.stringify(filter.projectIds));
+    } else if (filter.projectId === undefined) {
+      clauses.push(
+        "(project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE archived_at IS NOT NULL))",
+      );
     }
     for (const [key, value] of Object.entries(filter.meta ?? {})) {
       clauses.push("EXISTS (SELECT 1 FROM json_each(meta_json) WHERE key = ? AND value = ?)");

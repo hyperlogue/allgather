@@ -230,8 +230,8 @@ export class Access {
       return (
         (
           this.db
-            .query("SELECT id FROM projects WHERE id=? OR name=?")
-            .get(a.project_id, a.project_id) as { id: string } | null
+            .query("SELECT id FROM projects WHERE id=?1 OR name=?1 ORDER BY id=?1 DESC LIMIT 1")
+            .get(a.project_id) as { id: string } | null
         )?.id ?? a.project_id
       );
     if (typeof a.task_id === "string")
@@ -271,10 +271,12 @@ export class Access {
       this.require(this.project(null));
     if (name === "projects_create") this.require(this.grants!.project_ids === "*");
     if (name === "machines_create") this.require(this.grants!.machine_ids === "*");
-    if (name !== "docs_create" && typeof a.project_id === "string") {
+    if (name === "projects_delete" || name === "projects_delete_preview") {
+      this.require(this.global());
+    } else if (name !== "docs_create" && typeof a.project_id === "string") {
       const p = this.db
-        .query("SELECT id FROM projects WHERE id=? OR name=?")
-        .get(a.project_id, a.project_id) as { id: string } | null;
+        .query("SELECT id FROM projects WHERE id=?1 OR name=?1 ORDER BY id=?1 DESC LIMIT 1")
+        .get(a.project_id) as { id: string } | null;
       this.require(!!p && this.project(p.id));
     }
     if (typeof a.machine_id === "string") this.require(this.machine(a.machine_id));

@@ -47,6 +47,7 @@ const operationDomains: readonly (readonly [RegExp, readonly LiveDomain[]])[] = 
   [/^roles_/, ["roles"]],
   [/^(machines|checkouts)_/, ["machines"]],
   [/^projects_/, ["projects"]],
+  [/^projects_(archive|restore|delete)$/, ["tasks", "docs", "sessions", "repositories"]],
   [/^repositories_/, ["repositories", "storage"]],
   [/^links_/, ["tasks", "sessions", "docs"]],
 ];

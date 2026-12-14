@@ -18,7 +18,7 @@ interface FileRow {
   harness: string;
   path: string;
   generation: number;
-  session_id: string;
+  session_id: string | null;
   native_session_id: string;
   kind: TranscriptFileKind;
   length: number;
@@ -119,7 +119,23 @@ export class TranscriptMirror {
         : this.append(u, identity, current);
     });
   }
+  async cleanDeletedFiles() {
+    const rows = this.w.all<FileRow>(
+      "SELECT * FROM transcript_files WHERE cleanup_pending=1 AND deleted_at IS NOT NULL",
+    );
+    if (!rows.length) return;
+    this.w.transcriptIndex?.forget(rows.map((row) => row.id));
+    for (const row of rows) {
+      await this.exclusive(`${row.machine_id}\0${row.harness}\0${row.path}`, async () => {
+        await rm(this.locate(row), { force: true });
+        this.w.run("UPDATE transcript_files SET cleanup_pending=0,length=0 WHERE id=?", row.id);
+      });
+    }
+  }
   start() {
+    void this.cleanDeletedFiles().catch((error) =>
+      console.error("Transcript cleanup failed", error),
+    );
     for (const row of this.w.all<FileRow>(
       "SELECT * FROM transcript_files WHERE deleted_at IS NULL AND length>0",
     )) {

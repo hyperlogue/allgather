@@ -49,7 +49,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 66;
+export const SCHEMA_VERSION = 67;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -490,6 +490,47 @@ function initializeDatabase(db: Database, path: string) {
         db.exec(`DELETE FROM doc_uploads WHERE EXISTS (SELECT 1 FROM doc_version_files f
           WHERE f.doc_id = doc_uploads.doc_id AND doc_uploads.blob_hash IN (f.blob_hash, f.rendered_blob_hash))`);
       db.exec("PRAGMA user_version=66");
+    }).immediate();
+  if (version < 67)
+    db.transaction(() => {
+      if (hasTable("projects")) {
+        if (!db.query("SELECT 1 FROM pragma_table_info('projects') WHERE name='archived_at'").get())
+          db.exec(
+            "ALTER TABLE projects ADD COLUMN archived_at TEXT CHECK(archived_at IS NULL OR is_fallback=0)",
+          );
+        db.exec(`CREATE TABLE IF NOT EXISTS retired_task_sequences(slug TEXT PRIMARY KEY,last_sequence INTEGER NOT NULL);
+          CREATE TRIGGER IF NOT EXISTS preserve_task_sequence AFTER DELETE ON projects BEGIN
+            INSERT INTO retired_task_sequences VALUES(OLD.slug,OLD.task_sequence)
+            ON CONFLICT(slug) DO UPDATE SET last_sequence=MAX(last_sequence,excluded.last_sequence);
+          END;`);
+      }
+      if (hasTable("session_event_content"))
+        db.exec(`DROP TRIGGER IF EXISTS session_event_content_retained;
+          CREATE TRIGGER session_event_content_retained BEFORE DELETE ON session_event_content
+          WHEN EXISTS(SELECT 1 FROM session_events WHERE id=OLD.id)
+          BEGIN SELECT RAISE(ABORT,'Retain deleted event identity'); END;`);
+      if (
+        hasTable("transcript_files") &&
+        !db
+          .query("SELECT 1 FROM pragma_table_info('transcript_files') WHERE name='cleanup_pending'")
+          .get()
+      )
+        db.exec(`CREATE TABLE transcript_files_v67(id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machines(id),
+          harness TEXT NOT NULL, path TEXT NOT NULL, generation INTEGER NOT NULL,
+          session_id TEXT REFERENCES agent_sessions(id), native_session_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('log','state')), length INTEGER NOT NULL DEFAULT 0, sha256 TEXT,
+          source_mtime INTEGER, cwd TEXT, created_at TEXT NOT NULL, received_at TEXT NOT NULL, deleted_at TEXT,
+          content_sha256 TEXT,content_length INTEGER NOT NULL DEFAULT 0,cleanup_pending INTEGER NOT NULL DEFAULT 0,
+          CHECK(session_id IS NOT NULL OR deleted_at IS NOT NULL), UNIQUE(machine_id,harness,path,generation));
+          INSERT INTO transcript_files_v67 SELECT id,machine_id,harness,path,generation,session_id,native_session_id,kind,
+            length,sha256,source_mtime,cwd,created_at,received_at,deleted_at,content_sha256,content_length,0 FROM transcript_files;
+          DROP TABLE transcript_files;
+          ALTER TABLE transcript_files_v67 RENAME TO transcript_files;
+          CREATE INDEX transcript_files_session ON transcript_files(session_id);
+          CREATE INDEX transcript_files_native ON transcript_files(machine_id,harness,native_session_id);`);
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS pending_git_cache_deletions(repository_id TEXT PRIMARY KEY); PRAGMA user_version=67;",
+      );
     }).immediate();
   return db;
 }

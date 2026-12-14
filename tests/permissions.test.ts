@@ -51,6 +51,10 @@ test("doc contribution, project writes and repository settings do not share broa
       "doc_threads_delete",
       "projects_create",
       "projects_update",
+      "projects_archive",
+      "projects_restore",
+      "projects_delete_preview",
+      "projects_delete",
       "repositories_create",
       "repositories_update",
     ] as Operation[])
@@ -62,6 +66,7 @@ test("doc contribution, project writes and repository settings do not share broa
       "sessions:reconcile",
       "repositories:write",
       "repositories:sync",
+      "projects:delete",
     ])
       expect(mcpOperationScopes).not.toContain(scope);
     for (const scope of ["docs:notify", "docs:purge", "docs:manage"] as const) {
@@ -75,6 +80,10 @@ test("doc contribution, project writes and repository settings do not share broa
     expect(() => w.execute("docs_restore", {}, { ...principal, scopes: ["docs:purge"] })).toThrow(
       "Scope docs:manage",
     );
+    expect(permissions["projects:delete"].defaultAllowed).toBe(false);
+    expect(() =>
+      w.execute("projects_delete", {}, { ...principal, scopes: ["projects:write"] }),
+    ).toThrow("Scope projects:delete");
     expect(permissions["sessions:read"].defaultAllowed).toBe(true);
     expect(permissions["transcripts:read"].defaultAllowed).toBe(true);
     expect(permissions["docs:read"].defaultAllowed).toBe(true);

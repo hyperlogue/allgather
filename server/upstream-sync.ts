@@ -39,8 +39,12 @@ export class UpstreamSync {
     );
     this.wake();
   }
+  private revision(id: string) {
+    return this.w.one<{ revision: number }>("SELECT revision FROM repositories WHERE id=?", id)
+      ?.revision;
+  }
   wake() {
-    if (this.active && this.w.history.repository(this.active.id).revision !== this.active.revision)
+    if (this.active && this.revision(this.active.id) !== this.active.revision)
       this.active.controller.abort();
     if (this.closed || this.running || this.scheduled) return;
     this.scheduled = setTimeout(() => {
@@ -58,6 +62,16 @@ export class UpstreamSync {
     });
     return this.running;
   }
+  private async clearDeletedCaches() {
+    const removed = this.w.all<{ repository_id: string }>(
+      "SELECT repository_id FROM pending_git_cache_deletions WHERE repository_id NOT IN (SELECT id FROM repositories)",
+    );
+    for (const { repository_id } of removed) {
+      await this.git.clear(repository_id);
+      this.w.run("DELETE FROM pending_git_cache_deletions WHERE repository_id=?", repository_id);
+    }
+    if (removed.length) this.measuredAt = undefined;
+  }
   private async refresh() {
     const candidates = this.w.all<{ id: string }>(
       "SELECT id FROM repositories WHERE upstream_url IS NOT NULL AND (cleanup_requested=1 OR sync_requested=1 OR (?=1 AND sync_enabled=1 AND (next_sync_at IS NULL OR next_sync_at<=?))) ORDER BY COALESCE(next_sync_at,''),id",
@@ -66,6 +80,7 @@ export class UpstreamSync {
     );
     for (const { id } of candidates) {
       if (this.closed) break;
+      if (this.revision(id) === undefined) continue;
       let repo = this.w.history.repository(id);
       const next = () =>
         new Date(
@@ -96,7 +111,7 @@ export class UpstreamSync {
           this.w.run("UPDATE repositories SET cache_cleanup='error' WHERE id=?", id);
         }
       } catch (e) {
-        if (this.w.history.repository(id).revision !== repo.revision) continue;
+        if (this.revision(id) !== repo.revision) continue;
         if (e instanceof AppError && e.code === "filter_unsupported")
           this.w.run("UPDATE repositories SET actual_cache_mode='none' WHERE id=?", id);
         this.w.history.failSync(
@@ -109,6 +124,7 @@ export class UpstreamSync {
         this.active = undefined;
       }
     }
+    await this.clearDeletedCaches();
     const now = this.w.clock().getTime();
     // Task/session notifications wake the collector too. A dated storage sample
     // does not need a fresh recursive filesystem walk on every such notification.
@@ -124,7 +140,7 @@ export class UpstreamSync {
   }
   async measure() {
     const data = this.w.options.dataDir ?? dirname(this.git.root),
-      repositories = this.w.history.repositories(),
+      repositories = this.w.history.repositories("all"),
       cache_bytes_by_repo: Record<string, number> = {};
     for (const r of repositories) cache_bytes_by_repo[r.id] = await diskBytes(this.git.path(r.id));
     let free: number | null = null;

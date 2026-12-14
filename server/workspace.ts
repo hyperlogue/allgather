@@ -24,6 +24,7 @@ import { Docs } from "./docs.ts";
 import { Executions } from "./executions.ts";
 import { Graph } from "./graph.ts";
 import { History } from "./history.ts";
+import { deleteProject, finishProjectDeletion, projectDeletePreview } from "./project-deletion.ts";
 import { projectIcon, setProjectIcon } from "./project-icons.ts";
 import { availableProjectSlug } from "./project-slugs.ts";
 import { independentRead, type ReadPool } from "./read-pool.ts";
@@ -117,8 +118,7 @@ export class Workspace {
   }
   project(id: string) {
     const project = this.one<Project>(
-      "SELECT id,name,slug,body,revision,created_at,is_fallback FROM projects WHERE id=? OR name=?",
-      id,
+      "SELECT id,name,slug,body,revision,created_at,is_fallback,archived_at FROM projects WHERE id=?1 OR name=?1 ORDER BY id=?1 DESC LIMIT 1",
       id,
     );
     if (!project) throw new AppError("not_found", "Project not found", 404);
@@ -128,6 +128,12 @@ export class Workspace {
       is_fallback: !!project.is_fallback,
       icon: projectIcon(this.db, project.id),
     };
+  }
+  activeProject(id: string) {
+    const project = this.project(id);
+    if (project.archived_at)
+      throw new AppError("project_archived", "Restore the archived project first", 409);
+    return project;
   }
   fallbackProject() {
     const fallback = this.one<{ id: string }>("SELECT id FROM projects WHERE is_fallback=1");
@@ -160,10 +166,11 @@ export class Workspace {
     return ids && [...new Set(ids.map((id) => this.project(id).id))];
   }
   projectScopeSql(column: string, projects: string[] | null) {
-    const json = projects && JSON.stringify(projects);
+    if (!projects)
+      return { sql: `${column} IN (SELECT id FROM projects WHERE archived_at IS NULL)`, args: [] };
     return {
-      sql: `(? IS NULL OR ${column} IN (SELECT value FROM json_each(?)))`,
-      args: [json, json],
+      sql: `${column} IN (SELECT value FROM json_each(?))`,
+      args: [JSON.stringify(projects)],
     };
   }
   task(id: string): Task {
@@ -290,6 +297,12 @@ export class Workspace {
     if (name === "sessions_send") {
       const receipt = this.execute(name, input, principal) as { id: string; state: string };
       return receipt.state === "sending" ? this.messages.wait(receipt.id) : receipt;
+    }
+    if (name === "projects_delete") {
+      const deleted = this.execute(name, input, principal);
+      await this.mirror?.cleanDeletedFiles();
+      await this.docs?.collectBlobs();
+      return deleted;
     }
     if (name !== "session_assets_add") return this.execute(name, input, principal);
     if (!can(principal, operations[name].scope))
@@ -463,6 +476,8 @@ export class Workspace {
         const projectId =
           name === "docs_create" ? this.access.documentProject(a) : this.access.initialProject(a);
         if (name === "docs_create" && a.project_id !== undefined) a.project_id = projectId;
+        if (projectId && (name === "session_launch" || name === "sessions_declare"))
+          this.activeProject(projectId);
         const operator = this.identify(principal, a),
           auditId = uid("audit");
         this.writingOperator = operator;
@@ -498,9 +513,10 @@ export class Workspace {
             this.now(),
             details,
           );
-          this.ensureOperator(operator, projectId);
+          this.ensureOperator(operator, name.startsWith("projects_") ? null : projectId);
           const value = work(projectId);
-          if (name.startsWith("task")) this.taskWatches.changed(auditId);
+          if (name.startsWith("task") || name === "projects_delete")
+            this.taskWatches.changed(auditId);
           let final: unknown = value;
           if (
             value &&
@@ -550,6 +566,8 @@ export class Workspace {
         }
       })
       .immediate();
+    if (changed && name === "projects_delete")
+      finishProjectDeletion(this, (result as { audit_id: string }).audit_id);
     if (changed) this.onChange(...changed);
     return result;
   }
@@ -582,7 +600,10 @@ export class Workspace {
       return this.history.read(name, a, principal);
     if (name === "projects_list")
       return this.all<Project>(
-        "SELECT id,name,slug,body,revision,created_at,is_fallback FROM projects ORDER BY name,id",
+        `SELECT id,name,slug,body,revision,created_at,is_fallback,archived_at FROM projects
+         WHERE ?='all' OR (archived_at IS NULL)=(?='active') ORDER BY name,id`,
+        String(a.state),
+        String(a.state),
       )
         .filter((project) => this.access.project(project.id))
         .map((project) => ({
@@ -590,6 +611,8 @@ export class Workspace {
           is_fallback: !!project.is_fallback,
           icon: projectIcon(this.db, project.id),
         }));
+    if (name === "projects_delete_preview")
+      return projectDeletePreview(this, this.project(String(a.project_id)));
     if (name === "projects_get") return this.project(a.project_id as string);
     if (name.startsWith("roles_") || name.startsWith("sessions_"))
       return this.sessions.read(name, a, principal);
@@ -618,22 +641,52 @@ export class Workspace {
       if (this.one("SELECT 1 FROM projects WHERE slug=?", slug))
         throw new AppError("slug_conflict", "A project with this slug exists", 409);
       this.run(
-        "INSERT INTO projects(id,name,slug,description,body,created_at) VALUES(?,?,?,'',?,?)",
+        `INSERT INTO projects(id,name,slug,description,body,created_at,task_sequence)
+         VALUES(?,?,?,'',?,?,COALESCE((SELECT last_sequence FROM retired_task_sequences WHERE slug=?),0))`,
         id,
         a.name as string,
         slug,
         a.body as string,
         this.now(),
+        slug,
       );
       if (a.icon !== undefined) setProjectIcon(this.db, id, a.icon as ProjectIconUpload | null);
       this.graph.ensure(id, "project", id);
       this.setFallbackProject(id, a.is_fallback as boolean | undefined);
       return this.project(id);
     }
-    if (name === "projects_update") {
+    if (
+      name === "projects_update" ||
+      name === "projects_archive" ||
+      name === "projects_restore" ||
+      name === "projects_delete"
+    ) {
       const project = this.project(String(a.project_id));
       if (project.revision !== a.expected_revision)
         throw new AppError("revision_conflict", "Read the current project revision", 409);
+      if (name !== "projects_update") {
+        if (project.is_fallback)
+          throw new AppError("fallback_required", "Choose another fallback project first", 409);
+        if (name === "projects_delete") {
+          if (a.project_id !== project.id)
+            throw new AppError("invalid_input", "Use the project ID to delete a project");
+          return deleteProject(this, project, String(a.confirm_slug), String(a.preview_token));
+        }
+        const archive = name === "projects_archive";
+        if (archive !== !!project.archived_at)
+          this.run(
+            "UPDATE projects SET archived_at=?, revision=revision+1 WHERE id=?",
+            archive ? this.now() : null,
+            project.id,
+          );
+        return this.project(project.id);
+      }
+      if (project.archived_at)
+        throw new AppError(
+          "project_archived",
+          "Restore the archived project before editing it",
+          409,
+        );
       if (
         a.name &&
         this.one("SELECT 1 FROM projects WHERE name=? AND id!=?", String(a.name), project.id)

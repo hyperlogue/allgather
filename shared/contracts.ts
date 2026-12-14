@@ -719,9 +719,13 @@ export const operations = {
     "Read an opening, follow-up, or trash comment.",
   ),
   doc_comments_fetch: spec(
-    z.object({ doc_id: id, threads: z.array(id).max(100).optional() }),
+    z.object({
+      doc_id: id,
+      threads: z.array(id).max(100).optional(),
+      view: z.enum(["pending", "history"]).optional(),
+    }),
     "docs:read",
-    "Fetch undelivered discussion and its exact acknowledgment fingerprint. Does not mark it delivered.",
+    "Read pending discussion or its history. Agent reads show review activity without acknowledging delivery.",
   ),
   doc_threads_claim: spec(
     z.object({ ...key, thread_ids: z.array(id).min(1).max(100) }),

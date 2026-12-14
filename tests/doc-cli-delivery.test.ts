@@ -73,15 +73,9 @@ test("an agent acknowledges its batch only after successful output", async () =>
   let outputFails = true;
   const client = {
     operator: { operator_kind: "agent", session_id: "fixture" },
-    request: async () =>
-      Response.json({
-        text: "Pending review",
-        itemCount: 1,
-        attachments: [],
-        acknowledgment: { expectedFingerprint: "snapshot" },
-      }),
     call: async (name: string) => {
       calls.push(name);
+      if (name === "doc_comments_fetch") return { text: "History", attachments: [], itemCount: 1 };
       if (name === "docs_batch_fetch")
         return { text: "Pending review", attachments: [], itemCount: 1, batch_id: "fixture-batch" };
     },
@@ -102,7 +96,7 @@ test("an agent acknowledges its batch only after successful output", async () =>
     expect(calls).toEqual(["docs_batch_fetch", "docs_batch_fetch", "docs_batch_ack"]);
     calls.length = 0;
     await docCommand(client, ["doc", "comments", "doc"], { all: true });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["doc_comments_fetch"]);
   } finally {
     output.mockRestore();
     error.mockRestore();

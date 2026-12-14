@@ -1,5 +1,6 @@
 import { AppError, can, type Operation, operations, type Principal } from "../shared/contracts.ts";
 import type { DocDelivery } from "../shared/doc-delivery.ts";
+import { buildDocPrompt, commentAttachments } from "../shared/doc-prompt.ts";
 import { DocError } from "../shared/doc-validation.ts";
 import {
   type DocActor,
@@ -12,6 +13,7 @@ import { DocConversations } from "./doc-conversations.ts";
 import { renderDocDocument } from "./doc-document.ts";
 import { DocLifecycle } from "./doc-lifecycle.ts";
 import { DocNotifications } from "./doc-notifications.ts";
+import { DocReviewActivity } from "./doc-review-activity.ts";
 import { DocSearch } from "./doc-search.ts";
 import { type DocCommit, DocStore } from "./doc-store.ts";
 import { DocUsageStore } from "./doc-usage.ts";
@@ -41,6 +43,7 @@ export class Docs {
   readonly batches: DocumentBatches;
   readonly notifications: DocNotifications;
   readonly watches: DocWatches;
+  readonly reviewActivity: DocReviewActivity;
   constructor(
     private w: Workspace,
     readonly blobs: BlobStore,
@@ -69,6 +72,7 @@ export class Docs {
     this.batches = new DocumentBatches(w, this);
     this.notifications = new DocNotifications(w, this);
     this.watches = new DocWatches(w, this);
+    this.reviewActivity = new DocReviewActivity(w);
   }
   private workLinks(
     id: string,
@@ -137,6 +141,11 @@ export class Docs {
         : [];
       detail.openWork = this.workLinks(id, principal, "open");
       detail.originalWork = this.workLinks(id, principal, "original");
+    }
+    const reviews = this.reviewActivity.current(id, detail.threads);
+    if (reviews.length) {
+      detail.reviewActivity = reviews;
+      detail.working = true;
     }
     detail.agentLabels = this.store.sessionLabels(docAgentIds(detail));
     return detail;
@@ -369,7 +378,20 @@ export class Docs {
       }
       if (name === "docs_delete") this.previews.revokeDoc(String(a.doc_id));
       if (name === "docs_gc" && !(a.input as Input).dryRun) await this.collectBlobs();
-      if (applied) this.watches.changed(name, a, actor);
+      if (applied) {
+        if (name === "docs_trash" || name === "docs_keep_latest" || name === "docs_delete")
+          this.reviewActivity.clear(String(a.doc_id));
+        if (name === "doc_threads_release" && actor.sessionId)
+          this.reviewActivity.release(a.thread_ids as string[], actor.sessionId);
+        if (
+          name === "doc_threads_delete" ||
+          (name === "doc_threads_edit" && (a.input as Input).status === "resolved")
+        )
+          this.reviewActivity.release([String(a.thread_id)]);
+        if (name === "doc_comments_add" && actor.sessionId)
+          this.reviewActivity.release([String(a.thread_id)], actor.sessionId);
+        this.watches.changed(name, a, actor);
+      }
       const listenWarning =
         actor.sessionId && (name === "docs_listen" || (name === "docs_publish" && autoListen))
           ? this.notifications.pushWarning(actor.sessionId)
@@ -387,6 +409,17 @@ export class Docs {
         );
       throw e;
     }
+  }
+  discussion(id: string, history: boolean, only?: string[]) {
+    const result = history
+      ? { threads: this.conversations.list(id), comments: this.conversations.docComments(id) }
+      : this.conversations.snapshot(id, only);
+    return {
+      ...result,
+      text: buildDocPrompt(this.store.promptInfo(id), result.threads, !history, result.comments),
+      itemCount: result.threads.length + result.comments.length,
+      attachments: commentAttachments(result.threads, !history),
+    };
   }
   private read(name: Operation, a: Input, p: Principal): unknown {
     const id = String(a.doc_id);
@@ -427,8 +460,21 @@ export class Docs {
         Number(a.limit),
       );
     if (name === "doc_comments_get") return this.conversations.comment(String(a.comment_id));
-    if (name === "doc_comments_fetch")
-      return this.conversations.snapshot(id, a.threads as string[] | undefined);
+    if (name === "doc_comments_fetch") {
+      const only = a.threads as string[] | undefined;
+      const result = a.view
+        ? this.discussion(id, a.view === "history", only)
+        : this.conversations.snapshot(id, only);
+      const session = this.w.identify(p, a).session_id;
+      if (session && this.store.header(id).state === "active")
+        this.reviewActivity.fetched(
+          id,
+          session,
+          result.threads,
+          a.view === "history" ? [] : result.comments,
+        );
+      return result;
+    }
     if (name === "docs_recipients")
       return this.batches.recipients(id, a.version_seq as number | undefined);
     if (name === "docs_deliveries") return this.batches.status(id);
@@ -615,6 +661,7 @@ export class Docs {
     this.sweeper.unref();
   }
   stop() {
+    this.reviewActivity.clear();
     if (this.sweeper) clearInterval(this.sweeper);
     this.sweeper = undefined;
   }

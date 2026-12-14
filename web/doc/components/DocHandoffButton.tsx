@@ -196,9 +196,9 @@ function Disclosure({
 }
 
 export function DocAgentsButton({
-  detail: { delivery, threads, agentLabels },
+  detail: { delivery, threads, agentLabels, reviewActivity = [] },
 }: {
-  detail: Pick<DocDetail, "delivery" | "threads" | "agentLabels">;
+  detail: Pick<DocDetail, "delivery" | "threads" | "agentLabels" | "reviewActivity">;
 }) {
   const { t } = useTranslation();
   const { open, setOpen, agents, target, select, options, doc } = useDocAgents();
@@ -209,18 +209,25 @@ export function DocAgentsButton({
   usePopoverFocus(open, panel, trigger);
   useEscape(open, () => setOpen(false));
   const { copied, flash } = useCopyFlash();
-  const claims = threads.flatMap(({ claim }) => (claim ? [claim.sessionId] : []));
-  const workingAgents = [...new Set(claims)];
-  const summary = claims.length
-    ? t("header.onThreadPlural", {
-        agents: t("header.workingAgent", { count: workingAgents.length }),
-        count: claims.length,
-      })
-    : null;
-  const names = workingAgents
+  const workingAgents = new Set<string>();
+  const workingThreads = new Set<string>();
+  for (const { id, claim } of threads) {
+    if (!claim) continue;
+    workingAgents.add(claim.sessionId);
+    workingThreads.add(id);
+  }
+  for (const { sessionId, threadIds } of reviewActivity) {
+    workingAgents.add(sessionId);
+    for (const id of threadIds) workingThreads.add(id);
+  }
+  const working = t("header.workingAgent", { count: workingAgents.size });
+  const summary = workingThreads.size
+    ? t("header.onThreadPlural", { agents: working, count: workingThreads.size })
+    : working;
+  const names = [...workingAgents]
     .map((id) => (agentLabels && Object.hasOwn(agentLabels, id) && agentLabels[id]) || id)
     .join(", ");
-  const description = summary ? `${summary}\n${names}` : undefined;
+  const description = workingAgents.size ? `${summary}\n${names}` : undefined;
   const label = t("agents.agents");
   const command = `allgather doc watch ${doc}`;
   const visible = agents.filter((a) =>
@@ -250,7 +257,7 @@ export function DocAgentsButton({
         aria-label={label}
         aria-description={description}
         title={description ? `${label}\n${description}` : label}
-        data-agent-working={summary ? true : undefined}
+        data-agent-working={description ? true : undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}

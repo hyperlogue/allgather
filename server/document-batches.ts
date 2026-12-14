@@ -220,7 +220,10 @@ export class DocumentBatches {
       row.id,
       recipient,
     );
-    return { batch_id: row.id, ...JSON.parse(row.snapshot) };
+    const snapshot = JSON.parse(row.snapshot);
+    if (recipient && !isWatcherRecipient(recipient) && row.state !== "acknowledged")
+      this.docs.reviewActivity.fetched(id, recipient, snapshot.threads, snapshot.comments);
+    return { batch_id: row.id, ...snapshot };
   }
   ack(id: string, batch: string, recipient: string | null, p: Principal) {
     const row = this.own(id, batch, recipient, p);

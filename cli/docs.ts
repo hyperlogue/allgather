@@ -2,14 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { validatePublication } from "../server/publication.ts";
-import type { DocAttachment } from "../shared/attachments.ts";
 import { AppError, type Operation, operations } from "../shared/contracts.ts";
 import { buildDocPrompt, docThreadTargetLabel } from "../shared/doc-prompt.ts";
 import type {
   Doc,
   DocClaim,
   DocComment,
-  DocCommentAcknowledgment,
+  DocCommentRead,
   DocDetail,
   DocFile,
   DocLifecycleResponse,
@@ -364,16 +363,8 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     if (f.output) print({ saved: true, bytes });
     return;
   }
-  const fetchComments = async () =>
-    (await get(
-      `${base()}/comments/${f.all ? "history" : "pending"}${f.threads ? `?threads=${encodeURIComponent(String(f.threads))}` : ""}`,
-    )) as {
-      text: string;
-      acknowledgment?: DocCommentAcknowledgment;
-      attachments: DocAttachment[];
-      itemCount: number;
-    };
-  const deliverComments = async (result: Awaited<ReturnType<typeof fetchComments>>) => {
+  type Discussion = Required<DocCommentRead>;
+  const deliverComments = async (result: Discussion) => {
     const files: Record<string, string> = {};
     if (f["attachments-dir"]) {
       const saved = await downloadCommentImages(
@@ -392,9 +383,11 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     await writeOutput(`${output}\n`);
   };
   async function receiveBatch(batch?: string, watcher: Record<string, unknown> = {}) {
-    const result = await client.call<
-      Awaited<ReturnType<typeof fetchComments>> & { batch_id: string }
-    >("docs_batch_fetch", { doc_id: id, batch_id: batch, ...watcher });
+    const result = await client.call<Discussion & { batch_id: string }>("docs_batch_fetch", {
+      doc_id: id,
+      batch_id: batch,
+      ...watcher,
+    });
     await deliverComments(result);
     if (!f["no-ack"])
       await call("docs_batch_ack", { doc_id: id, batch_id: result.batch_id, ...watcher });
@@ -407,7 +400,12 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     return;
   }
   if (verb === "comments") {
-    await deliverComments(await fetchComments());
+    const result = await client.call<Discussion>("doc_comments_fetch", {
+      doc_id: id,
+      view: f.all ? "history" : "pending",
+      threads: text("threads")?.split(","),
+    });
+    await deliverComments(result);
     return;
   }
   if (verb === "watch") {

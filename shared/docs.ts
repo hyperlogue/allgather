@@ -317,6 +317,7 @@ export interface DocumentWorkLink {
   deleted: boolean;
 }
 export interface DocDetail extends Doc {
+  reviewActivity?: { sessionId: string; threadIds: string[] }[];
   pageRevisions?: { current: number; saved: number | null };
   delivery?: DocDelivery | null;
   ownerReviews?: { taskId: string; versionId: string }[];
@@ -338,6 +339,7 @@ export function docAgentIds(detail: DocDetail): string[] {
     ...new Set(
       [
         detail.createdBy.sessionId,
+        ...(detail.reviewActivity ?? []).map((review) => review.sessionId),
         ...detail.versions.map((version) => version.publishedBy.sessionId),
         ...detail.events.map((event) => event.actor.sessionId),
         ...detail.threads.flatMap((threads) => [

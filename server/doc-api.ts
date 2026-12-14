@@ -10,7 +10,6 @@ import {
   type Principal,
   watcherIdentity,
 } from "../shared/contracts.ts";
-import { buildDocPrompt, commentAttachments } from "../shared/doc-prompt.ts";
 import { DocError, requireDocPath, requireSequence } from "../shared/doc-validation.ts";
 import type { Auth } from "./auth.ts";
 import { docEntityTag, docJson, docJsonResponse } from "./doc-http.ts";
@@ -419,28 +418,10 @@ export function docApi(
     const b = await body(c);
     return json(await write(c, "doc_threads_reanchor", { doc_id: param(c, "id"), input: b }, b));
   });
-  get("/api/docs/:id/comments/pending", (c) => {
-    const id = param(c, "id"),
-      s = service.conversations.snapshot(id, c.req.query("threads")?.split(","));
-    return json({
-      ...s,
-      text: buildDocPrompt(service.store.promptInfo(id), s.threads, true, s.comments),
-      itemCount: s.threads.length + s.comments.length,
-      attachments: commentAttachments(s.threads, true),
-    });
-  });
-  get("/api/docs/:id/comments/history", (c) => {
-    const id = param(c, "id"),
-      threads = service.conversations.list(id),
-      comments = service.conversations.docComments(id);
-    return json({
-      threads,
-      comments,
-      text: buildDocPrompt(service.store.promptInfo(id), threads, false, comments),
-      itemCount: threads.length + comments.length,
-      attachments: commentAttachments(threads),
-    });
-  });
+  get("/api/docs/:id/comments/pending", (c) =>
+    json(service.discussion(param(c, "id"), false, c.req.query("threads")?.split(","))),
+  );
+  get("/api/docs/:id/comments/history", (c) => json(service.discussion(param(c, "id"), true)));
   api.post("/api/docs/:id/lifecycle", async (c) => {
     const b = await body(c);
     if (!["trashed", "restored"].includes(String(b.event)))

@@ -294,7 +294,23 @@ test(
     const images = join(root, "images");
     const history = await ok("comments", id, "--all", "--attachments-dir", images, "--json");
     const imageFile = Object.values(history.files)[0] as string;
-    await ok("comments", id, "--all", "--attachments-dir", images, "--json");
+    expect(running.workspace.docs?.detail(id).working).toBe(false);
+    const agentHistory = await ok(
+      "comments",
+      id,
+      "--all",
+      "--attachments-dir",
+      images,
+      "--json",
+      "--operator-kind",
+      "agent",
+      "--session",
+      "fixture-publisher",
+    );
+    expect(agentHistory).toEqual(history);
+    expect(running.workspace.docs?.detail(id).reviewActivity).toEqual([
+      { sessionId: sessionIdFor("fixture-publisher"), threadIds: [thread.id] },
+    ]);
     const image = await invoke(["image", id, "--image", thread.comments[0].attachments[0].id]);
     expect(image.out).toEqual(readFileSync(imageFile));
     writeFileSync(imageFile, "do not overwrite");

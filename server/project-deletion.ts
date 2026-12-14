@@ -174,6 +174,7 @@ export function finishProjectDeletion(w: Workspace, auditId: string) {
     "SELECT entity_id FROM audit_events WHERE operation_id=? AND entity_type='docs' AND change_kind='delete'",
     auditId,
   )) {
+    w.docs.reviewActivity.clear(row.entity_id);
     w.docs.previews.revokeDoc(row.entity_id);
     w.docs.watches.changed(
       "docs_delete",

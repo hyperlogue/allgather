@@ -7,10 +7,11 @@ import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
 
-test("selected background sessions receive one frozen batch each and acknowledge independently", async () => {
+test("selected sessions receive one frozen batch and track review and acknowledgment independently", async () => {
   const root = mkdtempSync(join(tmpdir(), "doc-batch-")),
     db = openDatabase(":memory:"),
-    w = new Workspace(db, undefined, undefined, { dataDir: root });
+    changes: string[] = [],
+    w = new Workspace(db, undefined, (...topics) => changes.push(...topics), { dataDir: root });
   const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
   const agent = (session: string): Principal => ({
     id: session,
@@ -40,7 +41,7 @@ test("selected background sessions receive one frozen batch each and acknowledge
     const first = watch("first"),
       second = watch("second"),
       other = watch("other");
-    await call("doc_threads_add", {
+    const { id: thread_id } = await call<{ id: string }>("doc_threads_add", {
       doc_id: id,
       input: { target: { kind: "doc" }, body: "Trace this decision" },
     });
@@ -59,14 +60,35 @@ test("selected background sessions receive one frozen batch each and acknowledge
       "No discussion batch",
     );
     await expect(call("docs_batch_ack", input, agent("second"))).rejects.toThrow("Fetch");
+    const detail = () => w.docs?.detail(id);
+    expect(detail()?.working).toBe(false);
+    changes.length = 0;
     expect(
       (await call<{ text: string }>("docs_batch_fetch", input, agent("first"))).text,
     ).toContain("Trace this decision");
+    expect(changes).toContain(`doc:${id}`);
+    const reviewing = (sessionId: string) => ({ sessionId, threadIds: [thread_id] });
+    expect(detail()).toMatchObject({
+      working: true,
+      reviewActivity: [reviewing(first.recipient)],
+      threads: [{ claim: null }],
+    });
     await call("docs_batch_ack", input, agent("first"));
     expect(await call<unknown[]>("docs_deliveries", { doc_id: id })).toEqual([
       expect.objectContaining({ session_id: second.recipient, state: "queued" }),
       expect.objectContaining({ session_id: first.recipient, state: "acknowledged" }),
     ]);
+    await call("docs_batch_fetch", input, agent("second"));
+    expect(detail()?.reviewActivity).toEqual(
+      expect.arrayContaining([reviewing(first.recipient), reviewing(second.recipient)]),
+    );
+    await call("doc_comments_add", { thread_id, input: { body: "Traced" } }, agent("first"));
+    expect(detail()?.reviewActivity).toEqual([reviewing(second.recipient)]);
+    await call("docs_batch_fetch", input, agent("first"));
+    expect(detail()?.reviewActivity).toEqual([reviewing(second.recipient)]);
+    await call("doc_threads_edit", { thread_id, input: { status: "resolved" } });
+    expect(detail()?.working).toBe(false);
+    expect(detail()?.reviewActivity ?? []).toEqual([]);
     await call("docs_trash", { doc_id: id });
     expect((await other.result).result).toBe("trashed");
     expect(await call<unknown[]>("docs_deliveries", { doc_id: id })).toContainEqual(
@@ -155,6 +177,7 @@ test("background watchers receive batches addressed to their own client identity
     expect((await call<{ text: string }>("docs_batch_fetch", input, laptop)).text).toContain(
       "Check the rollout",
     );
+    expect(w.docs?.detail(id).working).toBe(false);
     await call("docs_batch_ack", input, laptop);
     expect(await call<unknown[]>("docs_deliveries", { doc_id: id })).toEqual([
       expect.objectContaining({ session_id: pidId, state: "acknowledged" }),
@@ -175,6 +198,74 @@ test("background watchers receive batches addressed to their own client identity
     expect(await reconnected.result).toEqual({ result: "comments", batchId: queued.batch_id });
   } finally {
     w.docs?.watches.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("only actionable agent reads start temporary review activity and preserve claims and delivery", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doc-review-"));
+  const db = openDatabase(":memory:");
+  let now = Date.now();
+  const w = new Workspace(db, () => new Date(now), undefined, { dataDir: root });
+  const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
+  const client: Principal = {
+    id: "client",
+    kind: "client",
+    inlet: "api",
+    resources: fixtureResources,
+    scopes: ["docs:read", "docs:contribute"],
+  };
+  const call = <T>(op: Operation, input: Record<string, unknown>, p = owner) =>
+    w.dispatch(
+      op,
+      { ...(operations[op].write ? { operation_key: crypto.randomUUID() } : {}), ...input },
+      p,
+    ) as Promise<T>;
+  try {
+    const { id: doc_id } = await call<{ id: string }>("docs_create", { kind: "page" });
+    const session = await call<{ id: string }>("sessions_declare", {
+      target_session_id: "review",
+      label: "Reviewer",
+    });
+    const detail = () => w.docs?.detail(doc_id);
+    const fetch = { doc_id, operator_kind: "agent", session_id: "review" };
+    await call("doc_comments_fetch", fetch, client);
+    expect(detail()?.working).toBe(false);
+    const thread = await call<{ id: string }>("doc_threads_add", {
+      doc_id,
+      input: { target: { kind: "doc" }, body: "Review this" },
+    });
+    const pending = await call("doc_comments_fetch", { doc_id });
+    expect(detail()?.working).toBe(false);
+    await call("doc_comments_fetch", { ...fetch, view: "pending", threads: [thread.id] }, client);
+    expect(detail()?.reviewActivity).toEqual([{ sessionId: session.id, threadIds: [thread.id] }]);
+    expect(detail()?.agentLabels?.[session.id]).toBe("Reviewer");
+    expect(await call<unknown>("doc_comments_fetch", { doc_id })).toEqual(pending);
+    now += 16 * 60_000;
+    expect(detail()?.working).toBe(false);
+    await call("doc_comments_fetch", { ...fetch, view: "history" }, client);
+    expect(detail()?.working).toBe(true);
+    await call(
+      "doc_threads_release",
+      { thread_ids: [thread.id], operator_kind: "agent", session_id: "review" },
+      client,
+    );
+    expect(detail()?.working).toBe(false);
+    await call(
+      "doc_comments_add",
+      {
+        thread_id: thread.id,
+        input: { body: "Fixed" },
+        operator_kind: "agent",
+        session_id: "review",
+      },
+      client,
+    );
+    await call("doc_comments_fetch", { ...fetch, view: "history" }, client);
+    expect(detail()?.working).toBe(false);
+  } finally {
+    w.docs?.stop();
     db.close();
     rmSync(root, { recursive: true, force: true });
   }

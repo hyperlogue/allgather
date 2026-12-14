@@ -1,5 +1,26 @@
 import type { Project } from "../shared/contracts.ts";
 
+type ScopeProject = Pick<Project, "id" | "slug">;
+export function knownProjectIds(ids: string[], active: ScopeProject[]) {
+  const known = ids.filter((id) => active.some((project) => project.id === id));
+  return known.length === ids.length ? ids : known;
+}
+export function reconcileProjectScope(route: URLSearchParams, active: ScopeProject[]) {
+  if (route.has("project_slug")) {
+    const slug = route.get("project_slug")?.toUpperCase();
+    const project = active.find((p) => p.slug === slug);
+    if (project) return [project.id];
+    route.delete("project_slug");
+    route.set("project", "");
+    return [];
+  }
+  const value = route.get("project");
+  if (value === null) return null;
+  const ids = knownProjectIds(value.split(",").filter(Boolean), active);
+  route.set("project", ids.join(","));
+  return ids;
+}
+
 export interface ProjectTone {
   hue: number;
   chroma: number;

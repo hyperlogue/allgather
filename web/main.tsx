@@ -33,7 +33,13 @@ import {
   views,
 } from "./navigation.tsx";
 import { ProjectEditorDialog, ProjectIcon, ProjectIconInput } from "./project-icon.tsx";
-import { projectColor, scopeFilter, scopeName } from "./project-scope.ts";
+import {
+  knownProjectIds,
+  projectColor,
+  reconcileProjectScope,
+  scopeFilter,
+  scopeName,
+} from "./project-scope.ts";
 import { entityKey, routeHref, routeParams, updateRoute } from "./route.ts";
 import { SessionsView } from "./sessions.tsx";
 import { SettingsView } from "./settings.tsx";
@@ -303,14 +309,18 @@ function Connections({ mcp, manageMachines }: { mcp: string; manageMachines: () 
     </div>
   );
 }
-function readScope(params: URLSearchParams, projects: Project[]) {
-  const slug = params.get("project_slug")?.toUpperCase();
-  if (slug) return projects.filter((p) => p.slug === slug).map((p) => p.id);
-  const value = params.get("project");
-  return value ? value.split(",").filter(Boolean) : [];
+function routedScope(active: Project[]) {
+  const route = routeParams();
+  const before = route.toString();
+  const scope = reconcileProjectScope(route, active);
+  if (route.toString() !== before) history.replaceState(null, "", routeHref(route, location.hash));
+  return scope;
 }
-const routedScope = (params: URLSearchParams) =>
-  params.has("project") || params.has("project_slug");
+function saveScope(ids: string[]) {
+  try {
+    localStorage.setItem("allgather-project-scope", ids.join(","));
+  } catch {}
+}
 function savedScope() {
   try {
     const saved = localStorage.getItem("allgather-project-scope");
@@ -320,10 +330,8 @@ function savedScope() {
   }
 }
 function WorkspaceApp({ mcp }: { mcp: string }) {
-  const [projects, setProjects] = useState<Project[]>([]),
-    [scope, setScope] = useState(() =>
-      routedScope(routeParams()) ? readScope(routeParams(), []) : (savedScope() ?? []),
-    ),
+  const [catalog, setCatalog] = useState<{ active: Project[]; archived: Project[] } | null>(null),
+    [scope, setScope] = useState<string[]>([]),
     [repos, setRepos] = useState<Repo[]>([]),
     [view, setView] = useState<View>(readView(routeParams().get("view"))),
     [collapsed, setCollapsed] = useState(initialCollapsed),
@@ -333,8 +341,8 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     [editingProject, setEditingProject] = useState<Project | null>(null),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(true);
-  const projectList = useRef<Project[]>([]);
-  projectList.current = projects;
+  const projects = catalog?.active ?? [];
+  const projectList = useRef<Project[] | null>(null);
   const mobileLibrary = useMediaQuery(compactLayout) && view === "library";
   const drawer = useRef<HTMLDialogElement>(null);
   const openEntities = useRef(new Map<string, string>());
@@ -356,7 +364,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
   }, []);
   const choose = useCallback((ids: string[]) => {
     const slug =
-      ids.length === 1 ? projectList.current.find((p) => p.id === ids[0])?.slug : undefined;
+      ids.length === 1 ? projectList.current?.find((p) => p.id === ids[0])?.slug : undefined;
     updateRoute((route) => {
       if (slug) {
         route.set("project_slug", slug);
@@ -370,9 +378,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
     openEntities.current.clear();
     setScope(ids);
     setRouteRevision((r) => r + 1);
-    try {
-      localStorage.setItem("allgather-project-scope", ids.join(","));
-    } catch {}
+    saveScope(ids);
     if (matchMedia(compactLayout).matches) setCollapsed(true);
   }, []);
   const chooseProject = useCallback(
@@ -394,7 +400,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
       drawer.current?.close();
       openEntities.current.clear();
       const p = routeParams();
-      setScope(readScope(p, projectList.current));
+      if (projectList.current) setScope(routedScope(projectList.current) ?? []);
       setView(readView(p.get("view")));
       setRouteRevision((r) => r + 1);
     };
@@ -426,28 +432,26 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
   const closePalette = useCallback(() => setPalette(false), []);
   const approvals = useApprovals();
   const pendingApprovals = approvals.filter((row) => row.state === "needs_approval");
-  const initialized = useRef(false);
   const changed = invalidateLive;
   const projectsRevision = useLive({ normal: ["projects"] }),
     repositoriesRevision = useLive({ normal: ["repositories", "projects"] });
   // biome-ignore lint/correctness/useExhaustiveDependencies: Server events invalidate this snapshot.
   useEffect(() => {
     let live = true;
-    void call<Project[]>("projects_list")
+    void call<Project[]>("projects_list", { state: "all" })
       .then((ps) => {
         if (!live) return;
-        setProjects(ps);
+        const active = ps.filter((p) => !p.archived_at);
+        const initial = !projectList.current;
+        projectList.current = active;
+        setCatalog({ active, archived: ps.filter((p) => p.archived_at) });
         setError("");
-        if (!initialized.current) {
-          initialized.current = true;
-          setScope((current) => {
-            const route = routeParams();
-            if (route.has("project_slug")) return readScope(route, ps);
-            const known = current.filter((id) => ps.some((p) => p.id === id));
-            if (known.length || routedScope(route)) return known;
-            return savedScope() === null && ps[0] ? [ps[0].id] : known;
-          });
-        }
+        const saved = savedScope();
+        const known = saved && knownProjectIds(saved, active);
+        if (known && known !== saved) saveScope(known);
+        const routed = routedScope(active);
+        if (initial) setScope(routed ?? known ?? (active[0] ? [active[0].id] : []));
+        else setScope((current) => knownProjectIds(current, active));
       })
       .catch((e) => {
         if (live) setError(e.message);
@@ -476,6 +480,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
       view={view}
       scope={scope}
       projects={projects}
+      archivedProjects={catalog?.archived ?? []}
       pending={pendingApprovals.length}
       connected={connected}
       collapsed={!mobileLibrary && collapsed}
@@ -580,7 +585,11 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
         )}
         <main className="app-main" data-view={view}>
           <ErrorText>{error}</ErrorText>
-          {view === "tasks" ? (
+          {!catalog && !error && isScopedView(view) ? (
+            <p role="status" className="list-empty">
+              Loading projects…
+            </p>
+          ) : view === "tasks" ? (
             <TasksView
               key={`${scope.join(",")}:${routeRevision}`}
               scope={scope}
@@ -631,7 +640,10 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
         <ProjectEditorDialog
           project={editingProject}
           close={() => setEditingProject(null)}
-          saved={changed}
+          saved={() => {
+            setEditingProject(null);
+            changed();
+          }}
         />
       )}
       {newProject && (

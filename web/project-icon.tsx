@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Project } from "../shared/contracts.ts";
+import type { Project, ProjectDeletePreview } from "../shared/contracts.ts";
 import {
   PROJECT_ICON_PREVIEW_SIDE,
   type ProjectIconUpload,
@@ -145,32 +145,195 @@ export function ProjectIconInput({
     </fieldset>
   );
 }
-export function ProjectEditorDialog({
-  project,
-  close,
-  saved,
-}: {
+interface ProjectEditorProps {
   project: Project;
   close: () => void;
   saved: () => void;
-}) {
+}
+function DeleteProjectDialog({
+  project,
+  preview,
+  close,
+  saved,
+}: ProjectEditorProps & { preview: ProjectDeletePreview }) {
+  const [slug, setSlug] = useState("");
+  const { busy, error, run } = useAction();
+  const ready = slug === project.slug;
+  return (
+    <Dialog
+      title={`Delete ${project.name}?`}
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!ready) return;
+          void run(async () => {
+            await call("projects_delete", {
+              project_id: project.id,
+              expected_revision: project.revision,
+              confirm_slug: slug,
+              preview_token: preview.preview_token,
+              ...mutation(),
+            });
+            saved();
+          });
+        }}
+      >
+        <p>
+          This permanently deletes the project, its icon and the work listed below.
+          <strong> You can’t undo this.</strong>
+        </p>
+        <dl className="project-impact">
+          <div>
+            <dt>Tasks</dt>
+            <dd>{preview.tasks}</dd>
+          </div>
+          <div>
+            <dt>Documents</dt>
+            <dd>{preview.documents}</dd>
+          </div>
+          <div>
+            <dt>Sessions</dt>
+            <dd>{preview.sessions}</dd>
+          </div>
+          <div>
+            <dt>Repositories</dt>
+            <dd>{preview.repositories}</dd>
+          </div>
+          <div>
+            <dt>Links</dt>
+            <dd>{preview.links}</dd>
+          </div>
+        </dl>
+        <p className="muted small">
+          Sessions and repositories shared with other projects will remain. Deletion only affects
+          Allgather records and files. Your Git remotes and local checkouts stay intact.
+        </p>
+        {preview.external_blockers > 0 && (
+          <p>
+            This also removes{" "}
+            {preview.external_blockers === 1
+              ? "one blocker"
+              : `${preview.external_blockers} blockers`}{" "}
+            from tasks in other projects.
+          </p>
+        )}
+        <label className="project-confirmation">
+          Type <strong>{project.slug}</strong> to confirm
+          <input
+            required
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            disabled={busy}
+            value={slug}
+            onChange={(event) => setSlug(event.target.value)}
+          />
+        </label>
+        <ErrorText>{error}</ErrorText>
+        <div className="actions">
+          <Button onClick={close} disabled={busy}>
+            {error ? "Back to project" : "Cancel"}
+          </Button>
+          <Button type="submit" variant="danger" disabled={busy || !ready}>
+            {busy ? "Deleting…" : "Permanently delete"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+export function ProjectEditorDialog(props: ProjectEditorProps) {
+  const { project, close, saved } = props;
   const [name, setName] = useState(project.name);
   const [body, setBody] = useState(project.body);
   const [fallback, setFallback] = useState(project.is_fallback);
   const [icon, setIcon] = useState<ProjectIconUpload | null | undefined>();
   const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState<ProjectDeletePreview | null>(null);
   const { busy, error, run } = useAction();
+  const dirty =
+    icon !== undefined ||
+    name !== project.name ||
+    body !== project.body ||
+    fallback !== project.is_fallback;
+  const archived = !!project.archived_at;
+  const revision = { project_id: project.id, expected_revision: project.revision };
+  if (preview)
+    return <DeleteProjectDialog {...props} preview={preview} close={() => setPreview(null)} />;
+  const actions = (
+    <section className="dialog-section">
+      {project.is_fallback ? (
+        <p className="muted small">
+          To archive or delete this project, choose another fallback project first. Existing tasks
+          stay here.
+        </p>
+      ) : (
+        <>
+          <p className="muted small">
+            {archived
+              ? "Restore this project to show it in the project filter and include its work in default lists again."
+              : "Archiving hides this project and its work from default lists. You can restore it under Archived projects in the project filter."}
+          </p>
+          {dirty && (
+            <p className="muted small">Save or cancel your edits before managing this project.</p>
+          )}
+          <div className="project-actions">
+            <Button
+              variant={archived ? "primary" : "default"}
+              disabled={busy || loading || dirty}
+              onClick={() =>
+                void run(async () => {
+                  await call(archived ? "projects_restore" : "projects_archive", {
+                    ...revision,
+                    ...mutation(),
+                  });
+                  saved();
+                })
+              }
+            >
+              {archived ? "Restore project" : "Archive project"}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={busy || loading || dirty}
+              onClick={() =>
+                void run(async () => {
+                  const result = await call<ProjectDeletePreview>("projects_delete_preview", {
+                    project_id: project.id,
+                  });
+                  setPreview(result);
+                })
+              }
+            >
+              Delete project…
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+  if (archived)
+    return (
+      <Dialog title={`Archived project · ${project.name}`} close={close}>
+        <ContextLink id={project.id} label="Related work" />
+        {actions}
+        <ErrorText>{error}</ErrorText>
+      </Dialog>
+    );
   return (
     <Dialog title={`Edit ${project.name}`} close={close}>
       <ContextLink id={project.id} label="Related work" />
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (loading) return;
+          if (loading || !dirty) return;
           void run(async () => {
             await call("projects_update", {
-              project_id: project.id,
-              expected_revision: project.revision,
+              ...revision,
               name,
               body,
               is_fallback: fallback !== project.is_fallback ? fallback : undefined,
@@ -178,7 +341,6 @@ export function ProjectEditorDialog({
               ...mutation(),
             });
             saved();
-            close();
           });
         }}
       >
@@ -199,11 +361,6 @@ export function ProjectEditorDialog({
           disabled={project.is_fallback}
           onChange={(e) => setFallback(e.target.checked)}
         />
-        {project.is_fallback && (
-          <p className="muted small">
-            To change the fallback, select another project. Existing tasks stay here.
-          </p>
-        )}
         <ProjectIconInput
           project={project}
           value={icon}
@@ -211,21 +368,11 @@ export function ProjectEditorDialog({
           pending={setLoading}
           disabled={busy}
         />
+        {actions}
         <ErrorText>{error}</ErrorText>
         <div className="actions">
           <Button onClick={close}>Cancel</Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={
-              busy ||
-              loading ||
-              (icon === undefined &&
-                name === project.name &&
-                body === project.body &&
-                fallback === project.is_fallback)
-            }
-          >
+          <Button type="submit" variant="primary" disabled={busy || loading || !dirty}>
             Save changes
           </Button>
         </div>

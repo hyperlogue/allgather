@@ -82,9 +82,52 @@ function ProjectMarks({ selected, collapsed }: { selected: Project[]; collapsed:
     </span>
   );
 }
+function ArchivedProjects({
+  projects,
+  manage,
+}: {
+  projects: Project[];
+  manage: (project: Project) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="scope-option scope-archive"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <Icon name="chevron" />
+        <span>Archived projects</span>
+        <small>{projects.length}</small>
+      </button>
+      {expanded && (
+        <ul className="scope-list" aria-label="Archived projects">
+          {projects.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                className="scope-option"
+                aria-haspopup="dialog"
+                aria-label={`Manage archived project ${p.name}`}
+                onClick={() => manage(p)}
+              >
+                <ProjectIcon project={p} />
+                <span>{p.name}</span>
+                <small>{p.slug}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
 function ProjectSwitcher({
   scope,
   projects,
+  archivedProjects,
   collapsed,
   choose,
   newProject,
@@ -92,6 +135,7 @@ function ProjectSwitcher({
 }: {
   scope: string[];
   projects: Project[];
+  archivedProjects: Project[];
   collapsed: boolean;
   choose: (ids: string[]) => void;
   newProject: () => void;
@@ -115,6 +159,11 @@ function ProjectSwitcher({
     choose(ids);
     setOpen(false);
     root.current?.closest("dialog")?.close();
+  };
+  const manage = (project: Project) => {
+    setOpen(false);
+    root.current?.querySelector<HTMLButtonElement>(".scope-switch")?.focus();
+    editProject(project);
   };
   return (
     <div className="scope-switcher" ref={root}>
@@ -169,10 +218,7 @@ function ProjectSwitcher({
                     icon="edit"
                     className="scope-edit"
                     label={`Edit ${p.name}`}
-                    onClick={() => {
-                      setOpen(false);
-                      editProject(p);
-                    }}
+                    onClick={() => manage(p)}
                   />
                   <input
                     type="checkbox"
@@ -191,6 +237,9 @@ function ProjectSwitcher({
             })}
           </ul>
           <hr />
+          {archivedProjects.length > 0 && (
+            <ArchivedProjects projects={archivedProjects} manage={manage} />
+          )}
           <button
             type="button"
             className="scope-option"
@@ -239,6 +288,7 @@ export function Sidebar({
   view,
   scope,
   projects,
+  archivedProjects,
   pending,
   connected,
   drawer,
@@ -253,6 +303,7 @@ export function Sidebar({
   view: View;
   scope: string[];
   projects: Project[];
+  archivedProjects: Project[];
   pending: number;
   connected: boolean;
   drawer: boolean;
@@ -288,6 +339,7 @@ export function Sidebar({
         <ProjectSwitcher
           scope={scope}
           projects={projects}
+          archivedProjects={archivedProjects}
           collapsed={collapsed}
           choose={choose}
           newProject={newProject}

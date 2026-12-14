@@ -65,8 +65,13 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
 
   guide                              Agent workflows
   login [HOSTNAME_OR_URL] [--force] [--tower | --no-tower | --tower-only] [--code-stdin]
-  project list | create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
+  project list [--state active|archived|all]
+  project create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
+  project archive ID | restore ID
+  project delete-preview ID
+  project delete ID --confirm-slug SLUG --preview-token TOKEN
+    Permanently delete the project and its work using the token from delete-preview.
   task create --title TEXT [--project ID] [--body TEXT] [--parent ID] [--origin ID] [--review-version DOC@N]
   task search [QUERY] [--project ID] [--status open|blocked|closed]
   task ready [--assignee owner|session:ID|role:ID | --unassigned]
@@ -273,6 +278,7 @@ export async function main(argv = process.argv.slice(2)) {
       link: "link_commit",
       "bind-role": "bind_role",
       "clear-cache": "clear_cache",
+      "delete-preview": "delete_preview",
     };
     const taskSpecial: Record<string, string> = {
       "ack-update": "tasks_ack_update",
@@ -437,6 +443,13 @@ export async function main(argv = process.argv.slice(2)) {
     )
       input.task_id = p[2];
     if (p[0] === "project" && p[2]) input.project_id = p[2];
+    if (
+      name === "projects_delete" &&
+      (p.length !== 3 || !input.confirm_slug || !input.preview_token)
+    )
+      throw new Error(
+        "Use project delete ID --confirm-slug SLUG --preview-token TOKEN after project delete-preview ID",
+      );
     if (name === "tasks_progress" && p[2]) input.epic_id = p[2];
     if (p[0] === "role" && p[2]) input.role_id = p[2];
     if (p[0] === "session" && p[1] === "transcript") {
@@ -513,7 +526,7 @@ export async function main(argv = process.argv.slice(2)) {
       input.expected_revision === undefined &&
       "expected_revision" in operations[name].schema.shape
     ) {
-      if (name === "projects_update")
+      if (name.startsWith("projects_"))
         input.expected_revision = (
           await client.call<{ revision: number }>("projects_get", { project_id: input.project_id })
         ).revision;

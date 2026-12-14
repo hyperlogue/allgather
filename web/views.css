@@ -424,8 +424,24 @@
 }
 .scope-option small {
   margin-left: auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font: var(--text-xs) var(--ui);
   color: var(--text-faint);
+}
+:where(.scope-archive[aria-expanded="false"]) .icon {
+  transform: rotate(-90deg);
+}
+@media (pointer: coarse) {
+  .scope-option,
+  .scope-edit {
+    min-height: 44px;
+  }
+  .scope-edit {
+    width: 44px;
+    opacity: 1;
+  }
 }
 .scope-swatch {
   width: 10px;
@@ -1016,6 +1032,31 @@
 }
 .project-icon-upload .file-drop {
   min-height: 64px;
+}
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.project-impact {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: var(--space-3) var(--space-1);
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--border);
+}
+.project-impact dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.project-impact dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.project-confirmation {
+  margin-top: var(--space-4);
 }
 .file-pair {
   display: grid;

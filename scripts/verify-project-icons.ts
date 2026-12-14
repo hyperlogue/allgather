@@ -147,8 +147,72 @@ try {
   await browser.until(
     "!!document.querySelector('[aria-label=\"Project filter: Icon project\"] span.scope-mark')",
   );
+  await browser.evaluate(`(async () => {
+    const response = await fetch("/api/operations/tasks_create", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        operation_key: crypto.randomUUID(),
+        project_id: localStorage.getItem("allgather-project-scope"),
+        title: "Work to delete",
+      }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  })()`);
+  await browser.evaluate("document.querySelector('[aria-label=\"Edit project\"]').click()");
+  await browser.until("!!document.querySelector('.project-actions')");
+  await click("Archive project");
+  await browser.until(
+    `!document.querySelector('dialog') && localStorage.getItem('allgather-project-scope') === '' &&
+      new URLSearchParams(location.search).get("project") === "" &&
+      !!document.querySelector('[aria-label="Project filter: All projects"]')`,
+  );
+  await browser.command("Emulation.setDeviceMetricsOverride", {
+    width: 375,
+    height: 720,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await browser.evaluate("document.querySelector('.scope-switch').click()");
+  await browser.until(`!!document.querySelector(".scope-archive") &&
+    !document.querySelector('[aria-label="Include Icon project"]')`);
+  await browser.evaluate("document.querySelector('.scope-archive').click()");
+  await browser.until(
+    `!!document.querySelector('[aria-label="Manage archived project Icon project"]')`,
+  );
+  await browser.evaluate(
+    `document.querySelector('[aria-label="Manage archived project Icon project"]').click()`,
+  );
+  await browser.until("!!document.querySelector('.project-actions .primary')");
+  await click("Restore project");
+  await browser.until(`!document.querySelector("dialog") &&
+    document.querySelector(".app-main").textContent.includes("Work to delete")`);
+  await browser.evaluate("document.querySelector('.scope-switch').click()");
+  await browser.until(`!!document.querySelector('[aria-label="Edit Icon project"]')`);
+  await browser.evaluate(`document.querySelector('[aria-label="Edit Icon project"]').click()`);
+  await browser.until("!!document.querySelector('.project-actions')");
+  await click("Delete project…");
+  await browser.until(`document.querySelector(".project-impact dd")?.textContent === "1" &&
+    document.querySelector("dialog button[type=submit]").disabled &&
+    document.querySelector("dialog").textContent.includes("shared with other projects")`);
+  const slug = await browser.evaluate<string>(
+    'document.querySelector(".project-confirmation strong").textContent',
+  );
+  await field("Type", "wrong");
+  await browser.until(`document.querySelector("dialog button[type=submit]").disabled`);
+  await field("Type", slug);
+  await browser.until(`!document.querySelector("dialog button[type=submit]").disabled`);
+  if (
+    await browser.evaluate(
+      `document.querySelector(".dialog-body").scrollWidth > document.querySelector(".dialog-body").clientWidth`,
+    )
+  )
+    throw new Error("Delete confirmation overflows the mobile viewport");
+  await click("Permanently delete");
+  await browser.until(`!document.querySelector("dialog") &&
+    !document.querySelector(".app-main").textContent.includes("Work to delete") &&
+    document.querySelector(".scope-switch small")?.textContent === "1 project"`);
   console.log(
-    "Project icon browser verification passed: upload, resize, persistence, invalid input, replacement, cancellation, removal and responsive layouts.",
+    "Project browser verification passed for icons, responsive layouts, archive, restore and permanent deletion of project work.",
   );
 } finally {
   await browser.close();

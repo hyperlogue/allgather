@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { knownProjectIds, reconcileProjectScope } from "../web/project-scope.ts";
 import { routeHref, routeParams } from "../web/route.ts";
 
 const params = (pathname: string, search = "") =>
@@ -15,6 +16,26 @@ test("entity paths read as the views they open", () => {
   expect(params("/p/AG", "?view=sessions")).toEqual({ view: "sessions", project_slug: "AG" });
   expect(params("/", "?view=library&doc=doc_x")).toEqual({ view: "library", doc: "doc_x" });
   expect(params("/t/a/b")).toEqual({});
+});
+
+test("project filters drop unavailable projects while preserving deep links", () => {
+  const active = [{ id: "prj-a", slug: "AG" }];
+  expect(knownProjectIds(["prj-old", "prj-a"], active)).toEqual(["prj-a"]);
+  expect(knownProjectIds(["prj-old"], active)).toEqual([]);
+  const stale = routeParams({ pathname: "/p/OLD", search: "?view=library" });
+  expect(reconcileProjectScope(stale, active)).toEqual([]);
+  expect(routeHref(stale)).toBe("/?view=library&project=");
+  expect(reconcileProjectScope(new URLSearchParams(), active)).toBeNull();
+  const current = routeParams({ pathname: "/p/ag", search: "" });
+  expect(reconcileProjectScope(current, active)).toEqual(["prj-a"]);
+  expect(routeHref(current)).toBe("/p/ag");
+  for (const pathname of ["/t/OLD-1", "/s/s_session"]) {
+    const route = routeParams({ pathname, search: "?project=prj-old,prj-a" });
+    expect(reconcileProjectScope(route, active)).toEqual(["prj-a"]);
+    expect(routeHref(route)).toBe(`${pathname}?project=prj-a`);
+    expect(reconcileProjectScope(route, [])).toEqual([]);
+    expect(routeHref(route)).toBe(`${pathname}?project=`);
+  }
 });
 
 test("selections write their short paths and keep the remaining query", () => {

@@ -145,11 +145,18 @@ function TitleButton({
 
 function showTitleDialog(node: HTMLDialogElement | null) {
   if (!node) return;
+  const trigger = document.activeElement;
   node.showModal();
   const resume = suspendKeys();
   return () => {
     node.close();
     resume();
+    if (
+      trigger instanceof HTMLElement &&
+      trigger.isConnected &&
+      (document.activeElement === document.body || node.contains(document.activeElement))
+    )
+      trigger.focus({ preventScroll: true });
   };
 }
 

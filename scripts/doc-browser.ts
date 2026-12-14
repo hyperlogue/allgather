@@ -149,9 +149,21 @@ export async function verifyDocBrowser(
         `document.activeElement.matches('${closeButton}') && ${focusOutline} === 'none'`,
       );
       await tap(close);
-      await b.until(
-        `!document.querySelector('[data-doc-title-card]') && document.activeElement.matches('[data-doc-title]') && ${focusOutline} === 'none'`,
-      );
+      try {
+        await b.until(
+          `!document.querySelector('[data-doc-title-card]') && document.activeElement.matches('[data-doc-title]') && ${focusOutline} === 'none'`,
+        );
+      } catch (cause) {
+        const state = await b.evaluate(`({
+          open: !!document.querySelector('[data-doc-title-card]'),
+          active: document.activeElement.tagName,
+          titleFocused: document.activeElement.matches('[data-doc-title]'),
+          outline: ${focusOutline},
+          touch: document.documentElement.hasAttribute('data-touch-input')
+        })`);
+        const action = close ? "Close" : "backdrop";
+        throw new Error(`Title dialog after ${action} tap: ${JSON.stringify(state)}`, { cause });
+      }
     }
     await press("Enter");
     await b.until(`document.activeElement.matches('${closeButton}') && ${focusOutline} !== 'none'`);

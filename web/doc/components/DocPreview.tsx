@@ -25,6 +25,7 @@ import { previewBridgeCall, previewLocator, previewSelectionPosition } from "../
 import { PreviewCapture } from "../preview-capture.ts";
 import { previewLabels } from "../preview-labels.ts";
 import { previewLinkAction } from "../preview-links.ts";
+import type { OpenPreview } from "../preview-opening.ts";
 import {
   type PreviewVerification,
   previewCompatibility,
@@ -52,13 +53,15 @@ function openLink(href: string) {
   window.open(href, "_blank", "noopener,noreferrer");
 }
 
-export function DocPreview(props: DocRenderedPaneProps) {
+type PreviewProps = DocRenderedPaneProps & { openPreview: OpenPreview };
+
+export function DocPreview(props: PreviewProps) {
   // External resources and devices belong to this version visit. Compatibility
   // acknowledgment belongs to the browser and survives version visits.
   return <VersionPreview key={`${props.detail.id}:${props.version.seq}`} {...props} />;
 }
 
-function VersionPreview(props: DocRenderedPaneProps) {
+function VersionPreview(props: PreviewProps) {
   const [attempt, retry] = useState(0);
   const reauthorized = useRef(0);
   const compatibilityAccepted = useCompatibilityConsent();
@@ -232,7 +235,7 @@ function VersionPreview(props: DocRenderedPaneProps) {
 }
 
 function PreviewSession(
-  props: DocRenderedPaneProps & {
+  props: PreviewProps & {
     files: DocFile[];
     documentPaths: string[];
     fittedPaths: string[];
@@ -276,7 +279,7 @@ function PreviewSession(
   current.current = props;
   const id = props.detail.id;
   const seq = props.version.seq;
-  const network = props.network;
+  const { network, openPreview } = props;
   const [screenshotRoute, setScreenshotRoute] = useState("#");
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const onOpenDoc = useDocUI().chrome?.onOpenDoc;
@@ -310,8 +313,7 @@ function PreviewSession(
     setDocumentHeight(null);
     current.current.onVerification("checking");
     admitted.current = false;
-    void docApi
-      .createPreview(id, seq, initialPath, network)
+    void openPreview(id, seq, initialPath, network)
       .then((value) => {
         if (closed) return;
         if (network === "compatible") {
@@ -334,7 +336,7 @@ function PreviewSession(
     return () => {
       closed = true;
     };
-  }, [id, seq, initialPath, network]);
+  }, [id, seq, initialPath, network, openPreview]);
 
   useEffect(() => {
     if (!context) return;

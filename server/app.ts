@@ -4,7 +4,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AppError, can, operationName, operations, VERSION } from "../shared/contracts.ts";
-import { documentIdPattern } from "../shared/library.ts";
+import { documentIdPattern, docViewerPath } from "../shared/library.ts";
 import { type LiveChange, type LiveTopic, liveChangeTopicLimit } from "../shared/live-topics.ts";
 import { TOWER_HEALTH_MAX_BYTES, towerHealthSchema } from "../shared/tower-health.ts";
 import {
@@ -806,8 +806,8 @@ export function createApp(
     const url = new URL(c.req.url);
     return c.redirect(`/${encodeURIComponent(c.req.param("id"))}${url.search}`, 301);
   });
-  app.get("/:id{doc_[A-Za-z0-9]+}", async (c, next) => {
-    if (!documentIdPattern.test(c.req.param("id"))) return next();
+  app.on("GET", [docViewerPath, "/:id{doc_[A-Za-z0-9]+}"], async (c, next) => {
+    if (c.req.path !== docViewerPath && !documentIdPattern.test(c.req.path.slice(1))) return next();
     if (!auth.principal(c.req.raw)) throw new AppError("unauthorized", "Sign in to Allgather", 401);
     const page = await (options.assets?.(c.req.raw) ?? c.text("Not found", 404));
     const headers = new Headers(page.headers);

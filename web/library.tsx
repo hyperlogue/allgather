@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Page } from "../shared/contracts.ts";
 import type { Doc } from "../shared/docs.ts";
-import type { TagBranch } from "../shared/library.ts";
+import { docViewerPath, type TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
 import { ContextDialog, ContextLink } from "./context.tsx";
 import { useDocumentTitle } from "./document-title.ts";
@@ -70,6 +70,13 @@ const docStates: readonly (readonly [string, string])[] = [
   ["active", "Active"],
   ["trashed", "Trash"],
 ];
+function canPrepareViewer() {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  return !connection?.saveData && !connection?.effectiveType?.endsWith("2g");
+}
+
 export function LibraryView({
   scope,
   changed,
@@ -108,20 +115,10 @@ export function LibraryView({
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
   const tagPrefix = prefix.trim();
-  const browsing = !selected && page.items.length > 0;
-  useEffect(() => {
-    if (!browsing) return;
-    const { connection } = navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    };
-    if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
-    for (const hint of document.querySelectorAll<HTMLMetaElement>('meta[name="doc-asset"]')) {
-      hint.remove();
-      void fetch(hint.content, { mode: "same-origin", priority: "low" })
-        .then((response) => response.blob())
-        .catch(() => {});
-    }
-  }, [browsing]);
+  const [viewer, setViewer] = useState({ key: 0, target: "" });
+  const resetViewer = useCallback(() => {
+    setViewer(({ key }) => ({ key: key + 1, target: "" }));
+  }, []);
   function showPage(offset = 0) {
     setCursor(offset);
     listContainer.current?.scrollTo(0, 0);
@@ -153,12 +150,13 @@ export function LibraryView({
       setBranch(q.get("tag") ?? "");
       setUntagged(q.has("untagged"));
       setPrefix(q.get("tag_prefix") ?? "");
+      resetViewer();
       setSelected(q.get("doc") ?? "");
       setCursor(0);
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
-  }, []);
+  }, [resetViewer]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reload counts after document changes.
   useEffect(() => {
     if (selected) return;
@@ -173,13 +171,14 @@ export function LibraryView({
     };
   }, [scope, branch, refresh, selected]);
   const back = useCallback(() => {
+    resetViewer();
     setSelected("");
     setContext(false);
     updateRoute((route) => {
       route.delete("doc");
       route.delete("version");
     });
-  }, []);
+  }, [resetViewer]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh counters reload committed server state.
   useEffect(() => {
     if (selected) return;
@@ -217,6 +216,7 @@ export function LibraryView({
           route.delete("version");
           if (typeof version === "string") route.set("version", version);
         });
+        resetViewer();
         setSelected(e.data.id);
       } else if (e.data?.id === selected) {
         if (
@@ -233,10 +233,12 @@ export function LibraryView({
     };
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [back, changed, selected]);
+  }, [back, changed, selected, resetViewer]);
   useDocumentTitle(selected && frameTitle?.id === selected ? frameTitle.title : null);
   const opened = (id: string) => {
     listScroll.current = listContainer.current?.scrollTop ?? 0;
+    if (frame.current?.hasAttribute("data-viewer-ready"))
+      setViewer((current) => ({ ...current, target: id }));
     setSelected(id);
     updateRoute((route) => {
       route.set("view", "library");
@@ -245,20 +247,32 @@ export function LibraryView({
     }, "push");
   };
   const opening = page.items.find((doc) => doc.id === selected);
-  if (selected)
-    return (
-      <div className="doc-workspace">
+  const prepared = selected
+    ? viewer.target === selected
+    : page.items.length > 0 && canPrepareViewer();
+  const version = routeParams().get("version");
+  const workspace = (
+    <div hidden={!selected} className={selected ? "doc-workspace" : undefined}>
+      {(selected || prepared) && (
         <iframe
+          key={prepared ? viewer.key : selected}
           ref={frame}
           title="Document workspace"
+          data-doc-id={selected || undefined}
           data-doc-kind={opening?.kind}
           data-doc-version={opening?.latestVersion?.seq}
-          src={`${docHref(selected)}${routeParams().has("version") ? `?version=${encodeURIComponent(routeParams().get("version") ?? "")}` : ""}`}
-          className="doc-frame"
+          src={
+            prepared
+              ? docViewerPath
+              : docHref(selected) + (version ? `?version=${encodeURIComponent(version)}` : "")
+          }
+          className={selected ? "doc-frame" : undefined}
         />
-        {context && <ContextDialog id={selected} close={() => setContext(false)} />}
-      </div>
-    );
+      )}
+      {selected && context && <ContextDialog id={selected} close={() => setContext(false)} />}
+    </div>
+  );
+  if (selected) return workspace;
   const applied = [
     state === "trashed" && "Trash",
     untagged ? "Untagged" : branch,
@@ -335,6 +349,7 @@ export function LibraryView({
   );
   return (
     <>
+      {workspace}
       <PageHeading>
         <div>
           <h1>Library</h1>

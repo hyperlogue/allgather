@@ -311,7 +311,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-if (typeof window !== "undefined")
+export function scheduleDraftCleanup() {
   window.setTimeout(() => {
     const referenced = new Set<string>();
     try {
@@ -328,3 +328,4 @@ if (typeof window !== "undefined")
       /* Without readable draft references, retain the binary drafts. */
     }
   }, 1000);
+}

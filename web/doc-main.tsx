@@ -6,13 +6,17 @@ import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DocApiError } from "../shared/doc-client.ts";
+import { documentIdPattern, docViewerPath } from "../shared/library.ts";
 import { api, loadDoc } from "./doc/api.ts";
 import { DocPreview } from "./doc/components/DocPreview.tsx";
 import { DocTags } from "./doc/components/DocTags.tsx";
 import { WorkspaceHeader } from "./doc/components/WorkspaceHeader.tsx";
 import { docApi } from "./doc/doc-api.ts";
+import { scheduleDraftCleanup } from "./doc/doc-drafts.ts";
 import { DocPage } from "./doc/doc-page.tsx";
 import { refreshDoc } from "./doc/doc-refresh.ts";
+import { type OpenPreview, prepareHtmlPreview } from "./doc/preview-opening.ts";
+import { previewCompatibility } from "./doc/preview-protection.ts";
 import { Button, StrokeIcon } from "./doc/ui.tsx";
 import { prefetchDocFiles } from "./doc/useDocContent.ts";
 import { documentTitle, useDocumentTitle } from "./document-title.ts";
@@ -20,7 +24,7 @@ import { connectLive, live } from "./live.ts";
 import { useDarkTheme } from "./theme.ts";
 
 const data = { ...docApi, themeStyle: api.themeStyle };
-function Workspace() {
+function Workspace({ openPreview }: { openPreview: OpenPreview }) {
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
@@ -102,7 +106,7 @@ function Workspace() {
       detail={detail}
       data={data}
       actions={docApi}
-      renderPreview={(props) => <DocPreview {...props} />}
+      renderPreview={(props) => <DocPreview {...props} openPreview={openPreview} />}
       persistLocation
       queryClient={queryClient}
       chrome={{
@@ -169,5 +173,42 @@ function Workspace() {
     />
   );
 }
-const root = document.getElementById("root");
-if (root) createRoot(root).render(<Workspace />);
+function mountWorkspace() {
+  const root = document.getElementById("root");
+  if (!root) return;
+  scheduleDraftCleanup();
+  const frame = window.frameElement;
+  const latest = Number(frame?.getAttribute("data-doc-version"));
+  const openPreview =
+    frame?.getAttribute("data-doc-kind") === "html" &&
+    !location.search &&
+    Number.isSafeInteger(latest) &&
+    latest > 0
+      ? prepareHtmlPreview(
+          docApi.createPreview,
+          location.pathname.slice(1),
+          latest,
+          previewCompatibility.accepted() ? "compatible" : "blocked",
+        )
+      : docApi.createPreview;
+  createRoot(root).render(<Workspace openPreview={openPreview} />);
+}
+
+function prepareViewer(frame: Element) {
+  const activate = () => {
+    const id = frame.getAttribute("data-doc-id");
+    if (!id || !documentIdPattern.test(id)) return;
+    observer.disconnect();
+    frame.removeAttribute("data-viewer-ready");
+    history.replaceState(null, "", `/${id}`);
+    mountWorkspace();
+  };
+  const observer = new MutationObserver(activate);
+  observer.observe(frame, { attributes: true, attributeFilter: ["data-doc-id"] });
+  frame.setAttribute("data-viewer-ready", "");
+  activate();
+}
+
+if (location.pathname !== docViewerPath) mountWorkspace();
+else if (window.frameElement) prepareViewer(window.frameElement);
+else location.replace("/?view=library");

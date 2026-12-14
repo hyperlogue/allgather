@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { documentIdPattern } from "../shared/library.ts";
+import { documentIdPattern, docViewerPath } from "../shared/library.ts";
 import docPage from "../web/doc.html";
 import page from "../web/index.html";
 import { createApp, Updates } from "./app.ts";
@@ -52,8 +52,11 @@ export async function openApplication(settings: Config) {
       settings.gitSyncSeconds,
     );
     const [mainAssets, docAssets] = await Promise.all([
-      loadAssets(page, undefined, docPage),
-      loadAssets(docPage, (path) => documentIdPattern.test(path.slice(1))),
+      loadAssets(page),
+      loadAssets(
+        docPage,
+        (path) => path === docViewerPath || documentIdPattern.test(path.slice(1)),
+      ),
     ]);
     const assets = async (request: Request) => {
       const response = await mainAssets(request);

@@ -80,7 +80,7 @@ test("module-relative assets resolve under nested document routes", async () => 
   }
 });
 
-test("viewer hints and immutable caching apply to fingerprinted assets only", async () => {
+test("only fingerprinted assets are immutable and gzip respects content negotiation", async () => {
   const directory = mkdtempSync(join(tmpdir(), "allgather-assets-"));
   const file = (name: string, loader: "html" | "js" | "css", text: string) => {
     const path = join(directory, name);
@@ -97,31 +97,13 @@ test("viewer hints and immutable caching apply to fingerprinted assets only", as
   };
   try {
     const script = "document.title = 'example';\n".repeat(100);
-    const viewer = file(
-      "viewer.html",
-      "html",
-      '<head><link rel="stylesheet" href="./chunk-abcdef12.css"><script src="./chunk-12345678.js"></script><script src="plain.js"></script></head>',
-    );
-    const host = file("index.html", "html", "<head></head>");
-    const bundle = {
+    const viewer = file("viewer.html", "html", '<script src="./chunk-12345678.js"></script>');
+    const assets = await loadAssets({
       index: viewer.path,
-      files: [
-        viewer,
-        file("chunk-abcdef12.css", "css", "body{}"),
-        file("chunk-12345678.js", "js", script),
-        file("chunk-87654321.js", "js", ""),
-        file("plain.js", "js", ""),
-      ],
-    };
-    const serve = await loadAssets({ index: host.path, files: [host] }, undefined, bundle);
-    const index = await serve(new Request("http://localhost/"));
+      files: [viewer, file("chunk-12345678.js", "js", script), file("plain.js", "js", "")],
+    });
+    const index = await assets(new Request("http://localhost/"));
     expect(index.headers.get("cache-control")).toBe("no-cache");
-    const html = await index.text();
-    expect(html).toContain('name="doc-asset" content="/chunk-abcdef12.css"');
-    expect(html).toContain('name="doc-asset" content="/chunk-12345678.js"');
-    expect(html).not.toContain("plain.js");
-    expect(html).not.toContain("chunk-87654321.js");
-    const assets = await loadAssets(bundle);
     const fetchScript = (encoding: string, method = "GET") =>
       assets(
         new Request("http://localhost/chunk-12345678.js", {

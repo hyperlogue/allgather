@@ -1,12 +1,60 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { DocApiError } from "../shared/doc-client.ts";
-import type { DocDetail, DocFile } from "../shared/docs.ts";
+import type { DocDetail, DocFile, DocPreviewContext } from "../shared/docs.ts";
 import { loadDoc } from "../web/doc/api.ts";
 import { draftImages } from "../web/doc/attachment-drafts.ts";
 import { docApi } from "../web/doc/doc-api.ts";
 import { refreshDoc, showEditedComment } from "../web/doc/doc-refresh.ts";
+import { type OpenPreview, prepareHtmlPreview } from "../web/doc/preview-opening.ts";
 import { docFilesQuery, prefetchDocFiles } from "../web/doc/useDocContent.ts";
+
+test("opening HTML starts one preview request and consumes its ticket once", async () => {
+  const first = Promise.withResolvers<DocPreviewContext>();
+  const open = mock<OpenPreview>(() => first.promise);
+  const preview = prepareHtmlPreview(open, "a", 2, "blocked");
+  expect(open).toHaveBeenCalledWith("a", 2, "index.html", "blocked");
+  const pending = preview("a", 2, "index.html", "blocked");
+  first.resolve({ id: "first" } as DocPreviewContext);
+  expect((await pending).id).toBe("first");
+  expect(open).toHaveBeenCalledTimes(1);
+  open.mockResolvedValue({ id: "next" } as DocPreviewContext);
+  expect((await preview("a", 2, "index.html", "blocked")).id).toBe("next");
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+test("a changed document, version, path or permission discards the opening ticket", async () => {
+  const changes: Parameters<OpenPreview>[] = [
+    ["b", 2, "index.html", "blocked"],
+    ["a", 3, "index.html", "blocked"],
+    ["a", 2, "index.md", "blocked"],
+    ["a", 2, "index.html", "compatible"],
+    ["a", 2, "index.html", "external"],
+  ];
+  for (const args of changes) {
+    const open = mock<OpenPreview>(async () => ({ id: "fresh" }) as DocPreviewContext);
+    open.mockResolvedValueOnce({ id: "previous" } as DocPreviewContext);
+    const preview = prepareHtmlPreview(open, "a", 2, "blocked");
+    expect((await preview(...args)).id).toBe("fresh");
+    expect(open).toHaveBeenLastCalledWith(...args);
+  }
+});
+
+test("a failed or delayed preview preparation falls back to a fresh request", async () => {
+  const open = mock<OpenPreview>(async () => ({ id: "fresh" }) as DocPreviewContext);
+  open.mockRejectedValueOnce(new Error("offline"));
+  const failed = prepareHtmlPreview(open, "a", 1, "blocked");
+  expect((await failed("a", 1, "index.html", "blocked")).id).toBe("fresh");
+  const now = spyOn(Date, "now").mockReturnValue(0);
+  try {
+    open.mockResolvedValueOnce({ id: "expired" } as DocPreviewContext);
+    const delayed = prepareHtmlPreview(open, "a", 1, "compatible");
+    now.mockReturnValue(61_000);
+    expect((await delayed("a", 1, "index.html", "compatible")).id).toBe("fresh");
+  } finally {
+    now.mockRestore();
+  }
+});
 
 test("the workspace shares the Library manifest request only for the selected publication", async () => {
   const client = new QueryClient();

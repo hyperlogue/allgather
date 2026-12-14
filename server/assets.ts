@@ -57,11 +57,7 @@ async function buildAssets(bundle: HTMLBundle) {
     }),
   );
   index = { ...index, body: new Blob([html]) };
-  const hints = [...assets.keys()]
-    .filter((path) => /^\/chunk-[a-z0-9]{8}\.(js|css)$/.test(path) && html.includes(path))
-    .map((path) => `<meta name="doc-asset" content="${path}">`)
-    .join("");
-  return { assets, index, hints, html };
+  return { assets, index };
 }
 function buildFailure(error: unknown) {
   const logs = error instanceof AggregateError ? error.errors.map(String) : [];
@@ -95,7 +91,6 @@ export async function loadAssets(
     /^\/[tsp]\/[^/]+$/.test(path) ||
     /^\/tower\/enroll\/enrollment-[a-zA-Z0-9]+$/.test(path) ||
     /^\/cli\/login\/cli-login-[A-Za-z0-9_-]{43}$/.test(path),
-  viewer?: HTMLBundle,
 ) {
   await currentBuild(bundle);
   return async (request: Request) => {
@@ -123,13 +118,6 @@ export async function loadAssets(
           : "no-cache",
     });
     let body = asset.body;
-    if (asset === built.index && viewer) {
-      const hints = await currentBuild(viewer).then(
-        (build) => build.hints,
-        () => "",
-      );
-      if (hints) body = new Blob([built.html.replace("</head>", `${hints}</head>`)]);
-    }
     if (asset.gzip) {
       headers.set("vary", "Accept-Encoding");
       if (acceptsGzip(request)) {

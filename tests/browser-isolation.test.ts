@@ -117,6 +117,8 @@ test("every application response carries the security headers, including pages a
       ["/health", {}, "DENY", "'none'"],
       ["/api/session", { headers: { origin: "https://elsewhere.example" } }, "DENY", "'none'"],
       ["/missing-route", { method: "POST" }, "DENY", "'none'"],
+      ["/doc-viewer", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
+      ["/doc-viewer", {}, "DENY", "'none'"],
       ["/doc_Zs9AH123456789abcdefgh", { headers: { cookie } }, "SAMEORIGIN", "'self'"],
       ["/doc/doc_Zs9AH123456789abcdefgh", { headers: { cookie } }, "DENY", "'none'"],
       ["/oauth/authorize", {}, "DENY", "'none'"],
@@ -141,6 +143,8 @@ test("every application response carries the security headers, including pages a
         path.startsWith("/oauth/") ? null : "same-origin",
       ]);
     }
+    expect((await get("/doc-viewer")).status).toBe(401);
+    expect((await get("/doc-viewer", { headers: { cookie } })).status).toBe(200);
     expect((await get("/")).headers.get("cache-control")).toBe("no-cache");
     expect((await get("/api/session")).headers.get("cache-control")).toBe("no-store");
   } finally {

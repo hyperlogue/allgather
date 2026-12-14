@@ -250,13 +250,21 @@ try {
           document.querySelector('.workspace-topbar').scrollWidth === main.clientWidth;
       })()`);
       await shot("library-small");
-      await b.evaluate(`document.querySelector('a.doc-row[href^="/doc_"]').click()`);
+      await b.until(`!!document.querySelector('iframe[data-viewer-ready]')`);
+      await b.evaluate(`window.preparedViewer = document.querySelector('iframe[data-viewer-ready]').contentDocument;
+        document.querySelector('a.doc-row[href^="/doc_"]').click()`);
       await b.until(
         `!!document.querySelector('.doc-frame[data-doc-kind="page"][data-doc-version="1"]')?.contentDocument?.querySelector('.bn-editor')`,
       );
+      await b.until(`document.querySelector('.doc-frame').contentDocument === window.preparedViewer &&
+        window.preparedViewer.location.pathname === '/' + new URLSearchParams(location.search).get('doc')`);
       await b.evaluate(
         `document.querySelector('.doc-frame').contentDocument.querySelector('[data-app-header] nav a').click()`,
       );
+      await b.until(
+        `document.querySelector('iframe[data-viewer-ready]')?.contentDocument?.location.pathname === '/doc-viewer'`,
+      );
+      await b.evaluate(`delete window.preparedViewer`);
       await b.until(`document.querySelectorAll('.doc-row').length === 2`);
       await b.evaluate(`document.querySelector('.library-filter-trigger').click()`);
       await b.until(`!!document.querySelector('.library-filters:modal .library-tag')`);

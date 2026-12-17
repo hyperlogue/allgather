@@ -258,6 +258,9 @@ try {
       );
       await b.until(`document.querySelector('.doc-frame').contentDocument === window.preparedViewer &&
         window.preparedViewer.location.pathname === '/' + new URLSearchParams(location.search).get('doc')`);
+      await b.until(
+        `getComputedStyle(document.querySelector('.app-main')).overscrollBehavior === 'auto'`,
+      );
       await b.evaluate(
         `document.querySelector('.doc-frame').contentDocument.querySelector('[data-app-header] nav a').click()`,
       );
@@ -266,6 +269,9 @@ try {
       );
       await b.evaluate(`delete window.preparedViewer`);
       await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await b.until(
+        `getComputedStyle(document.querySelector('.app-main')).overscrollBehavior === 'contain'`,
+      );
       await b.evaluate(`document.querySelector('.library-filter-trigger').click()`);
       await b.until(`!!document.querySelector('.library-filters:modal .library-tag')`);
       await b.evaluate(`document.querySelector('.library-tag').click()`);

@@ -8,11 +8,18 @@ import { previewBridgeCall } from "../web/doc/preview-bridge.ts";
 import { previewLinkAction } from "../web/doc/preview-links.ts";
 
 test("handoff defaults to the latest publisher and respects an explicit choice", () => {
-  const other = { session_id: "other", label: "Other", selected: false, direct_push: true };
+  const other = {
+    session_id: "other",
+    label: "Other",
+    selected: false,
+    ready: true,
+    direct_push: true,
+  };
   const publisher = {
     session_id: "publisher",
     label: "Publisher",
     selected: true,
+    ready: true,
     direct_push: true,
   };
   const recipients = [other, publisher];
@@ -20,6 +27,23 @@ test("handoff defaults to the latest publisher and respects an explicit choice",
   expect(handoffAgents(recipients, other.session_id).target).toBe(other);
   expect(handoffAgents([publisher], other.session_id).target).toBeUndefined();
   expect(handoffAgents([other, { ...publisher, direct_push: false }], null).target).toBeUndefined();
+});
+
+test("connected background watches can be chosen without becoming automatic defaults", () => {
+  const watch = {
+    session_id: "publisher",
+    label: "Publisher",
+    selected: true,
+    ready: true,
+    direct_push: false,
+  };
+  const cli = { ...watch, session_id: "watcher:client:name:review", selected: false };
+  const offline = { ...watch, session_id: "offline", ready: false };
+  const recipients = [watch, cli, offline];
+  expect(handoffAgents(recipients, null)).toEqual({ agents: [watch, cli], target: undefined });
+  expect(handoffAgents(recipients, watch.session_id).target).toBe(watch);
+  expect(handoffAgents(recipients, cli.session_id).target).toBe(cli);
+  expect(handoffAgents([cli, offline], watch.session_id).target).toBeUndefined();
 });
 
 const thread = (id: string, status: DocThread["status"]) =>

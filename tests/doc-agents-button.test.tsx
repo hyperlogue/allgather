@@ -3,8 +3,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DocDetail, DocThread } from "../shared/docs.ts";
 import { DocAgentProvider, DocAgentsButton } from "../web/doc/components/DocHandoffButton.tsx";
+import type { DocRecipient } from "../web/doc/handoff-request.ts";
 
-function renderAgents(sessions: (string | null)[], reviewActivity?: DocDetail["reviewActivity"]) {
+function renderAgents(
+  sessions: (string | null)[],
+  reviewActivity?: DocDetail["reviewActivity"],
+  recipients: DocRecipient[] = [],
+) {
+  const client = new QueryClient();
+  client.setQueryData(["doc-recipients", "doc", 1], recipients);
   const timestamp = "2026-01-01T00:00:00Z";
   const threads = sessions.map(
     (sessionId, index): DocThread => ({
@@ -28,13 +35,29 @@ function renderAgents(sessions: (string | null)[], reviewActivity?: DocDetail["r
     }),
   );
   return renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <DocAgentProvider doc="doc" latestSeq={1}>
         <DocAgentsButton detail={{ threads, reviewActivity, agentLabels: { first: "Atlas" } }} />
       </DocAgentProvider>
     </QueryClientProvider>,
   );
 }
+
+test("a connected watch indicates readiness without showing review activity", () => {
+  const watcher = {
+    session_id: "first",
+    label: "Atlas",
+    selected: true,
+    ready: true,
+    direct_push: false,
+  };
+  const watching = renderAgents([], [], [watcher]);
+  expect(watching).toContain('data-agent-ready="true"');
+  expect(watching).toContain('aria-description="Watching · Atlas"');
+  expect(watching).not.toContain("data-agent-working");
+  expect(renderAgents([], [], [{ ...watcher, ready: false }])).not.toContain("data-agent-ready");
+  expect(renderAgents(["first"], [], [watcher])).toContain('data-agent-working="true"');
+});
 
 test("the Agents button keeps its icon and describes claimed threads", () => {
   const idle = renderAgents([null]);

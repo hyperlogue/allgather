@@ -7,6 +7,7 @@ import { useDocDraftCount } from "./doc-drafts.ts";
 import { useDiscussionHandoffReceipt } from "./doc-handoff.ts";
 import { useThreadStatusPending } from "./doc-thread-status.ts";
 import { useDocClient } from "./doc-ui-context.tsx";
+import type { DocRecipient } from "./handoff-request.ts";
 import { useTranslation } from "./i18n.ts";
 
 // The navbar and panel share delivery rules, receipts, and a mutation key so
@@ -53,14 +54,14 @@ export function useDocHandoff(detail: DocDetail) {
                     : null;
   const mutation = useMutation({
     mutationKey,
-    mutationFn: async (recipient: string) => {
+    mutationFn: async (recipient: DocRecipient) => {
       setNotice("");
       const snapshot = receipt.begin();
       if (!snapshot) throw new Error(t("useDocHandoff.pendingCommentsAreStillLoadingTryAgain"));
       const result = await call<{ notification: DocNotification }>("docs_submit", {
         doc_id: detail.id,
-        recipients: [recipient],
-        direct_push: true,
+        recipients: [recipient.session_id],
+        direct_push: recipient.direct_push,
         operation_key: crypto.randomUUID(),
       });
       if (result.notification.state !== "sent" && result.notification.state !== "queued")
@@ -77,6 +78,7 @@ export function useDocHandoff(detail: DocDetail) {
       Promise.all([
         qc.invalidateQueries({ queryKey: ["doc", detail.id] }),
         qc.invalidateQueries({ queryKey: ["doc-watchers", detail.id] }),
+        qc.invalidateQueries({ queryKey: ["doc-recipients", detail.id] }),
         qc.invalidateQueries({ queryKey: ["doc-deliveries", detail.id] }),
       ]),
   });

@@ -62,6 +62,11 @@ function useAgents(doc: string, latestSeq: number | undefined) {
         ? 2000
         : false,
   });
+  const revision = useLive({ fast: [`doc:${doc}`] });
+  const { refetch } = options;
+  useEffect(() => {
+    if (revision) void refetch();
+  }, [revision, refetch]);
   const { agents, target } = handoffAgents(options.isError ? [] : (options.data ?? []), preferred);
   const select = (id: string) => {
     writeDisplayPreference(storageKey, id);
@@ -113,7 +118,7 @@ export function DocHandoffButton({
       return;
     }
     try {
-      settleHandoff(handoff.docId, await handoff.send(target.session_id));
+      settleHandoff(handoff.docId, await handoff.send(target));
     } catch {
       settleHandoff(handoff.docId);
     }
@@ -227,7 +232,11 @@ export function DocAgentsButton({
   const names = [...workingAgents]
     .map((id) => (agentLabels && Object.hasOwn(agentLabels, id) && agentLabels[id]) || id)
     .join(", ");
-  const description = workingAgents.size ? `${summary}\n${names}` : undefined;
+  const status = (agent: DocRecipient) =>
+    agent.direct_push ? t("agents.directPush") : t("agents.watching");
+  const description = workingAgents.size
+    ? `${summary}\n${names}`
+    : agents.map((agent) => `${status(agent)} · ${agent.label}`).join("\n") || undefined;
   const label = t("agents.agents");
   const command = `allgather doc watch ${doc}`;
   const visible = agents.filter((a) =>
@@ -254,15 +263,23 @@ export function DocAgentsButton({
     <>
       <HeaderIconButton
         ref={trigger}
+        className="relative"
         aria-label={label}
         aria-description={description}
         title={description ? `${label}\n${description}` : label}
-        data-agent-working={description ? true : undefined}
+        data-agent-ready={agents.length > 0 || undefined}
+        data-agent-working={workingAgents.size > 0 || undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
       >
         <AgentIcon />
+        {agents.length > 0 && !workingAgents.size && (
+          <span
+            aria-hidden="true"
+            className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-(--success) ring-1 ring-(--bg-page) max-md:top-1 max-md:right-1"
+          />
+        )}
       </HeaderIconButton>
       {open && (
         <>
@@ -297,7 +314,7 @@ export function DocAgentsButton({
                 />
               </label>
             )}
-            {summary && (
+            {workingAgents.size > 0 && (
               <p className="border-b border-(--border) px-3 py-2 text-xs text-(--agent)">
                 {summary}
                 <span className="block break-all text-(--text-secondary)">{names}</span>
@@ -342,6 +359,7 @@ export function DocAgentsButton({
                             {a.session_id}
                           </span>
                         </span>
+                        <span className="shrink-0 text-2xs text-(--success)">{status(a)}</span>
                         {chosen && <CheckIcon className="size-4 shrink-0 text-(--accent)" />}
                       </button>
                     );

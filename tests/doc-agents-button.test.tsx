@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DocDetail, DocThread } from "../shared/docs.ts";
+import type { DocDetail, DocThread, DocWatcher } from "../shared/docs.ts";
 import { DocAgentProvider, DocAgentsButton } from "../web/doc/components/DocHandoffButton.tsx";
 import type { DocRecipient } from "../web/doc/handoff-request.ts";
 
@@ -9,6 +9,7 @@ function renderAgents(
   sessions: (string | null)[],
   reviewActivity?: DocDetail["reviewActivity"],
   recipients: DocRecipient[] = [],
+  watchers: DocWatcher[] = [],
 ) {
   const client = new QueryClient();
   client.setQueryData(["doc-recipients", "doc", 1], recipients);
@@ -37,7 +38,10 @@ function renderAgents(
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <DocAgentProvider doc="doc" latestSeq={1}>
-        <DocAgentsButton detail={{ threads, reviewActivity, agentLabels: { first: "Atlas" } }} />
+        <DocAgentsButton
+          detail={{ threads, reviewActivity, agentLabels: { first: "Atlas" } }}
+          watchers={watchers}
+        />
       </DocAgentProvider>
     </QueryClientProvider>,
   );
@@ -57,6 +61,28 @@ test("a connected watch indicates readiness without showing review activity", ()
   expect(watching).not.toContain("data-agent-working");
   expect(renderAgents([], [], [{ ...watcher, ready: false }])).not.toContain("data-agent-ready");
   expect(renderAgents(["first"], [], [watcher])).toContain('data-agent-working="true"');
+});
+
+test("a disconnected listener is named without a ready or working indicator", () => {
+  const offline = renderAgents(
+    [],
+    [],
+    [],
+    [
+      {
+        id: "listener",
+        kind: "listen",
+        label: "Atlas",
+        actor: { role: "agent", sessionId: "first" },
+        connectionState: "disconnected",
+        connectedAt: "2026-01-01T00:00:00Z",
+        error: "Session offline",
+      },
+    ],
+  );
+  expect(offline).toContain('aria-description="Unavailable · Atlas"');
+  expect(offline).not.toContain("data-agent-ready");
+  expect(offline).not.toContain("data-agent-working");
 });
 
 test("the Agents button keeps its icon and describes claimed threads", () => {

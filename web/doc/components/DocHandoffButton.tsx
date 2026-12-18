@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { DocDetail } from "../../../shared/docs.ts";
+import type { DocDetail, DocWatcher } from "../../../shared/docs.ts";
 import { call } from "../../api.ts";
 import { useLive } from "../../live.ts";
 import { copyText } from "../clipboard.ts";
@@ -202,8 +202,10 @@ function Disclosure({
 
 export function DocAgentsButton({
   detail: { delivery, threads, agentLabels, reviewActivity = [] },
+  watchers = [],
 }: {
   detail: Pick<DocDetail, "delivery" | "threads" | "agentLabels" | "reviewActivity">;
+  watchers?: DocWatcher[];
 }) {
   const { t } = useTranslation();
   const { open, setOpen, agents, target, select, options, doc } = useDocAgents();
@@ -234,20 +236,29 @@ export function DocAgentsButton({
     .join(", ");
   const status = (agent: DocRecipient) =>
     agent.direct_push ? t("agents.directPush") : t("agents.watching");
+  const unavailable = watchers.filter(
+    (watcher) => watcher.error && !agents.some((a) => a.session_id === watcher.actor.sessionId),
+  );
+  const unavailableName = (watcher: DocWatcher) =>
+    watcher.label || watcher.actor.sessionId || t("agents.agents");
   const description = workingAgents.size
     ? `${summary}\n${names}`
-    : agents.map((agent) => `${status(agent)} · ${agent.label}`).join("\n") || undefined;
+    : agents.length
+      ? agents.map((agent) => `${status(agent)} · ${agent.label}`).join("\n")
+      : unavailable.map((w) => `${t("agents.unavailable")} · ${unavailableName(w)}`).join("\n") ||
+        undefined;
   const label = t("agents.agents");
   const command = `allgather doc watch ${doc}`;
-  const visible = agents.filter((a) =>
-    [a.label, a.session_id].some((text) =>
-      text.toLowerCase().includes(search.trim().toLowerCase()),
-    ),
+  const query = search.trim().toLowerCase();
+  const matches = (text: string) => text.toLowerCase().includes(query);
+  const visible = agents.filter((a) => matches(a.label) || matches(a.session_id));
+  const visibleUnavailable = unavailable.filter(
+    (w) => matches(unavailableName(w)) || matches(w.actor.sessionId ?? ""),
   );
   useEffect(() => {
     if (!open) setSearch("");
   }, [open]);
-  const searchable = !options.isFetched || agents.length > 0;
+  const searchable = !options.isFetched || agents.length + unavailable.length > 0;
   const moveFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const stops = Array.from(
@@ -330,9 +341,9 @@ export function DocAgentsButton({
                 </p>
               ) : options.isPending ? (
                 <p className="px-2 pb-2 text-xs text-(--text-muted)">{t("agents.finding")}</p>
-              ) : !visible.length ? (
+              ) : !visible.length && !visibleUnavailable.length ? (
                 <p className="px-2 pb-2 text-xs text-(--text-muted)">
-                  {agents.length ? t("agents.noMatches") : t("agents.noAgents")}
+                  {query ? t("agents.noMatches") : t("agents.noAgents")}
                 </p>
               ) : (
                 <div className="max-h-64 overflow-y-auto">
@@ -364,6 +375,19 @@ export function DocAgentsButton({
                       </button>
                     );
                   })}
+                  {visibleUnavailable.map((watcher) => (
+                    <div key={watcher.id} className="px-2 py-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{unavailableName(watcher)}</span>
+                        <span className="shrink-0 text-2xs text-(--text-muted)">
+                          {t("agents.unavailable")}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 break-words text-2xs text-(--text-secondary)">
+                        {watcher.error}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

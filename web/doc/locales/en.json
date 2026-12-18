@@ -10,6 +10,7 @@
     "noAgents": "No agents are listening",
     "watching": "Watching",
     "directPush": "Direct push",
+    "unavailable": "Unavailable",
     "watch": "Watch comments from the CLI",
     "select": "Select a default agent",
     "choose": "Choose an agent",

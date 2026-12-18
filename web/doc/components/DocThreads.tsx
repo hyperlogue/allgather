@@ -887,6 +887,7 @@ export function DocThreads({
   }, [activeThread, detail.threads, setTab]);
   const handoff = useDocHandoff(detail);
   const { draftCount, watchers, pending } = handoff;
+  const connected = watchers.find((watcher) => watcher.connectionState === "connected");
   const noteOpen = useDocNoteOpen(detail.id);
   const wasNoteOpen = useRef(noteOpen);
   useEffect(() => {
@@ -1093,14 +1094,14 @@ export function DocThreads({
             )}
             <span
               className="truncate text-2xs text-neutral-400"
-              title={watchers[0]?.label ?? watchers[0]?.actor.sessionId ?? undefined}
+              title={connected?.label ?? connected?.actor.sessionId ?? undefined}
             >
               {detail.working
                 ? t("common.agentWorking")
-                : watchers.length
-                  ? watchers[0]?.mode === "fallback"
+                : connected
+                  ? connected.mode === "fallback"
                     ? t("threads.fallbackRegistered")
-                    : watchers[0]?.mode === "explicit"
+                    : connected.mode === "explicit"
                       ? t("threads.listenerRegistered")
                       : t("common.agentListening")
                   : pending

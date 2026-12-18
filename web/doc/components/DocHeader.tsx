@@ -19,7 +19,7 @@ import {
   useEscape,
   usePopoverFocus,
 } from "../ui.tsx";
-import { useDocHandoff } from "../useDocHandoff.ts";
+import { useDocHandoff, useDocWatchers } from "../useDocHandoff.ts";
 import { AgentName } from "./AgentName.tsx";
 import { CommandPaletteButton } from "./CommandPalette.tsx";
 import { DocActionDialog } from "./DocActionDialog.tsx";
@@ -362,6 +362,7 @@ export function DocHeader({
   const { chrome } = useDocUI();
   const mobile = useIsMobile();
   detail = useOptimisticDoc(detail);
+  const { data: watchers } = useDocWatchers(detail.id);
   const docApi = useDocClient();
   const qc = useQueryClient();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -512,7 +513,7 @@ export function DocHeader({
           />
         </div>
       )}
-      <DocAgentsButton detail={detail} />
+      <DocAgentsButton detail={detail} watchers={watchers} />
       {onToggleCommenting && (!mobile || detail.state === "active") && (
         <Button
           disabled={commentingLocked}

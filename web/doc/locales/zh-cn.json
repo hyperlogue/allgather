@@ -10,6 +10,7 @@
     "noAgents": "暂无智能体监听",
     "watching": "监听中",
     "directPush": "直接推送",
+    "unavailable": "暂不可用",
     "watch": "通过命令行监听评论",
     "select": "选择默认智能体",
     "choose": "选择智能体",

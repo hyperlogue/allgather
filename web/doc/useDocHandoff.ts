@@ -10,11 +10,18 @@ import { useDocClient } from "./doc-ui-context.tsx";
 import type { DocRecipient } from "./handoff-request.ts";
 import { useTranslation } from "./i18n.ts";
 
+export function useDocWatchers(id: string) {
+  const docApi = useDocClient();
+  return useQuery({
+    queryKey: ["doc-watchers", id],
+    queryFn: () => docApi.watchers(id),
+  });
+}
+
 // The navbar and panel share delivery rules, receipts, and a mutation key so
 // either control can send a batch without duplicating an in-flight handoff.
 export function useDocHandoff(detail: DocDetail) {
   const { t } = useTranslation();
-  const docApi = useDocClient();
   const qc = useQueryClient();
   const mutationKey = ["doc-handoff", detail.id];
   const isPending = useIsMutating({ mutationKey }) > 0;
@@ -27,10 +34,7 @@ export function useDocHandoff(detail: DocDetail) {
   );
   const receipt = useDiscussionHandoffReceipt(detail.id, detail.threads, comments);
   const [notice, setNotice] = useState("");
-  const { data: watchers = [], isPending: loadingWatchers } = useQuery({
-    queryKey: ["doc-watchers", detail.id],
-    queryFn: () => docApi.watchers(detail.id),
-  });
+  const { data: watchers = [], isPending: loadingWatchers } = useDocWatchers(detail.id);
   const pending =
     detail.threads.filter(hasUnsentDocThread).length +
     comments.filter((comment) => comment.author.role === "human" && comment.sentAt === null).length;

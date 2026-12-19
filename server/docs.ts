@@ -5,6 +5,7 @@ import { DocError } from "../shared/doc-validation.ts";
 import {
   type DocActor,
   type DocDetail,
+  type DocReview,
   type DocumentWorkLink,
   docAgentIds,
 } from "../shared/docs.ts";
@@ -113,6 +114,53 @@ export class Docs {
         deleted: !!row.deleted_at,
       }));
   }
+  private reviews(id: string, principal: Principal): DocReview[] {
+    if (!can(principal, "tasks:read")) return [];
+    const scope = this.w.access.projectSql("t.project_id");
+    const rows = this.w.all<{
+      taskId: string;
+      versionId: string;
+      assignee: string;
+      status: DocReview["status"];
+    }>(
+      `SELECT t.id AS taskId, r.target_id AS versionId, t.assignee,
+          CASE WHEN t.closed_at IS NULL THEN 'open' ELSE 'approved' END AS status
+       FROM doc_entities d
+       JOIN entities v ON v.id=d.entity_id AND v.kind='doc_version'
+       JOIN relations r ON r.target_id=d.entity_id AND r.type='references'
+       JOIN tasks t ON t.id=r.source_id
+       WHERE d.doc_id=? AND ${scope.sql} AND (
+         (t.closed_at IS NULL AND t.assignee IS NOT NULL
+           AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review'))
+         OR (t.is_done=1 AND r.target_id=(
+           SELECT json_extract(o.details,'$.approve_version_id')
+           FROM audit_events a JOIN audit_operations o ON o.id=a.operation_id
+           WHERE a.task_id=t.id AND a.entity_type='tasks' AND o.operation='tasks_resolve'
+           ORDER BY a.sequence DESC LIMIT 1)))
+       ORDER BY t.created_at DESC, t.id`,
+      id,
+      ...scope.args,
+    );
+    const reviews: DocReview[] = [];
+    for (const row of rows) {
+      const assignee: DocReview["assignee"] =
+        row.status === "approved" ? { kind: "owner", id: "owner" } : JSON.parse(row.assignee);
+      let label: string | null | undefined;
+      if (assignee.kind === "session") {
+        if (!can(principal, "sessions:read") || !this.w.access.session(assignee.id)) continue;
+        assignee.id = this.w.sessions.resolve(assignee.id);
+        label = this.w.one<{ label: string | null }>(
+          "SELECT label FROM agent_sessions WHERE id=?",
+          assignee.id,
+        )?.label;
+      } else if (assignee.kind === "role") {
+        if (!this.w.access.project(null)) continue;
+        label = this.w.sessions.role(assignee.id).name;
+      }
+      reviews.push({ ...row, assignee, ...(label && { label }) });
+    }
+    return reviews;
+  }
   detail(id: string, principal?: Principal): DocDetail & { delivery: DocDelivery | null } {
     const detail: DocDetail & { delivery: DocDelivery | null } = {
       ...this.store.get(id),
@@ -125,20 +173,10 @@ export class Docs {
     };
     if (detail.kind === "page") detail.pageRevisions = this.store.pages.revisions(id) ?? undefined;
     if (principal) {
-      const scope = this.w.access.projectSql("e.project_id");
-      detail.ownerReviews = can(principal, "tasks:read")
-        ? this.w.all<{ taskId: string; versionId: string }>(
-            `SELECT t.id AS taskId, r.target_id AS versionId FROM doc_entities d
-         JOIN entities v ON v.id=d.entity_id AND v.kind='doc_version'
-         JOIN relations r ON r.target_id=d.entity_id AND r.type='references'
-         JOIN tasks t ON t.id=r.source_id JOIN entities e ON e.id=t.id AND e.kind='task'
-         WHERE d.doc_id=? AND ${scope.sql} AND t.closed_at IS NULL AND json_extract(t.assignee,'$.kind')='owner'
-         AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review')
-         ORDER BY t.created_at DESC, t.id`,
-            id,
-            ...scope.args,
-          )
-        : [];
+      detail.reviews = this.reviews(id, principal);
+      detail.ownerReviews = detail.reviews
+        .filter((r) => r.status === "open" && r.assignee.kind === "owner")
+        .map(({ taskId, versionId }) => ({ taskId, versionId }));
       detail.openWork = this.workLinks(id, principal, "open");
       detail.originalWork = this.workLinks(id, principal, "original");
     }

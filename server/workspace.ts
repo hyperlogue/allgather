@@ -489,6 +489,7 @@ export class Workspace {
             [
               "target_session_id",
               "task_id",
+              "approve_version_id",
               "project_id",
               "repository_id",
               "relation_id",

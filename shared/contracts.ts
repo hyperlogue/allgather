@@ -1193,7 +1193,12 @@ export const operations = {
     true,
   ),
   tasks_resolve: spec(
-    z.object({ ...change, comment: note.optional(), labels: labels.optional() }),
+    z.object({
+      ...change,
+      comment: note.optional(),
+      labels: labels.optional(),
+      approve_version_id: id.optional(),
+    }),
     "tasks:write",
     "Resolve the task with is_done=true. All blockers must be satisfied. Parenthood is grouping only.",
     true,

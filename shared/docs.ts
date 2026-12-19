@@ -9,6 +9,7 @@ export type {
 } from "./doc-usage.ts";
 
 import type { AttachmentInput, DocAttachment } from "./attachments.ts";
+import type { Assignment } from "./contracts.ts";
 import type { DocDelivery } from "./doc-delivery.ts";
 import type { WorkerSubscription } from "./doc-subscription.ts";
 
@@ -316,11 +317,19 @@ export interface DocumentWorkLink {
   kind: "task" | "doc_thread";
   deleted: boolean;
 }
+export type DocReview = {
+  taskId: string;
+  versionId: string;
+  assignee: Assignment;
+  status: "open" | "approved";
+  label?: string;
+};
 export interface DocDetail extends Doc {
   reviewActivity?: { sessionId: string; threadIds: string[] }[];
   pageRevisions?: { current: number; saved: number | null };
   delivery?: DocDelivery | null;
   ownerReviews?: { taskId: string; versionId: string }[];
+  reviews?: DocReview[];
   openWork?: DocumentWorkLink[];
   originalWork?: DocumentWorkLink[];
   trashRetentionDays: number;

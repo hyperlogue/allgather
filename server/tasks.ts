@@ -104,6 +104,32 @@ export class Tasks {
   private open(t: Task) {
     if (t.closed_at) throw new AppError("reopen_required", "Reopen the task first", 409);
   }
+  private checkApproval(task: Task, versionId: string, p: Principal) {
+    if (
+      p.kind !== "owner" ||
+      this.w.operator.kind !== "user" ||
+      !can(p, "tasks:read") ||
+      !can(p, "docs:read")
+    )
+      throw new AppError("forbidden", "Only the owner can approve a document version", 403);
+    if (
+      task.assignee?.kind !== "owner" ||
+      !task.labels.includes("review") ||
+      !this.w.one(
+        `SELECT 1 FROM relations r
+         JOIN entities v ON v.id=r.target_id AND v.kind='doc_version' AND v.deleted_at IS NULL
+         JOIN doc_entities d ON d.entity_id=v.id JOIN docs ON docs.id=d.doc_id
+         WHERE r.type='references' AND r.source_id=? AND r.target_id=? AND docs.state='active'`,
+        task.id,
+        versionId,
+      )
+    )
+      throw new AppError(
+        "invalid_review_version",
+        "This version has no matching owner review",
+        409,
+      );
+  }
   assignment(value: Assignment | null) {
     if (!value || value.kind === "owner") return;
     if (value.kind === "session") this.w.sessions.get(value.id);
@@ -530,6 +556,7 @@ export class Tasks {
             "Satisfy all blockers and prerequisites before resolving",
             409,
           );
+        if (a.approve_version_id) this.checkApproval(t, String(a.approve_version_id), p);
         this.w.run(
           "UPDATE tasks SET is_done=?,closed_at=? WHERE id=?",
           name === "tasks_resolve" ? 1 : 0,

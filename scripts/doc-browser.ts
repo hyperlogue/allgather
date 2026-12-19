@@ -132,6 +132,13 @@ export async function verifyDocBrowser(
     if (publishNext) {
       await publishNext();
       await b.until(`document.querySelector('${latest}')?.offsetWidth > 0`);
+      await tap('[data-app-header] button[aria-label="Review v1 · Awaiting approval"]');
+      const approve = "dialog:modal li button[aria-describedby]";
+      await b.until(`document.querySelector('${approve}:enabled')?.textContent === 'Approve v1'`);
+      await tap(approve);
+      await b.until(
+        `!document.querySelector('dialog:modal') && document.querySelector('[data-app-header] button[aria-label="v1 approved by you"]')?.offsetWidth > 0`,
+      );
     }
     const closeButton = '[data-doc-title-card] button[aria-label="Close"]';
     const focusOutline = "getComputedStyle(document.activeElement).outlineStyle";
@@ -176,6 +183,9 @@ export async function verifyDocBrowser(
       await b.until(`!document.querySelector('${latest}')`);
       await tap('[data-tour="details"]');
       await b.until(`document.querySelector('[data-tour="versions"]')?.value === '2'`);
+      await b.until(
+        `document.querySelector('[data-app-header] [role=dialog] button[aria-label="Request review for v2"]')?.offsetWidth > 0`,
+      );
     }
     const errors = await b.evaluate<string[]>("window.testErrors");
     if (errors.length) throw new Error(errors.join("\n"));

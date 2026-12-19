@@ -1,161 +1,287 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AgentSession, Page, Role, Task } from "../../../shared/contracts.ts";
-import type { DocDetail } from "../../../shared/docs.ts";
+import type { DocDetail, DocReview } from "../../../shared/docs.ts";
 import { call } from "../../api.ts";
 import { parseAssignment } from "../../task-assignment.tsx";
-import { useTranslation } from "../i18n.ts";
-import { Button, StrokeIcon } from "../ui.tsx";
+import { getLanguageTag, useTranslation } from "../i18n.ts";
+import { suspendKeys } from "../keys.ts";
+import { Button } from "../ui.tsx";
+import { ReviewIcon, reviewState } from "./ReviewIcon.tsx";
 import { HeaderIconButton } from "./WorkspaceHeader.tsx";
-
-export function ReviewIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <path d="M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3" />
-      <rect x="9" y="2.5" width="6" height="3" rx="1" />
-      <path d="m9 13 2 2 4-4" />
-    </StrokeIcon>
-  );
-}
 
 export function RequestReviewButton({
   seq,
   docId,
-  review,
+  reviews,
+  mobileMenu,
   onClick,
 }: {
   seq: number;
   docId: string;
-  review?: string;
+  reviews: DocReview[];
+  mobileMenu: boolean;
   onClick: () => void;
 }) {
   const { t } = useTranslation();
-  const [opened, setOpened] = useState<string | null>(null);
-  const label = t(review ? "agents.openApproval" : "agents.requestReview", { seq });
+  const [open, setOpen] = useState(false);
+  const state = reviewState(reviews);
+  const assignees = new Set(
+    reviews
+      .filter((review) => review.status === "open" && review.assignee.kind !== "owner")
+      .map((review) => review.label || review.assignee.id),
+  );
+  function label() {
+    if (state === "request") return t("agents.requestReview", { seq });
+    if (state === "approved") return t("agents.approvedByYou", { seq });
+    if (!assignees.size) return t("agents.awaitingApproval", { seq });
+    const names = state === "pending" ? [t("agents.you"), ...assignees] : assignees;
+    return t(state === "pending" ? "agents.sharedReview" : "agents.assignedReview", {
+      seq,
+      names: new Intl.ListFormat(getLanguageTag()).format(names),
+    });
+  }
+  const title = label();
+  useEffect(() => {
+    if (state === "request") setOpen(false);
+  }, [state]);
   return (
     <>
       <HeaderIconButton
-        mobileMenu
-        title={label}
-        aria-label={label}
-        onClick={() => {
-          if (review) setOpened(review);
-          else onClick();
-        }}
+        mobileMenu={mobileMenu}
+        title={title}
+        aria-label={title}
+        aria-haspopup="dialog"
+        className={state === "pending" ? "bg-(--accent-surface)!" : undefined}
+        onClick={state === "request" ? onClick : () => setOpen(true)}
       >
-        {review ? (
-          <ReviewIcon className="size-4 text-(--accent)" />
-        ) : (
-          <StrokeIcon className="size-4">
-            <rect x="4" y="4" width="16" height="17" rx="2" />
-            <path d="M9 4V2h6v2M8 12h8m-4-4v8" />
-          </StrokeIcon>
-        )}
+        <ReviewIcon state={state} />
       </HeaderIconButton>
-      {review && opened === review && (
-        <ReviewApproval
-          key={review}
+      {open && state !== "request" && (
+        <ReviewDetails
           docId={docId}
-          taskId={review}
+          reviews={reviews}
+          state={state}
           seq={seq}
-          close={() => setOpened(null)}
+          close={() => setOpen(false)}
+          request={() => {
+            setOpen(false);
+            onClick();
+          }}
         />
       )}
     </>
   );
 }
 
-function ReviewApproval({
+function showReviewDialog(node: HTMLDialogElement | null) {
+  if (!node) return;
+  const resume = suspendKeys();
+  node.showModal();
+  return () => {
+    node.close();
+    resume();
+  };
+}
+
+function ReviewDetails({
   docId,
-  taskId,
+  reviews,
+  state,
   seq,
   close,
+  request,
 }: {
   docId: string;
-  taskId: string;
+  reviews: DocReview[];
+  state: "pending" | "agent" | "approved";
   seq: number;
   close: () => void;
+  request: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  const key = ["doc-review-task", taskId];
-  const task = useQuery({
-    queryKey: key,
-    queryFn: () => call<Task>("tasks_get", { task_id: taskId }),
-  });
   const approve = useMutation({
-    mutationFn: (revision: number) =>
+    mutationFn: (task: Task) =>
       call("tasks_resolve", {
-        task_id: taskId,
-        expected_revision: revision,
+        task_id: task.id,
+        expected_revision: task.revision,
+        approve_version_id: `${docId}@${seq}`,
         operation_key: crypto.randomUUID(),
         comment: `Approved v${seq} of ${docId}.`,
       }),
     onSuccess: close,
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: ["doc", docId] }),
-        qc.invalidateQueries({ queryKey: key }),
-      ]),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["doc", docId] }),
   });
+  const rank = (review: DocReview) =>
+    review.status === "approved" ? 2 : review.assignee.kind === "owner" ? 0 : 1;
   return (
     <dialog
-      ref={dialog}
+      ref={showReviewDialog}
+      onKeyDown={(event) => event.stopPropagation()}
       aria-labelledby={heading}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || approve.isPending) return;
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < left ||
+          event.clientX > right ||
+          event.clientY < top ||
+          event.clientY > bottom
+        )
+          close();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         if (!approve.isPending) close();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-(--border-control) bg-(--bg-overlay) p-5 text-(--text) r3-modal backdrop:bg-black/40"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-xl border border-(--border-control) bg-(--bg-overlay) p-5 text-(--text) [overflow-wrap:anywhere] r3-modal backdrop:bg-black/40"
     >
       <h2 id={heading} className="flex items-center gap-2 font-semibold">
-        <ReviewIcon />
-        {t("agents.reviewVersion", { seq })}
+        <ReviewIcon state={state} />
+        {t(
+          state === "pending"
+            ? "agents.reviewVersion"
+            : state === "agent"
+              ? "agents.agentReview"
+              : "agents.approvedByYou",
+          { seq },
+        )}
       </h2>
-      {task.data && (
-        <div className="my-4">
-          <p className="font-medium">{task.data.title}</p>
-          <p className="mt-2 max-h-[45vh] overflow-y-auto whitespace-pre-wrap break-words text-sm text-(--text-secondary)">
-            {task.data.body}
-          </p>
-        </div>
-      )}
-      {(task.error || approve.error) && (
-        <p role="alert" className="text-sm text-(--danger)">
-          {(task.error ?? approve.error)?.message}
+      {state !== "pending" && (
+        <p className="mt-2 text-sm text-(--text-secondary)">
+          {t(state === "agent" ? "agents.noAction" : "agents.approvalScope", { seq })}
         </p>
       )}
-      <div className="mt-4 flex items-center gap-2">
-        <a
-          className="mr-auto text-sm text-(--accent)"
-          target="_top"
-          href={`/t/${encodeURIComponent(taskId)}`}
-        >
-          {taskId}
-        </a>
+      <ul className="my-4 max-h-[55dvh] divide-y divide-(--border) overflow-y-auto border-y border-(--border)">
+        {reviews
+          .toSorted((a, b) => rank(a) - rank(b))
+          .map((review) => (
+            <ReviewRow
+              key={review.taskId}
+              docId={docId}
+              seq={seq}
+              review={review}
+              busy={approve.isPending}
+              approve={approve.mutate}
+            />
+          ))}
+      </ul>
+      {approve.error && (
+        <p role="alert" className="mb-4 text-sm text-(--danger)">
+          {approve.error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
         <Button disabled={approve.isPending} onClick={close}>
           {t("common.close")}
         </Button>
-        <Button
-          variant="primary"
-          disabled={
-            approve.isPending ||
-            !task.data ||
-            task.data.assignee?.kind !== "owner" ||
-            !!task.data.closed_at ||
-            task.data.blocked
-          }
-          onClick={() => task.data && approve.mutate(task.data.revision)}
-        >
-          {t("agents.approve")}
-        </Button>
+        {state !== "pending" && (
+          <Button variant="primary" disabled={approve.isPending} onClick={request}>
+            {t(
+              reviews.some((r) => r.status === "approved")
+                ? "agents.requestAgain"
+                : "agents.request",
+            )}
+          </Button>
+        )}
       </div>
     </dialog>
+  );
+}
+
+function ReviewRow({
+  review,
+  docId,
+  seq,
+  busy,
+  approve,
+}: {
+  review: DocReview;
+  docId: string;
+  seq: number;
+  busy: boolean;
+  approve: (task: Task) => void;
+}) {
+  const { t } = useTranslation();
+  const { taskId, assignee } = review;
+  const taskLink = useId();
+  const state = reviewState([review]);
+  const {
+    data: task,
+    error,
+    isFetching,
+  } = useQuery({
+    queryKey: ["doc", docId, "review", taskId],
+    queryFn: () => call<Task>("tasks_get", { task_id: taskId }),
+    enabled: review.status === "open",
+  });
+  const changed =
+    task &&
+    (task.closed_at ||
+      task.assignee?.kind !== assignee.kind ||
+      task.assignee.id !== assignee.id ||
+      !task.labels.includes("review"));
+  const surface =
+    state === "pending"
+      ? "bg-(--accent-surface)"
+      : state === "agent"
+        ? "bg-[#7151bb]/10 dark:bg-[#b6a0ff]/10"
+        : "bg-(--success-surface)";
+  return (
+    <li className="flex items-start gap-3 py-3 text-sm">
+      <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${surface}`}>
+        <ReviewIcon state={state} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <strong className="font-semibold">
+            {assignee.kind === "owner"
+              ? t("agents.you")
+              : t(assignee.kind === "role" ? "agents.reviewRole" : "agents.reviewAgent", {
+                  name: review.label || assignee.id,
+                })}
+          </strong>
+          <a
+            id={taskLink}
+            className="text-xs text-(--accent) hover:underline"
+            target="_top"
+            href={`/t/${encodeURIComponent(taskId)}`}
+          >
+            {taskId}
+          </a>
+        </div>
+        {state === "approved" ? (
+          <p className="text-(--text-secondary)">{t("agents.approvedVersion", { seq })}</p>
+        ) : error || changed ? (
+          <p role="alert" className="text-(--danger)">
+            {error?.message ?? t("agents.reviewChanged")}
+          </p>
+        ) : task ? (
+          <>
+            <p className="font-medium">{task.title}</p>
+            <p className="mt-1 whitespace-pre-wrap text-(--text-secondary)">{task.body}</p>
+            {task.blocked && <p className="mt-2 text-(--warning)">{t("agents.reviewBlocked")}</p>}
+            {state === "pending" && (
+              <Button
+                aria-describedby={taskLink}
+                className="mt-3"
+                variant="primary"
+                disabled={busy || isFetching || task.blocked}
+                onClick={() => approve(task)}
+              >
+                {t("agents.approve", { seq })}
+              </Button>
+            )}
+          </>
+        ) : (
+          <p role="status" className="text-(--text-secondary)">
+            {t("common.loading")}
+          </p>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -172,9 +298,9 @@ export function ReviewRequestDialog({
   initial?: number;
   close: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const question = useRef<HTMLTextAreaElement>(null);
   const [seq, setSeq] = useState(initial ?? doc.latestVersion?.seq),
     [body, setBody] = useState(""),
@@ -186,7 +312,6 @@ export function ReviewRequestDialog({
     [error, setError] = useState(""),
     key = useRef(crypto.randomUUID());
   useEffect(() => {
-    dialog.current?.showModal();
     question.current?.focus();
   }, []);
   useEffect(() => {
@@ -229,7 +354,8 @@ export function ReviewRequestDialog({
   const taskHref = created && `/t/${encodeURIComponent(created.id)}`;
   return (
     <dialog
-      ref={dialog}
+      ref={showReviewDialog}
+      onKeyDown={(event) => event.stopPropagation()}
       aria-labelledby={`${ids}-title`}
       onCancel={(event) => {
         event.preventDefault();
@@ -239,33 +365,32 @@ export function ReviewRequestDialog({
     >
       <div className="flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-400/10 dark:text-primary-300">
-          <ReviewIcon />
+          <ReviewIcon state="request" />
         </span>
         <div className="min-w-0">
           <h2 id={`${ids}-title`} className="font-semibold">
-            {created ? "Review requested" : "Request review"}
+            {t(created ? "agents.requested" : "agents.request")}
           </h2>
           <p className="mt-0.5 truncate text-sm text-neutral-500">
-            {doc.title || "Untitled document"}
+            {doc.title || t("agents.untitledDocument")}
           </p>
         </div>
       </div>
       {created && taskHref ? (
         <>
           <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-300">
-            Created review task{" "}
-            <span className="font-mono text-xs text-neutral-500">{created.id}</span> for v{seq}.
+            {t("agents.taskCreated", { taskId: created.id, seq })}
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <Button type="button" onClick={close}>
-              Close
+              {t("common.close")}
             </Button>
             <a
               target="_top"
               href={taskHref}
               className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-medium text-white no-underline hover:bg-primary-500 max-md:min-h-9"
             >
-              Open task
+              {t("agents.openTask")}
             </a>
           </div>
         </>
@@ -277,9 +402,9 @@ export function ReviewRequestDialog({
             void submit();
           }}
         >
-          <div className="grid grid-cols-[6rem_1fr] gap-3">
+          <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
             <label className={fieldLabel}>
-              Version
+              {t("header.version")}
               <select
                 className={field}
                 value={seq}
@@ -295,17 +420,17 @@ export function ReviewRequestDialog({
               </select>
             </label>
             <label className={fieldLabel}>
-              Assign to
+              {t("agents.assignTo")}
               <select
                 className={field}
                 value={assignee}
                 disabled={busy}
                 onChange={(e) => setAssignee(e.target.value)}
               >
-                <option value="">Unassigned</option>
-                <option value="owner:owner">Owner</option>
+                <option value="">{t("agents.unassigned")}</option>
+                <option value="owner:owner">{t("version.owner")}</option>
                 {roles.length > 0 && (
-                  <optgroup label="Roles">
+                  <optgroup label={t("agents.roles")}>
                     {roles.map((r) => (
                       <option key={r.id} value={`role:${r.id}`}>
                         {r.name}
@@ -314,7 +439,7 @@ export function ReviewRequestDialog({
                   </optgroup>
                 )}
                 {sessions.length > 0 && (
-                  <optgroup label="Sessions">
+                  <optgroup label={t("agents.sessions")}>
                     {sessions.map((s) => (
                       <option key={s.id} value={`session:${s.id}`}>
                         {s.label ?? s.id}
@@ -326,14 +451,14 @@ export function ReviewRequestDialog({
             </label>
           </div>
           <label className={fieldLabel}>
-            What should the reviewer look at?
+            {t("agents.reviewQuestion")}
             <textarea
               ref={question}
               required
               rows={4}
               value={body}
               disabled={busy}
-              placeholder="e.g. Check the migration plan for data-loss risks"
+              placeholder={t("agents.reviewExample")}
               onChange={(e) => setBody(e.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -351,10 +476,10 @@ export function ReviewRequestDialog({
           )}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" disabled={busy} onClick={close}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="submit" variant="primary" disabled={busy || !seq || !body.trim()}>
-              {busy ? "Requesting…" : "Request review"}
+              {t(busy ? "agents.requesting" : "agents.request")}
             </Button>
           </div>
         </form>

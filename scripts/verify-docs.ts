@@ -47,6 +47,16 @@ try {
       p,
     );
   await publish(0);
+  await server.workspace.dispatch(
+    "tasks_create",
+    {
+      operation_key: "review-v1",
+      title: "Review the captured plan",
+      review_version_id: `${doc.id}@1`,
+      assignee: { kind: "owner", id: "owner" },
+    },
+    p,
+  );
   await verifyDocBrowser(
     executable,
     server.settings.ownerUrl,

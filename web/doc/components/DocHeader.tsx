@@ -10,6 +10,7 @@ import { getLanguageTag, useTranslation } from "../i18n.ts";
 import { useKeyBindings } from "../keys.ts";
 import type { MessageRef } from "../markdown.ts";
 import { useIsMobile } from "../mobile/useIsMobile.ts";
+import { useMediaQuery } from "../mobile/useMediaQuery.ts";
 
 import {
   Button,
@@ -442,18 +443,52 @@ export function DocHeader({
       </select>
     </label>
   );
+  const reviewId = `${detail.id}@${reviewVersion}`;
+  const reviews = detail.reviews?.filter((review) => review.versionId === reviewId) ?? [];
+  const reviewInMenu = mobile && reviews.length === 0;
   const review = reviewVersion !== undefined && onRequestReview && (
     <RequestReviewButton
+      key={reviewId}
       docId={detail.id}
-      review={
-        detail.ownerReviews?.find((r) => r.versionId === `${detail.id}@${reviewVersion}`)?.taskId
-      }
+      reviews={reviews}
+      mobileMenu={reviewInMenu}
       seq={reviewVersion}
       onClick={() => {
         setDetailsOpen(false);
         onRequestReview();
       }}
     />
+  );
+  const narrow = useMediaQuery("(width < 24rem)");
+  const commentInMenu =
+    narrow &&
+    !!review &&
+    !reviewInMenu &&
+    (detail.kind === "page" || reviewVersion !== latest?.seq);
+  const commentMode = onToggleCommenting && (!mobile || detail.state === "active") && (
+    <Button
+      disabled={commentingLocked}
+      variant={commenting ? "primary-outline" : "nav"}
+      className={
+        commentInMenu
+          ? "justify-start"
+          : "h-[calc(1.75rem-2px)] w-7 shrink-0 justify-center p-0! max-md:size-9"
+      }
+      data-tour="comment-mode"
+      aria-label={commenting ? t("header.exitCommentMode") : t("header.commentMode")}
+      title={commenting ? t("header.exitCommentModeC") : t("header.commentModeC")}
+      aria-pressed={commenting}
+      onClick={() => {
+        if (commentInMenu) setDetailsOpen(false);
+        onToggleCommenting();
+      }}
+    >
+      <StrokeIcon className="size-4">
+        <path d="M4 8V4h4M12 4h4v4M4 12v4h4" />
+        <path d="m10 10 4 11 2-5 5-2-11-4Z" />
+      </StrokeIcon>
+      {commentInMenu && (commenting ? t("header.exitCommentMode") : t("header.commentMode"))}
+    </Button>
   );
   const commands = onOpenCommandPalette && (
     <CommandPaletteButton
@@ -500,7 +535,7 @@ export function DocHeader({
         </span>
       )}
       {!mobile && <div className="min-w-0 flex-1" />}
-      {!mobile && review}
+      {!reviewInMenu && review}
       {onToggleDiscussion && (
         <div className="flex shrink-0 items-center max-md:hidden">
           <DocSendComments detail={detail} visible={!discussionVisible} />
@@ -514,23 +549,7 @@ export function DocHeader({
         </div>
       )}
       <DocAgentsButton detail={detail} watchers={watchers} />
-      {onToggleCommenting && (!mobile || detail.state === "active") && (
-        <Button
-          disabled={commentingLocked}
-          variant={commenting ? "primary-outline" : "nav"}
-          className="h-[calc(1.75rem-2px)] w-7 shrink-0 justify-center p-0! max-md:size-9"
-          data-tour="comment-mode"
-          aria-label={commenting ? t("header.exitCommentMode") : t("header.commentMode")}
-          title={commenting ? t("header.exitCommentModeC") : t("header.commentModeC")}
-          aria-pressed={commenting}
-          onClick={onToggleCommenting}
-        >
-          <StrokeIcon className="size-4">
-            <path d="M4 8V4h4M12 4h4v4M4 12v4h4" />
-            <path d="m10 10 4 11 2-5 5-2-11-4Z" />
-          </StrokeIcon>
-        </Button>
-      )}
+      {!commentInMenu && commentMode}
       {detail.kind === "html" && captureRef && (
         <div
           ref={captureRef}
@@ -562,9 +581,10 @@ export function DocHeader({
         aria-label={t("header.docDetails")}
         className="absolute right-2 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg [overflow-wrap:anywhere] border border-neutral-300 bg-white p-3 text-neutral-900 r3-popover dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
       >
-        {mobile && (review || commands) && (
+        {mobile && ((reviewInMenu && review) || (commentInMenu && commentMode) || commands) && (
           <div className="mb-3 flex flex-col border-b border-neutral-200 pb-3 dark:border-neutral-800">
-            {review}
+            {reviewInMenu && review}
+            {commentInMenu && commentMode}
             {commands}
           </div>
         )}

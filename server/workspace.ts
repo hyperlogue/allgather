@@ -471,6 +471,14 @@ export class Workspace {
             );
           const result = JSON.parse(old.result);
           if (name === "docs_create") this.access.require(this.access.project(result.projectId));
+          if (name === "tasks_create" && a.reuse_open_review)
+            this.access.require(
+              can(principal, "tasks:read") &&
+                can(principal, "docs:read") &&
+                this.access.entity(String(a.review_doc_id ?? a.review_version_id)) &&
+                this.access.project(result.project_id) &&
+                this.access.task(result.id),
+            );
           return result;
         }
         const projectId =
@@ -489,6 +497,7 @@ export class Workspace {
             [
               "target_session_id",
               "task_id",
+              "approve_doc_id",
               "approve_version_id",
               "project_id",
               "repository_id",

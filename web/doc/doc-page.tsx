@@ -231,7 +231,7 @@ function Workspace({
         }
       : restored;
   });
-  const [reviewSeq, setReviewSeq] = useState<number | null>(null);
+  const [requestingReview, setRequestingReview] = useState(false);
   const [entry] = useState(initialEntry);
   const [activeCommentId, setActiveCommentId] = useState(entry?.commentId ?? null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -1057,14 +1057,7 @@ function Workspace({
         commentingLocked={comparison.active || detail.state !== "active"}
         captureRef={setCaptureContainer}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        reviewVersion={
-          detail.state === "active" &&
-          version &&
-          (detail.kind !== "page" || view.versionSeq !== null)
-            ? version.seq
-            : undefined
-        }
-        onRequestReview={() => version && setReviewSeq(version.seq)}
+        onRequestReview={detail.state === "active" ? () => setRequestingReview(true) : undefined}
       />
       {!!detail.originalWork?.length && (
         <details className="px-3 text-sm">
@@ -1078,8 +1071,8 @@ function Workspace({
           ))}
         </details>
       )}
-      {reviewSeq !== null && (
-        <ReviewRequestDialog doc={detail} initial={reviewSeq} close={() => setReviewSeq(null)} />
+      {requestingReview && detail.state === "active" && (
+        <ReviewRequestDialog doc={detail} close={() => setRequestingReview(false)} />
       )}
       <main ref={splitRef} className="relative flex min-h-0 flex-1">
         {!mobile && !comparison.active && detail.kind !== "html" && detail.kind !== "page" && (
@@ -1156,7 +1149,6 @@ function Workspace({
                         })
                       }
                       blockJump={blockJump}
-                      onReview={setReviewSeq}
                     />
                   </Suspense>
                 ) : !version ? (

@@ -84,7 +84,8 @@ export class TaskWatches {
       !session ||
       !this.w.docs ||
       !can(p, "tasks:read") ||
-      !can(p, "docs:notify")
+      !can(p, "docs:notify") ||
+      this.w.one("SELECT 1 FROM task_watchers WHERE task_id=? AND session_id=?", task, session)
     )
       return;
     this.register(task, session, p, true, true);

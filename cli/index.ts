@@ -73,7 +73,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   project delete-preview ID
   project delete ID --confirm-slug SLUG --preview-token TOKEN
     Permanently delete the project and its work using the token from delete-preview.
-  task create --title TEXT [--project ID] [--body TEXT] [--parent ID] [--origin ID] [--review-version DOC@N]
+  task create --title TEXT [--project ID] [--body TEXT] [--parent ID] [--origin ID] [--review-doc DOC]
   task search [QUERY] [--project ID] [--status open|blocked|closed]
   task ready [--assignee owner|session:ID|role:ID | --unassigned]
   task show ID | context ID
@@ -322,6 +322,7 @@ export async function main(argv = process.argv.slice(2)) {
       epic: "epic_id",
       parent: "parent_id",
       origin: "origin_id",
+      "review-doc": "review_doc_id",
       "review-version": "review_version_id",
       repository: "repository_id",
       commit: "commit_id",

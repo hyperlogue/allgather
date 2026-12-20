@@ -319,7 +319,7 @@ export interface DocumentWorkLink {
 }
 export type DocReview = {
   taskId: string;
-  versionId: string;
+  docId: string;
   assignee: Assignment;
   status: "open" | "approved";
   label?: string;
@@ -328,7 +328,7 @@ export interface DocDetail extends Doc {
   reviewActivity?: { sessionId: string; threadIds: string[] }[];
   pageRevisions?: { current: number; saved: number | null };
   delivery?: DocDelivery | null;
-  ownerReviews?: { taskId: string; versionId: string }[];
+  ownerReviews?: { taskId: string; docId: string }[];
   reviews?: DocReview[];
   openWork?: DocumentWorkLink[];
   originalWork?: DocumentWorkLink[];

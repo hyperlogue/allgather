@@ -11,6 +11,7 @@ import {
   type TaskContext,
 } from "../shared/contracts.ts";
 import { connectionIdentity } from "./client-access.ts";
+import { documentTaskLinks, openReview } from "./doc-reviews.ts";
 import { commitReference } from "./graph.ts";
 import { uid, type Workspace } from "./workspace.ts";
 
@@ -104,29 +105,32 @@ export class Tasks {
   private open(t: Task) {
     if (t.closed_at) throw new AppError("reopen_required", "Reopen the task first", 409);
   }
-  private checkApproval(task: Task, versionId: string, p: Principal) {
+  private checkApproval(task: Task, a: Input, p: Principal) {
     if (
       p.kind !== "owner" ||
       this.w.operator.kind !== "user" ||
       !can(p, "tasks:read") ||
       !can(p, "docs:read")
     )
-      throw new AppError("forbidden", "Only the owner can approve a document version", 403);
+      throw new AppError("forbidden", "Only the owner can approve a document", 403);
+    if (a.approve_doc_id && a.approve_version_id)
+      throw new AppError("invalid_input", "Choose one document to approve");
     if (
       task.assignee?.kind !== "owner" ||
       !task.labels.includes("review") ||
       !this.w.one(
-        `SELECT 1 FROM relations r
-         JOIN entities v ON v.id=r.target_id AND v.kind='doc_version' AND v.deleted_at IS NULL
-         JOIN doc_entities d ON d.entity_id=v.id JOIN docs ON docs.id=d.doc_id
-         WHERE r.type='references' AND r.source_id=? AND r.target_id=? AND docs.state='active'`,
+        `SELECT 1 ${documentTaskLinks} JOIN docs ON docs.id=d.doc_id
+         WHERE t.id=? AND docs.state='active' AND (d.doc_id=? OR d.doc_id IN (
+           SELECT v.doc_id FROM doc_entities v JOIN entities target ON target.id=v.entity_id
+           WHERE v.entity_id=? AND target.kind='doc_version' AND target.deleted_at IS NULL))`,
         task.id,
-        versionId,
+        (a.approve_doc_id as string) ?? null,
+        (a.approve_version_id as string) ?? null,
       )
     )
       throw new AppError(
-        "invalid_review_version",
-        "This version has no matching owner review",
+        a.approve_doc_id ? "invalid_review_doc" : "invalid_review_version",
+        "This document has no matching owner review",
         409,
       );
   }
@@ -189,6 +193,48 @@ export class Tasks {
       this.w.now(),
     );
   }
+  private reviewDocument(a: Input) {
+    if (a.review_doc_id && a.review_version_id)
+      throw new AppError("invalid_input", "Choose one document to review");
+    const target = this.w.graph.entity(String(a.review_doc_id ?? a.review_version_id));
+    this.w.access.require(this.w.graph.canRead(target, this.w.principal));
+    if (target.in_trash)
+      throw new AppError(
+        "document_trashed",
+        "Recover the document before requesting a review",
+        409,
+      );
+    if (target.deleted_at)
+      throw new AppError("entity_deleted", "Reviews require a live document", 410);
+    if (a.review_doc_id) {
+      if (target.kind !== "doc") throw new AppError("invalid_review_doc", "Choose a document");
+      return target;
+    }
+    if (target.kind !== "doc_version")
+      throw new AppError("invalid_review_version", "Choose a saved document version");
+    const doc = this.w.one<{ doc_id: string }>(
+      "SELECT doc_id FROM doc_entities WHERE entity_id=?",
+      target.id,
+    );
+    if (!doc) throw new AppError("invalid_review_version", "Choose a saved document version");
+    return this.w.graph.entity(doc.doc_id);
+  }
+  private reuseReview(docId: string, body: string) {
+    if (!can(this.w.principal, "tasks:read"))
+      throw new AppError("forbidden", "Reusing a review requires task read access", 403);
+    const scope = this.w.access.projectSql("t.project_id");
+    const review = this.w.one<{ id: string; body: string }>(
+      `SELECT t.id, t.body ${documentTaskLinks}
+       WHERE d.doc_id=? AND ${scope.sql} AND ${openReview} AND json_extract(t.assignee,'$.kind')='owner'
+       ORDER BY t.created_at DESC, t.id LIMIT 1`,
+      docId,
+      ...scope.args,
+    );
+    if (!review) return;
+    this.w.taskWatches.watchReview(review.id);
+    if (body && body !== review.body.trim()) this.comment(review.id, body);
+    return this.get(review.id);
+  }
   private create(a: Input): Task {
     let projectId = a.project_id as string | undefined;
     if (!projectId && a.parent_id) projectId = this.raw(String(a.parent_id)).project_id;
@@ -198,12 +244,15 @@ export class Tasks {
       projectId ??= source.project_id ?? undefined;
     }
     let labels = a.labels as string[] | undefined;
-    if (a.review_version_id) {
-      const version = this.w.graph.entity(String(a.review_version_id));
-      this.w.access.require(this.w.graph.canRead(version, this.w.principal));
-      if (version.kind !== "doc_version")
-        throw new AppError("invalid_review_version", "Choose a saved document version");
-      projectId ??= version.project_id ?? undefined;
+    const review = a.review_doc_id || a.review_version_id ? this.reviewDocument(a) : null;
+    if (a.reuse_open_review) {
+      if (!review || (a.assignee as Assignment | null)?.kind !== "owner")
+        throw new AppError("invalid_input", "Only owner document reviews can be reused");
+      const existing = this.reuseReview(review.id, String(a.body ?? "").trim());
+      if (existing) return existing;
+    }
+    if (review) {
+      projectId ??= review.project_id ?? undefined;
       labels = [...new Set([...(labels ?? []), "review"])].sort();
     }
     const project = projectId ? this.w.activeProject(projectId) : this.w.fallbackProject();
@@ -227,8 +276,8 @@ export class Tasks {
       this.w.now(),
     );
     this.w.graph.ensure(id, "task", project.id);
-    if (a.review_version_id) {
-      this.w.graph.add("references", id, String(a.review_version_id));
+    if (review) {
+      this.w.graph.add("references", id, review.id);
       this.w.taskWatches.watchReview(id);
     }
     if (a.parent_id) this.parent(id, String(a.parent_id));
@@ -556,7 +605,7 @@ export class Tasks {
             "Satisfy all blockers and prerequisites before resolving",
             409,
           );
-        if (a.approve_version_id) this.checkApproval(t, String(a.approve_version_id), p);
+        if (a.approve_doc_id || a.approve_version_id) this.checkApproval(t, a, p);
         this.w.run(
           "UPDATE tasks SET is_done=?,closed_at=? WHERE id=?",
           name === "tasks_resolve" ? 1 : 0,

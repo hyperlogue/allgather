@@ -339,7 +339,6 @@ export function DocHeader({
   discussionLocked,
   onToggleDiscussion,
   onOpenCommandPalette,
-  reviewVersion,
   onRequestReview,
 }: {
   detail: DocDetail;
@@ -356,7 +355,6 @@ export function DocHeader({
   discussionLocked?: boolean;
   onToggleDiscussion?: () => void;
   onOpenCommandPalette?: () => void;
-  reviewVersion?: number;
   onRequestReview?: () => void;
 }) {
   const { t } = useTranslation();
@@ -443,16 +441,21 @@ export function DocHeader({
       </select>
     </label>
   );
-  const reviewId = `${detail.id}@${reviewVersion}`;
-  const reviews = detail.reviews?.filter((review) => review.versionId === reviewId) ?? [];
+  const currentVersion = detail.kind === "page" ? null : latest?.seq;
+  const viewingHistory = selectedVersion !== null && selectedVersion !== currentVersion;
+  const reviews = detail.reviews ?? [];
   const reviewInMenu = mobile && reviews.length === 0;
-  const review = reviewVersion !== undefined && onRequestReview && (
+  const review = onRequestReview && (
     <RequestReviewButton
-      key={reviewId}
+      key={detail.id}
       docId={detail.id}
       reviews={reviews}
       mobileMenu={reviewInMenu}
-      seq={reviewVersion}
+      onViewCurrent={
+        viewingHistory && onSelectVersion && currentVersion !== undefined
+          ? () => onSelectVersion(currentVersion)
+          : undefined
+      }
       onClick={() => {
         setDetailsOpen(false);
         onRequestReview();
@@ -460,11 +463,7 @@ export function DocHeader({
     />
   );
   const narrow = useMediaQuery("(width < 24rem)");
-  const commentInMenu =
-    narrow &&
-    !!review &&
-    !reviewInMenu &&
-    (detail.kind === "page" || reviewVersion !== latest?.seq);
+  const commentInMenu = narrow && !!review && !reviewInMenu && viewingHistory;
   const commentMode = onToggleCommenting && (!mobile || detail.state === "active") && (
     <Button
       disabled={commentingLocked}
@@ -524,7 +523,7 @@ export function DocHeader({
       {mobile && onSelectVersion && (
         <DocOpenLatest
           compact
-          latest={detail.kind === "page" ? null : latest?.seq}
+          latest={currentVersion}
           selected={selectedVersion}
           onOpen={onSelectVersion}
         />

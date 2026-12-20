@@ -116,14 +116,30 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         : await captureFiles(root, paths),
     };
   };
-  const requestReview = (docId: string, seq: number, title: string | null | undefined) =>
-    call("tasks_create", {
-      operation_key: phaseKey("review"),
-      review_version_id: `${docId}@${seq}`,
-      title: `Review ${title ?? "Untitled document"} v${seq}`,
-      body: text("summary"),
-      assignee: { kind: "owner", id: "owner" },
-    });
+  const requestReview = async (
+    docId: string,
+    title: string | null | undefined,
+    expected?: number,
+  ) => {
+    if (!f["request-review"]) return {};
+    try {
+      const review = await call("tasks_create", {
+        operation_key: phaseKey("review"),
+        review_doc_id: docId,
+        reuse_open_review: true,
+        title: `Review ${title ?? "Untitled document"}`,
+        body: text("summary"),
+        assignee: { kind: "owner", id: "owner" },
+      });
+      return { review };
+    } catch (error) {
+      const seq = verb === "publish" ? ` --expected-seq ${expected}` : "";
+      console.error(
+        `Review request not confirmed for ${docId}. Retry unchanged ${verb} with --key ${JSON.stringify(key)}${seq}.`,
+      );
+      throw error;
+    }
+  };
   const publish = async (
     docId: string,
     content: unknown,
@@ -131,6 +147,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     publicationKey: string,
     title: string | null | undefined,
   ) => {
+    let result: Record<string, unknown>;
     try {
       const staged = await stageLargeFiles(content, async (data) => {
         const uploaded = (await call("docs_upload", { doc_id: docId, data })) as {
@@ -138,7 +155,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         };
         return uploaded.hash;
       });
-      const result = await call("docs_publish", {
+      result = (await call("docs_publish", {
         operation_key: publicationKey,
         doc_id: docId,
         expected_seq: expected,
@@ -147,20 +164,19 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         summary: text("summary"),
         task_id: text("task"),
         listen: !f["no-listen"],
-      });
-      warnListen(result);
-      const seq = (result as { seq: number }).seq;
-      return {
-        ...(result as Record<string, unknown>),
-        ...(f["request-review"] ? { review: await requestReview(docId, seq, title) } : {}),
-        url: `${client.url}/?view=library&doc=${encodeURIComponent(docId)}`,
-      };
+      })) as Record<string, unknown>;
     } catch (error) {
       console.error(
         `Publication not confirmed: ${JSON.stringify({ doc_id: docId, key: publicationKey, expected_seq: expected })}. Retry publish with unchanged capture and metadata, --key and --expected-seq shown above.`,
       );
       throw error;
     }
+    warnListen(result);
+    return {
+      ...result,
+      ...(await requestReview(docId, title, expected)),
+      url: `${client.url}/?view=library&doc=${encodeURIComponent(docId)}`,
+    };
   };
   if (verb === "create") {
     const kind = text("kind") ?? "files";
@@ -169,15 +185,10 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     );
     if (
       !hasCapture &&
-      [
-        "summary",
-        "label",
-        "version-label",
-        "head",
-        "expected-seq",
-        "no-listen",
-        "request-review",
-      ].some((k) => f[k] !== undefined)
+      ((!f["request-review"] && f.summary !== undefined) ||
+        ["label", "version-label", "head", "expected-seq", "no-listen"].some(
+          (k) => f[k] !== undefined,
+        ))
     )
       throw new Error("Publication flags require capture flags");
     if (f["expected-seq"] !== undefined && Number(f["expected-seq"]) !== 0)
@@ -218,7 +229,7 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
       );
       throw error;
     }
-    if (!hasCapture) print(doc);
+    if (!hasCapture) print({ ...doc, ...(await requestReview(doc.id, text("title"))) });
     else
       print({
         ...doc,

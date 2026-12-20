@@ -43,7 +43,6 @@ export function LibraryPage({
   seq,
   active,
   select,
-  onReview,
   onDiscuss,
   blockJump,
 }: {
@@ -51,7 +50,6 @@ export function LibraryPage({
   seq: number | null;
   active: boolean;
   select: (seq: number | null) => void;
-  onReview?: (version: number) => void;
   onDiscuss: (id: string) => void;
   blockJump: { id: string; nonce: number } | null;
 }) {
@@ -191,7 +189,7 @@ export function LibraryPage({
       setAnchorNotice("");
     } else setAnchorNotice("This block was removed from this Page.");
   }, [ready, blockJump]);
-  const action = async (mode: "restore" | "snapshot" | "review") => {
+  const action = async (mode: "restore" | "snapshot") => {
     setBusy(true);
     try {
       if (mode === "restore") {
@@ -212,8 +210,7 @@ export function LibraryPage({
           expected_revision: revision,
           operation_key: crypto.randomUUID(),
         });
-        if (mode === "review") onReview?.(version.seq);
-        else select(version.seq);
+        select(version.seq);
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
@@ -270,11 +267,6 @@ export function LibraryPage({
             <button type="button" disabled={busy || !ready} onClick={() => void action("snapshot")}>
               Take snapshot
             </button>
-            {onReview && (
-              <button type="button" disabled={busy || !ready} onClick={() => void action("review")}>
-                Snapshot and request review
-              </button>
-            )}
           </>
         )}
         {seq !== null && (

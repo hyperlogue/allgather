@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import type { AgentSession, Page, Role, Task } from "../../../shared/contracts.ts";
+import type { AgentSession, Page, Role, Task, TaskContext } from "../../../shared/contracts.ts";
 import type { DocDetail, DocReview } from "../../../shared/docs.ts";
 import { call } from "../../api.ts";
+import { syncOpenPage } from "../../page-sync.ts";
 import { parseAssignment } from "../../task-assignment.tsx";
 import { getLanguageTag, useTranslation } from "../i18n.ts";
 import { suspendKeys } from "../keys.ts";
@@ -11,13 +12,13 @@ import { ReviewIcon, reviewState } from "./ReviewIcon.tsx";
 import { HeaderIconButton } from "./WorkspaceHeader.tsx";
 
 export function RequestReviewButton({
-  seq,
+  onViewCurrent,
   docId,
   reviews,
   mobileMenu,
   onClick,
 }: {
-  seq: number;
+  onViewCurrent?: () => void;
   docId: string;
   reviews: DocReview[];
   mobileMenu: boolean;
@@ -32,12 +33,11 @@ export function RequestReviewButton({
       .map((review) => review.label || review.assignee.id),
   );
   function label() {
-    if (state === "request") return t("agents.requestReview", { seq });
-    if (state === "approved") return t("agents.approvedByYou", { seq });
-    if (!assignees.size) return t("agents.awaitingApproval", { seq });
+    if (state === "request") return t("agents.request");
+    if (state === "approved") return t("agents.approvedByYou");
+    if (!assignees.size) return t("agents.awaitingApproval");
     const names = state === "pending" ? [t("agents.you"), ...assignees] : assignees;
     return t(state === "pending" ? "agents.sharedReview" : "agents.assignedReview", {
-      seq,
       names: new Intl.ListFormat(getLanguageTag()).format(names),
     });
   }
@@ -62,7 +62,7 @@ export function RequestReviewButton({
           docId={docId}
           reviews={reviews}
           state={state}
-          seq={seq}
+          onViewCurrent={onViewCurrent}
           close={() => setOpen(false)}
           request={() => {
             setOpen(false);
@@ -88,14 +88,14 @@ function ReviewDetails({
   docId,
   reviews,
   state,
-  seq,
+  onViewCurrent,
   close,
   request,
 }: {
   docId: string;
   reviews: DocReview[];
   state: "pending" | "agent" | "approved";
-  seq: number;
+  onViewCurrent?: () => void;
   close: () => void;
   request: () => void;
 }) {
@@ -103,14 +103,16 @@ function ReviewDetails({
   const qc = useQueryClient();
   const heading = useId();
   const approve = useMutation({
-    mutationFn: (task: Task) =>
-      call("tasks_resolve", {
+    mutationFn: async (task: Task) => {
+      await syncOpenPage(docId);
+      return call("tasks_resolve", {
         task_id: task.id,
         expected_revision: task.revision,
-        approve_version_id: `${docId}@${seq}`,
+        approve_doc_id: docId,
         operation_key: crypto.randomUUID(),
-        comment: `Approved v${seq} of ${docId}.`,
-      }),
+        comment: t("agents.approvalComment", { docId }),
+      });
+    },
     onSuccess: close,
     onSettled: () => qc.invalidateQueries({ queryKey: ["doc", docId] }),
   });
@@ -142,17 +144,19 @@ function ReviewDetails({
         <ReviewIcon state={state} />
         {t(
           state === "pending"
-            ? "agents.reviewVersion"
+            ? "agents.reviewDocument"
             : state === "agent"
               ? "agents.agentReview"
               : "agents.approvedByYou",
-          { seq },
         )}
       </h2>
       {state !== "pending" && (
         <p className="mt-2 text-sm text-(--text-secondary)">
-          {t(state === "agent" ? "agents.noAction" : "agents.approvalScope", { seq })}
+          {t(state === "agent" ? "agents.noAction" : "agents.approvalScope")}
         </p>
+      )}
+      {state === "pending" && onViewCurrent && (
+        <p className="mt-2 text-sm text-(--text-secondary)">{t("agents.viewBeforeApproval")}</p>
       )}
       <ul className="my-4 max-h-[55dvh] divide-y divide-(--border) overflow-y-auto border-y border-(--border)">
         {reviews
@@ -161,10 +165,9 @@ function ReviewDetails({
             <ReviewRow
               key={review.taskId}
               docId={docId}
-              seq={seq}
               review={review}
               busy={approve.isPending}
-              approve={approve.mutate}
+              approve={onViewCurrent ? undefined : approve.mutate}
             />
           ))}
       </ul>
@@ -177,6 +180,17 @@ function ReviewDetails({
         <Button disabled={approve.isPending} onClick={close}>
           {t("common.close")}
         </Button>
+        {state === "pending" && onViewCurrent && (
+          <Button
+            variant="primary"
+            onClick={() => {
+              close();
+              onViewCurrent();
+            }}
+          >
+            {t("agents.viewCurrent")}
+          </Button>
+        )}
         {state !== "pending" && (
           <Button variant="primary" disabled={approve.isPending} onClick={request}>
             {t(
@@ -194,29 +208,25 @@ function ReviewDetails({
 function ReviewRow({
   review,
   docId,
-  seq,
   busy,
   approve,
 }: {
   review: DocReview;
   docId: string;
-  seq: number;
   busy: boolean;
-  approve: (task: Task) => void;
+  approve?: (task: Task) => void;
 }) {
   const { t } = useTranslation();
   const { taskId, assignee } = review;
   const taskLink = useId();
   const state = reviewState([review]);
-  const {
-    data: task,
-    error,
-    isFetching,
-  } = useQuery({
+  const { data, error, isFetching } = useQuery({
     queryKey: ["doc", docId, "review", taskId],
-    queryFn: () => call<Task>("tasks_get", { task_id: taskId }),
+    queryFn: () => call<TaskContext>("tasks_context", { task_id: taskId }),
     enabled: review.status === "open",
   });
+  const task = data?.task;
+  const latestComment = data?.comments.items.at(-1);
   const changed =
     task &&
     (task.closed_at ||
@@ -253,7 +263,7 @@ function ReviewRow({
           </a>
         </div>
         {state === "approved" ? (
-          <p className="text-(--text-secondary)">{t("agents.approvedVersion", { seq })}</p>
+          <p className="text-(--text-secondary)">{t("agents.approved")}</p>
         ) : error || changed ? (
           <p role="alert" className="text-(--danger)">
             {error?.message ?? t("agents.reviewChanged")}
@@ -262,8 +272,16 @@ function ReviewRow({
           <>
             <p className="font-medium">{task.title}</p>
             <p className="mt-1 whitespace-pre-wrap text-(--text-secondary)">{task.body}</p>
+            {latestComment && (
+              <div className="mt-2 border-l-2 border-(--border) pl-2">
+                <p className="text-xs text-(--text-secondary)">
+                  {t("agents.latestComment", { name: latestComment.operator_name })}
+                </p>
+                <p className="whitespace-pre-wrap">{latestComment.body}</p>
+              </div>
+            )}
             {task.blocked && <p className="mt-2 text-(--warning)">{t("agents.reviewBlocked")}</p>}
-            {state === "pending" && (
+            {state === "pending" && approve && (
               <Button
                 aria-describedby={taskLink}
                 className="mt-3"
@@ -271,7 +289,7 @@ function ReviewRow({
                 disabled={busy || isFetching || task.blocked}
                 onClick={() => approve(task)}
               >
-                {t("agents.approve", { seq })}
+                {t("agents.approve")}
               </Button>
             )}
           </>
@@ -291,19 +309,16 @@ const fieldLabel = "block text-xs font-medium text-neutral-600 dark:text-neutral
 
 export function ReviewRequestDialog({
   doc,
-  initial,
   close,
 }: {
-  doc: DocDetail;
-  initial?: number;
+  doc: Pick<DocDetail, "id" | "title">;
   close: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
   const question = useRef<HTMLTextAreaElement>(null);
-  const [seq, setSeq] = useState(initial ?? doc.latestVersion?.seq),
-    [body, setBody] = useState(""),
+  const [body, setBody] = useState(""),
     [roles, setRoles] = useState<Role[]>([]),
     [sessions, setSessions] = useState<AgentSession[]>([]),
     [assignee, setAssignee] = useState(""),
@@ -335,11 +350,12 @@ export function ReviewRequestDialog({
     setBusy(true);
     setError("");
     try {
+      await syncOpenPage(doc.id);
       setCreated(
         await call<Task>("tasks_create", {
           operation_key: key.current,
-          review_version_id: `${doc.id}@${seq}`,
-          title: `Review ${doc.title ?? "Untitled document"} v${seq}`,
+          review_doc_id: doc.id,
+          title: t("agents.reviewTitle", { title: doc.title || t("agents.untitledDocument") }),
           body,
           assignee: parseAssignment(assignee),
         }),
@@ -379,7 +395,7 @@ export function ReviewRequestDialog({
       {created && taskHref ? (
         <>
           <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-300">
-            {t("agents.taskCreated", { taskId: created.id, seq })}
+            {t("agents.taskCreated", { taskId: created.id })}
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <Button type="button" onClick={close}>
@@ -402,54 +418,36 @@ export function ReviewRequestDialog({
             void submit();
           }}
         >
-          <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
-            <label className={fieldLabel}>
-              {t("header.version")}
-              <select
-                className={field}
-                value={seq}
-                disabled={busy}
-                onChange={(e) => setSeq(Number(e.target.value))}
-              >
-                {doc.versions.toReversed().map((v) => (
-                  <option key={v.seq} value={v.seq}>
-                    v{v.seq}
-                    {v.label && ` · ${v.label}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={fieldLabel}>
-              {t("agents.assignTo")}
-              <select
-                className={field}
-                value={assignee}
-                disabled={busy}
-                onChange={(e) => setAssignee(e.target.value)}
-              >
-                <option value="">{t("agents.unassigned")}</option>
-                <option value="owner:owner">{t("version.owner")}</option>
-                {roles.length > 0 && (
-                  <optgroup label={t("agents.roles")}>
-                    {roles.map((r) => (
-                      <option key={r.id} value={`role:${r.id}`}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {sessions.length > 0 && (
-                  <optgroup label={t("agents.sessions")}>
-                    {sessions.map((s) => (
-                      <option key={s.id} value={`session:${s.id}`}>
-                        {s.label ?? s.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-          </div>
+          <label className={fieldLabel}>
+            {t("agents.assignTo")}
+            <select
+              className={field}
+              value={assignee}
+              disabled={busy}
+              onChange={(e) => setAssignee(e.target.value)}
+            >
+              <option value="">{t("agents.unassigned")}</option>
+              <option value="owner:owner">{t("version.owner")}</option>
+              {roles.length > 0 && (
+                <optgroup label={t("agents.roles")}>
+                  {roles.map((r) => (
+                    <option key={r.id} value={`role:${r.id}`}>
+                      {r.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {sessions.length > 0 && (
+                <optgroup label={t("agents.sessions")}>
+                  {sessions.map((s) => (
+                    <option key={s.id} value={`session:${s.id}`}>
+                      {s.label ?? s.id}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
           <label className={fieldLabel}>
             {t("agents.reviewQuestion")}
             <textarea
@@ -478,7 +476,7 @@ export function ReviewRequestDialog({
             <Button type="button" disabled={busy} onClick={close}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" variant="primary" disabled={busy || !seq || !body.trim()}>
+            <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
               {t(busy ? "agents.requesting" : "agents.request")}
             </Button>
           </div>

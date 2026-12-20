@@ -27,8 +27,8 @@ Use the upload result
   Each subsequent publish returns the new version in seq.
 
 Other options
-  --request-review creates a review task for the owner. Add --summary TEXT
-  to tell them what to check. An agent session with docs:notify watches
+  --request-review creates or reuses the owner's open task for this document.
+  Add --summary TEXT to say what to check. An agent session with docs:notify watches
   that task; read the owner's approval or comments with
   allgather task updates TASK_ID.
   --kind files --root DIR uploads a file set. --kind diff --patch FILE
@@ -46,7 +46,9 @@ For a prepared upload, run allgather doc create --help.
 Create and publish: allgather doc create --kind files --root ./prepared --title Review
 Metadata-only: allgather doc create --kind files --title Review
 Update: allgather doc publish ID --root ./prepared --expected-seq N --key KEY
-Owner review: add --request-review to create or publish whenever the owner should review or approve that version. It assigns the owner a review task; --summary becomes its body. With docs:notify, the publishing agent session watches the returned review task for status changes and comments; Tower pushes each update when it can reach the session. Read them with task updates ID and acknowledge with task ack-update ID --update-id UPDATE_ID.
+Owner review
+Add --request-review to doc create or doc publish to request a review of the document. Publishing revisions keeps the same open task. A repeated request adds changed --summary text as a comment. Approval carries forward across revisions. Request review again after approval to start a new task.
+With docs:notify, the publishing agent session watches the returned task for status changes and comments. Tower pushes each update when it can reach the session. Read them with task updates ID and acknowledge with task ack-update ID --update-id UPDATE_ID.
 Inspect: doc show ID; doc versions ID; doc files ID --version N
 Read: doc source ID --path FILE --version N; doc download ID --path FILE
 
@@ -68,7 +70,7 @@ Array bulk: doc reanchor --doc ID --version N --input FILE_OR_DASH
 Reanchor preserves original evidence. --expected-anchor N guards an earlier read.
 Targeted replies to the latest version move the anchor atomically; historical replies stay pinned.
 Create a shared Page with allgather doc create --kind page --title TITLE. Read its blocks with doc page ID.
-Use doc page-edit ID --revision N --input FILE --key KEY to apply one batch. Take a snapshot with doc snapshot ID --revision N [--label TEXT]. Link a review task to ID@N with task create --review-version ID@N.
+Use doc page-edit ID --revision N --input FILE --key KEY to apply one batch. Take a snapshot with doc snapshot ID --revision N [--label TEXT]. To request review of a live Page without a snapshot, run task create --title "Review page" --assignee owner --review-doc ID.
 Browse tags with doc tags, doc list --tag plan, doc list --tag-prefix plan/20, and doc list --untagged. Set an assignment with doc tag ID --tag NAME. Add --remove to remove it.
 Replies appear in the document immediately. To also send a discussion to agent sessions, use doc submit ID --recipient SESSION [--recipient SESSION]. Use doc recipients ID to see who is ready.
 In the selected session, doc comments ID --batch BATCH prints its delivery. It acknowledges after output and image saves succeed. --no-ack keeps that receipt pending. --all reads document history.

@@ -47,22 +47,29 @@ try {
       p,
     );
   await publish(0);
-  await server.workspace.dispatch(
-    "tasks_create",
-    {
-      operation_key: "review-v1",
-      title: "Review the captured plan",
-      review_version_id: `${doc.id}@1`,
-      assignee: { kind: "owner", id: "owner" },
-    },
-    p,
-  );
+  const requestReview = (key: string, body: string) =>
+    server.workspace.dispatch(
+      "tasks_create",
+      {
+        operation_key: key,
+        title: "Review the captured plan",
+        review_doc_id: doc.id,
+        reuse_open_review: true,
+        assignee: { kind: "owner", id: "owner" },
+        body,
+      },
+      p,
+    );
+  await requestReview("review-doc", "Check the plan.");
   await verifyDocBrowser(
     executable,
     server.settings.ownerUrl,
     await fixtureLoginLink(dir),
     doc.id,
-    () => publish(1),
+    async () => {
+      await publish(1);
+      await requestReview("review-update", "Check the updated evidence.");
+    },
   );
   console.log(
     "Doc browser passed: doc-origin preview, runtime handshake, review comment, desktop and mobile.",

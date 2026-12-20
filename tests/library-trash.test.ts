@@ -41,19 +41,19 @@ test("keeping the latest publication makes an independent copy and honors the or
     );
     const review = await call<{ id: string; labels: string[] }>("tasks_create", {
       title: "Are the release notes accurate?",
-      review_version_id: `${a.id}@1`,
+      review_doc_id: a.id,
       assignee: { kind: "owner", id: "owner" },
     });
     expect(review.labels).toEqual(["review"]);
     expect(w.graph.relations(review.id)).toContainEqual(
-      expect.objectContaining({ type: "references", target_id: `${a.id}@1` }),
+      expect.objectContaining({ type: "references", target_id: a.id }),
     );
     const thread = await call<{ id: string }>("doc_threads_add", {
       doc_id: a.id,
       input: { body: "Check wording", target: { kind: "doc" } },
     });
     const get = (id: string) => w.dispatch("docs_get", { doc_id: id }, actor) as Promise<DocDetail>;
-    expect((await get(a.id)).ownerReviews).toEqual([{ taskId: review.id, versionId: `${a.id}@1` }]);
+    expect((await get(a.id)).ownerReviews).toEqual([{ taskId: review.id, docId: a.id }]);
     expect((await get(a.id)).openWork?.map((item) => item.id).sort()).toEqual(
       [review.id, thread.id].sort(),
     );

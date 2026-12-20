@@ -15,6 +15,7 @@ import { renderDocDocument } from "./doc-document.ts";
 import { DocLifecycle } from "./doc-lifecycle.ts";
 import { DocNotifications } from "./doc-notifications.ts";
 import { DocReviewActivity } from "./doc-review-activity.ts";
+import { documentTaskLinks, openReview } from "./doc-reviews.ts";
 import { DocSearch } from "./doc-search.ts";
 import { type DocCommit, DocStore } from "./doc-store.ts";
 import { DocUsageStore } from "./doc-usage.ts";
@@ -29,9 +30,7 @@ import type { Workspace } from "./workspace.ts";
 
 type Input = Record<string, unknown>;
 const openWork = `SELECT id FROM threads WHERE doc_id=?1 AND status='open'
-      UNION SELECT t.id FROM tasks t JOIN relations r ON r.source_id=t.id AND r.type='references'
-      JOIN doc_entities a ON a.entity_id=r.target_id JOIN entities v ON v.id=a.entity_id AND v.kind='doc_version'
-      WHERE a.doc_id=?1 AND t.closed_at IS NULL AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review')`;
+      UNION SELECT t.id ${documentTaskLinks} WHERE d.doc_id=?1 AND ${openReview}`;
 export class Docs {
   readonly store: DocStore;
   readonly conversations: DocConversations;
@@ -119,22 +118,19 @@ export class Docs {
     const scope = this.w.access.projectSql("t.project_id");
     const rows = this.w.all<{
       taskId: string;
-      versionId: string;
+      docId: string;
       assignee: string;
       status: DocReview["status"];
     }>(
-      `SELECT t.id AS taskId, r.target_id AS versionId, t.assignee,
+      `SELECT DISTINCT t.id AS taskId, d.doc_id AS docId, t.assignee,
           CASE WHEN t.closed_at IS NULL THEN 'open' ELSE 'approved' END AS status
-       FROM doc_entities d
-       JOIN entities v ON v.id=d.entity_id AND v.kind='doc_version'
-       JOIN relations r ON r.target_id=d.entity_id AND r.type='references'
-       JOIN tasks t ON t.id=r.source_id
+       ${documentTaskLinks}
        WHERE d.doc_id=? AND ${scope.sql} AND (
-         (t.closed_at IS NULL AND t.assignee IS NOT NULL
-           AND EXISTS (SELECT 1 FROM json_each(t.labels) WHERE value='review'))
-         OR (t.is_done=1 AND r.target_id=(
-           SELECT json_extract(o.details,'$.approve_version_id')
+         (t.assignee IS NOT NULL AND ${openReview})
+         OR (t.is_done=1 AND d.doc_id=(
+           SELECT COALESCE(json_extract(o.details,'$.approve_doc_id'), legacy.doc_id)
            FROM audit_events a JOIN audit_operations o ON o.id=a.operation_id
+           LEFT JOIN doc_entities legacy ON legacy.entity_id=json_extract(o.details,'$.approve_version_id')
            WHERE a.task_id=t.id AND a.entity_type='tasks' AND o.operation='tasks_resolve'
            ORDER BY a.sequence DESC LIMIT 1)))
        ORDER BY t.created_at DESC, t.id`,
@@ -176,7 +172,7 @@ export class Docs {
       detail.reviews = this.reviews(id, principal);
       detail.ownerReviews = detail.reviews
         .filter((r) => r.status === "open" && r.assignee.kind === "owner")
-        .map(({ taskId, versionId }) => ({ taskId, versionId }));
+        .map(({ taskId, docId }) => ({ taskId, docId }));
       detail.openWork = this.workLinks(id, principal, "open");
       detail.originalWork = this.workLinks(id, principal, "original");
     }

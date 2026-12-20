@@ -643,14 +643,14 @@ test(
 );
 
 test(
-  "doc CLI requests an owner review of the published version",
+  "doc CLI reuses an open owner review across publications",
   withHarness(async ({ capture, running, run, invoke, ok }) => {
     const watchers = (taskId: string) =>
       running.workspace
         .all<{ session_id: string }>("SELECT session_id FROM task_watchers WHERE task_id=?", taskId)
         .map((w) => w.session_id);
     expect(
-      (await invoke(["create", "--kind", "files", "--title", "Plan", "--request-review"])).err,
+      (await invoke(["create", "--kind", "files", "--title", "Plan", "--summary", "Plan"])).err,
     ).toContain("Publication flags require capture flags");
     const created = await ok(
       "create",
@@ -668,11 +668,14 @@ test(
     );
     const first = created.publication.review;
     expect(first).toMatchObject({
-      title: "Review Plan v1",
+      title: "Review Plan",
       body: "Check the rollout order",
       labels: ["review"],
       assignee: { kind: "owner", id: "owner" },
     });
+    expect(running.workspace.graph.relations(first.id)).toMatchObject([
+      { type: "references", target_id: created.id },
+    ]);
     const retried = await ok(
       "create",
       "--kind",
@@ -696,14 +699,18 @@ test(
       capture,
       "--expected-seq",
       "1",
+      "--summary",
+      "Also check the timing",
       "--request-review",
     );
     expect(published.seq).toBe(2);
-    expect(published.review.title).toBe("Review Plan v2");
+    expect(published.review.id).toBe(first.id);
+    expect(watchers(first.id)).toEqual([sessionIdFor("fixture-publisher")]);
+    expect(
+      running.workspace.all("SELECT body FROM task_comments WHERE task_id=?", first.id),
+    ).toEqual([{ body: "Also check the timing" }]);
     const detail = await ok("show", created.id, "--json");
-    expect(detail.ownerReviews.map((r: { taskId: string }) => r.taskId).sort()).toEqual(
-      [first.id, published.review.id].sort(),
-    );
+    expect(detail.ownerReviews).toEqual([{ taskId: first.id, docId: created.id }]);
     const plain = await ok("publish", created.id, "--root", capture, "--expected-seq", "2");
     expect(plain.review).toBeUndefined();
     const owner = {
@@ -718,7 +725,8 @@ test(
         task_id: first.id,
         expected_revision: running.workspace.task(first.id).revision,
         operation_key: "approve-review",
-        comment: `Approved v1 of ${created.id}.`,
+        approve_doc_id: created.id,
+        comment: "Approved the plan.",
       },
       owner,
     );
@@ -728,21 +736,57 @@ test(
       {
         task_id: first.id,
         status: "completed",
-        comments: [{ body: `Approved v1 of ${created.id}.` }],
+        comments: [{ body: "Approved the plan." }],
       },
     ]);
-    const ownerReview = (await running.workspace.execute(
-      "tasks_create",
-      { operation_key: "owner-review", review_version_id: `${created.id}@1`, title: "Recheck" },
-      owner,
-    )) as { id: string };
-    expect(watchers(ownerReview.id)).toEqual([]);
+    const next = await ok("publish", created.id, "--root", capture, "--request-review");
+    expect(next.review.id).not.toBe(first.id);
     const sessionless = await run(
       ["task", "create", "--title", "Recheck", "--review-version", `${created.id}@1`],
       false,
     );
     expect(sessionless.err).toBe("");
     expect(watchers(sessionless.json().id)).toEqual([]);
+    expect(running.workspace.graph.relations(sessionless.json().id)).toMatchObject([
+      { type: "references", target_id: created.id },
+    ]);
+  }),
+  20000,
+);
+
+test(
+  "doc CLI requests a review of a live Page without a snapshot",
+  withHarness(async ({ ok, run }) => {
+    const page = await ok(
+      "create",
+      "--kind",
+      "page",
+      "--title",
+      "Draft",
+      "--request-review",
+      "--summary",
+      "Check wording",
+    );
+    expect(page.review).toMatchObject({ title: "Review Draft", body: "Check wording" });
+    const task = await run(
+      [
+        "task",
+        "create",
+        "--title",
+        "Second opinion",
+        "--assignee",
+        "owner",
+        "--review-doc",
+        page.id,
+      ],
+      false,
+    );
+    expect(task.err).toBe("");
+    const detail = await ok("show", page.id, "--json");
+    expect(detail.versions).toEqual([]);
+    expect(detail.ownerReviews).toHaveLength(2);
+    expect(detail.ownerReviews).toContainEqual({ taskId: page.review.id, docId: page.id });
+    expect(detail.ownerReviews).toContainEqual({ taskId: task.json().id, docId: page.id });
   }),
   20000,
 );

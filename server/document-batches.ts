@@ -1,4 +1,4 @@
-import { AppError, type Principal } from "../shared/contracts.ts";
+import { AppError, can, type Principal } from "../shared/contracts.ts";
 import { buildDocPrompt, commentAttachments } from "../shared/doc-prompt.ts";
 import type { Docs } from "./docs.ts";
 import { isWatcherRecipient } from "./watcher-recipients.ts";
@@ -21,6 +21,22 @@ export class DocumentBatches {
     return this.w.one<{ batch_id: string }>(
       "SELECT r.batch_id FROM doc_deliveries r JOIN doc_batches b ON b.id=r.batch_id WHERE b.doc_id=? AND r.session_id=? AND r.principal=? AND r.state IN ('queued','fetched') ORDER BY b.created_at,b.id LIMIT 1",
       id,
+      session,
+      principal,
+    );
+  }
+  mayResolve(threadId: string, session: string, principal: string) {
+    return !!this.w.one(
+      `WITH latest AS (
+        SELECT b.id, json_extract(b.snapshot, '$.allowRecipientResolution') AS allowed FROM doc_batches b
+        WHERE b.doc_id=(SELECT doc_id FROM threads WHERE id=?)
+          AND EXISTS (SELECT 1 FROM json_each(b.snapshot, '$.threads') t WHERE json_extract(t.value, '$.id')=?)
+        ORDER BY b.rowid DESC LIMIT 1
+      )
+      SELECT 1 FROM latest JOIN doc_deliveries d ON d.batch_id=latest.id
+      WHERE latest.allowed=1 AND d.session_id=? AND d.principal=? AND d.state IN ('fetched','acknowledged')`,
+      threadId,
+      threadId,
       session,
       principal,
     );
@@ -159,6 +175,7 @@ export class DocumentBatches {
       throw new AppError("empty_batch", "There are no unsent comments", 409);
     const batch = uid("batch");
     const content = {
+      allowRecipientResolution: can(this.w.principal, "docs:manage"),
       text: buildDocPrompt(detail, snapshot.threads, true, snapshot.comments),
       threads: snapshot.threads,
       comments: snapshot.comments,

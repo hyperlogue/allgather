@@ -297,7 +297,10 @@ export class Docs {
         (a.input as Input).status !== undefined &&
         (p.inlet === "mcp" || !can(p, "admin"))
       )
-        throw new AppError("forbidden", "Only the owner may resolve review threads", 403);
+        throw new AppError("forbidden", "Only the owner may change thread status directly", 403);
+      const resolveWithReply = name === "doc_comments_add" && (a.input as Input).resolve;
+      if (resolveWithReply !== undefined && typeof resolveWithReply !== "boolean")
+        throw new AppError("invalid_input", "resolve must be a boolean", 400);
       const autoListen =
         p.inlet !== "mcp" &&
         a.listen !== false &&
@@ -309,6 +312,17 @@ export class Docs {
       const commit = <T>(work: (projectId: string | null) => T): T => {
         if (committed) throw new Error("Doc operation attempted multiple independent commits");
         const result = this.w.execute(name, input, p, (projectId) => {
+          if (
+            resolveWithReply &&
+            (actor.role !== "agent" ||
+              (!can(p, "docs:manage") &&
+                !this.batches.mayResolve(String(a.thread_id), actor.sessionId, p.id)))
+          )
+            throw new AppError(
+              "forbidden",
+              "Resolving with a reply requires docs:manage or an agent who fetched the latest feedback sent by a document manager",
+              403,
+            );
           applied = true;
           const result = work(projectId) ?? null;
           this.register(result);
@@ -422,11 +436,12 @@ export class Docs {
         if (name === "doc_threads_release" && actor.sessionId)
           this.reviewActivity.release(a.thread_ids as string[], actor.sessionId);
         if (
+          resolveWithReply ||
           name === "doc_threads_delete" ||
           (name === "doc_threads_edit" && (a.input as Input).status === "resolved")
         )
           this.reviewActivity.release([String(a.thread_id)]);
-        if (name === "doc_comments_add" && actor.sessionId)
+        else if (name === "doc_comments_add" && actor.sessionId)
           this.reviewActivity.release([String(a.thread_id)], actor.sessionId);
         this.watches.changed(name, a, actor);
       }

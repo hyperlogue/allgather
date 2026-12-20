@@ -429,7 +429,9 @@ export interface CreateDocThreadBody {
   body: string;
   target: DocTarget;
 }
+export type DocCommentResult = DocComment & { threadResolved?: true };
 export interface CreateDocCommentBody {
+  resolve?: boolean;
   reanchor?: DocReanchorGuard;
   mediaSnapshot?: AttachmentInput;
   operationKey?: string;

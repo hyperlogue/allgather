@@ -172,6 +172,77 @@ test("multiple agents publish shared docs and reply across human and agent threa
     rmSync(root, { recursive: true, force: true });
   }
 });
+test("a managing agent can resolve a sent owner follow-up with a text reply", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doc-managed-review-"));
+  const db = openDatabase(":memory:");
+  const w = new Workspace(db, undefined, undefined, { dataDir: root });
+  const manager: Principal = { ...agent, scopes: ["docs:contribute", "docs:manage"] };
+  const call = <T>(name: Operation, input: Record<string, unknown>, principal = owner) =>
+    w.dispatch(name, { operation_key: randomUUID(), ...input }, principal) as Promise<T>;
+  try {
+    const { id: doc_id } = await call<Doc>("docs_create", { kind: "page" });
+    const session_id = "reviewer";
+    const { id: thread_id } = await call<DocThread>(
+      "doc_threads_add",
+      {
+        doc_id,
+        session_id,
+        input: { body: "Which heading?", target: { kind: "doc" } },
+      },
+      manager,
+    );
+    const input = { body: "Updated the first heading.", resolve: true };
+    const request = { thread_id, session_id, input };
+    const docs = w.docs;
+    if (!docs) throw new Error("Document storage unavailable");
+    const { conversations } = docs;
+    const send = async () => {
+      const recipient: Principal = { ...agent, scopes: ["docs:read", "docs:notify"] };
+      const session_id = "other";
+      w.access.run(recipient, (p) => docs.watches.open(doc_id, p, { session_id }, 5000));
+      const { batch_id } = await call<{ batch_id: string }>("docs_submit", {
+        doc_id,
+        recipients: [session_id],
+      });
+      await w.dispatch("docs_batch_fetch", { doc_id, batch_id, session_id }, recipient);
+      await call("docs_batch_ack", { doc_id, batch_id, session_id }, recipient);
+    };
+    await call("sessions_declare", { target_session_id: "other" });
+    await expect(call("doc_comments_add", request, manager)).rejects.toThrow("reply to the owner");
+    await call("doc_comments_add", { thread_id, input: { body: "The first" } });
+    await expect(call("doc_comments_add", request, manager)).rejects.toThrow("unsent feedback");
+    await send();
+    await expect(call("doc_comments_add", request, owner)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(call("doc_comments_add", request, agent)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(
+      call("doc_comments_add", { ...request, input: { ...input, resolve: "true" } }, manager),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      call("doc_comments_add", { ...request, input: { ...input, body: "   " } }, manager),
+    ).rejects.toThrow("text");
+    await call("doc_threads_claim", { session_id: "other", thread_ids: [thread_id] }, agent);
+    await expect(call("doc_comments_add", request, manager)).rejects.toThrow("another agent");
+    const thread = conversations.get(thread_id);
+    expect(thread.status).toBe("open");
+    expect(thread.comments).toHaveLength(2);
+    expect(thread.claim?.sessionId).toBe(sessionIdFor("other"));
+    await call("doc_threads_release", { session_id: "other", thread_ids: [thread_id] }, agent);
+    await call("doc_comments_add", request, manager);
+    expect(conversations.get(thread_id)).toMatchObject({ status: "resolved", statusUnsent: false });
+    await call("doc_threads_edit", { thread_id, input: { status: "open" } });
+    await expect(call("doc_comments_add", request, manager)).rejects.toThrow("unsent feedback");
+    await send();
+    await expect(call("doc_comments_add", request, manager)).rejects.toThrow("reply to the owner");
+  } finally {
+    w.docs?.stop();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test("r3 publication, native review targets, claims, guarded fixes, trash history, and shared blob GC", async () => {
   const root = mkdtempSync(join(tmpdir(), "allgather-doc-")),
     db = openDatabase(":memory:");

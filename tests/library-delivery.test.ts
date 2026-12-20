@@ -6,6 +6,7 @@ import { fixtureResources } from "../scripts/fixture-auth.ts";
 import { openDatabase } from "../server/storage.ts";
 import { Workspace } from "../server/workspace.ts";
 import { type Operation, operations, type Principal } from "../shared/contracts.ts";
+import type { DocCommentResult } from "../shared/docs.ts";
 
 test("selected sessions receive one frozen batch and track review and acknowledgment independently", async () => {
   const root = mkdtempSync(join(tmpdir(), "doc-batch-")),
@@ -96,6 +97,115 @@ test("selected sessions receive one frozen batch and track review and acknowledg
     );
   } finally {
     w.docs?.watches.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("only a recipient of the latest feedback can resolve it with a contributor reply", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doc-resolve-"));
+  const db = openDatabase(":memory:");
+  const w = new Workspace(db, undefined, undefined, { dataDir: root });
+  const owner: Principal = { id: "owner", kind: "owner", inlet: "browser", scopes: ["admin"] };
+  const first: Principal = {
+    id: "first",
+    kind: "client",
+    inlet: "api",
+    resources: fixtureResources,
+    scopes: ["docs:read", "docs:contribute", "docs:notify"],
+  };
+  const second = { ...first, id: "second" };
+  const identity = (p: Principal) => ({ operator_kind: "agent", session_id: p.id });
+  const call = <T>(op: Operation, input: Record<string, unknown>, p = owner) =>
+    w.dispatch(
+      op,
+      {
+        ...(operations[op].write ? { operation_key: crypto.randomUUID() } : {}),
+        ...(p === owner ? {} : identity(p)),
+        ...input,
+      },
+      p,
+    ) as Promise<T>;
+  try {
+    const { id: doc_id } = await call<{ id: string }>("docs_create", { kind: "page" });
+    const docs = w.docs;
+    if (!docs) throw new Error("Document storage unavailable");
+    for (const p of [first, second]) await call("sessions_declare", { target_session_id: p.id });
+    const deliver = async (p: Principal, sender = owner) => {
+      const watch = w.access.run(p, (current) =>
+        docs.watches.open(doc_id, current, identity(p), 5000),
+      );
+      const { batch_id } = await call<{ batch_id: string }>(
+        "docs_submit",
+        {
+          doc_id,
+          recipients: [p.id],
+        },
+        sender,
+      );
+      await watch.result;
+      return { doc_id, batch_id };
+    };
+    const { id: thread_id } = await call<{ id: string }>("doc_threads_add", {
+      doc_id,
+      input: { target: { kind: "doc" }, body: "Rename the section" },
+    });
+    const request = { thread_id, input: { body: "Renamed the section to Scope.", resolve: true } };
+    const initial = await deliver(first);
+    await expect(call("doc_comments_add", request, first)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await call("docs_batch_fetch", initial, first);
+    await call("doc_comments_add", { thread_id, input: { body: "Use Scope" } });
+    await expect(call("doc_comments_add", request, first)).rejects.toThrow("unsent feedback");
+    const selfAssigned = await deliver(second, second);
+    await call("docs_batch_fetch", selfAssigned, second);
+    await call("docs_batch_ack", selfAssigned, second);
+    await expect(call("doc_comments_add", request, second)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(call("doc_comments_add", request, first)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await call("doc_comments_add", { thread_id, input: { body: "Keep title case" } });
+    const latest = await deliver(second);
+    await call("docs_batch_fetch", latest, second);
+    await call("docs_batch_ack", latest, second);
+    await expect(call("doc_comments_add", request, first)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(
+      call("doc_comments_add", { ...request, session_id: second.id }, first),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      call("doc_comments_add", { ...request, session_id: first.id }, second),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await call("doc_threads_claim", { thread_ids: [thread_id] }, second);
+    const detail = () => docs.detail(doc_id);
+    expect(detail().reviewActivity).toHaveLength(2);
+    const op = { ...request, operation_key: crypto.randomUUID() };
+    const reply = await call<DocCommentResult>("doc_comments_add", op, second);
+    expect(reply).toMatchObject({
+      threadResolved: true,
+      body: request.input.body,
+      author: { role: "agent", sessionId: w.sessions.resolve(second.id) },
+    });
+    expect(detail()).toMatchObject({
+      working: false,
+      unhandledCount: 0,
+      threads: [{ status: "resolved", claim: null, statusUnsent: false }],
+    });
+    expect(docs.conversations.hasPending(doc_id)).toBe(false);
+    await expect(call("doc_comments_add", request, second)).rejects.toThrow("already resolved");
+    await call("doc_threads_edit", { thread_id, input: { status: "open" } });
+    expect(await call<DocCommentResult>("doc_comments_add", op, second)).toEqual(reply);
+    expect(detail()).toMatchObject({
+      working: false,
+      threads: [{ status: "open", statusUnsent: true }],
+    });
+    expect(detail().threads[0].comments).toHaveLength(4);
+  } finally {
+    w.docs?.stop();
     db.close();
     rmSync(root, { recursive: true, force: true });
   }

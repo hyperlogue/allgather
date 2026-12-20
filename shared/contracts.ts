@@ -692,7 +692,7 @@ export const operations = {
   doc_threads_edit: spec(
     z.object({ ...key, thread_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
-    "Edit a thread message. Only the owner can change resolution.",
+    "Edit a thread message. Only the owner can change status without a reply.",
     true,
   ),
   doc_threads_delete: spec(
@@ -704,7 +704,7 @@ export const operations = {
   doc_comments_add: spec(
     z.object({ ...key, thread_id: id, input: z.record(z.string(), z.unknown()) }),
     "docs:contribute",
-    "Reply with optional attachments and a guarded fix/re-anchor target.",
+    "Reply with optional attachments and a guarded fix/re-anchor target. For a fully addressed instruction with nothing else to flag, an agent can set input.resolve to true and summarize the change in one sentence. Otherwise leave the thread open.",
     true,
   ),
   doc_comments_edit: spec(

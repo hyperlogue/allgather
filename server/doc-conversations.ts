@@ -6,6 +6,7 @@ import type {
   DocClaim,
   DocComment,
   DocCommentAcknowledgment,
+  DocCommentResult,
   DocKind,
   DocPlacement,
   DocTarget,
@@ -410,12 +411,31 @@ export class DocConversations {
       })
       .immediate();
   }
-  async addComment(id: string, value: unknown, commit: DocCommit): Promise<DocComment> {
+  private resolveWithReply(id: string, author: DocActor, body: string, time: string) {
+    if (author.role !== "agent" || !body.trim())
+      throw new DocError("Resolving a thread requires an agent reply with a text summary");
+    const thread = this.get(id);
+    if (thread.status !== "open") throw new DocError("Thread is already resolved", 409);
+    if (hasUnsentDocThread(thread))
+      throw new DocError("Cannot resolve a thread with unsent feedback", 409);
+    if (thread.comments.at(-1)?.author.role !== "human")
+      throw new DocError("Only a reply to the owner can resolve a thread", 409);
+    if (thread.claim && thread.claim.sessionId !== author.sessionId)
+      throw new DocError("Thread is already claimed by another agent", 409);
+    this.db.query("UPDATE threads SET status='resolved', updated_at=? WHERE id=?").run(time, id);
+    this.db.query("DELETE FROM thread_claims WHERE thread_id=?").run(id);
+  }
+  async addComment(id: string, value: unknown, commit: DocCommit): Promise<DocCommentResult> {
     const input = requireObject(value, "Comment");
     const author = this.docs.validateActor(input.actor);
     const original = this.row(id);
+    const resolve = input.resolve === true;
+    const result = (commentId: string) => {
+      const reply = this.comment(commentId);
+      return resolve ? { ...reply, threadResolved: true as const } : reply;
+    };
     const replay = this.docs.attachments.operation(original.doc_id, input, "comment", id).replay;
-    if (replay) return this.comment(replay);
+    if (replay) return result(replay);
     const target =
       input.target == null ? null : await this.targets.target(original.doc_id, input.target);
     if (target?.kind === "doc" || target?.kind === "doc_summary")
@@ -436,12 +456,13 @@ export class DocConversations {
                 "comment",
                 id,
               );
-              if (operation.replay) return this.comment(operation.replay);
+              if (operation.replay) return result(operation.replay);
               this.docs.requireActive(threads.doc_id);
               if (input.reanchor !== undefined && target && "path" in target)
                 this.anchors.commit(id, target, author, input.reanchor, frames);
               const body = messageBody(input.body, images.length);
               const time = this.clock();
+              if (resolve) this.resolveWithReply(id, author, body, time);
               const commentId = `comment_${randomUUID().replaceAll("-", "")}`;
               this.db
                 .query(`INSERT INTO comments(id, thread_id, doc_id, doc_kind, author, agent_session_id,
@@ -464,7 +485,7 @@ export class DocConversations {
                   time,
                   author.role === "agent" ? time : null,
                 );
-              if (author.role === "agent") {
+              if (author.role === "agent" && !resolve) {
                 this.db
                   .query("DELETE FROM thread_claims WHERE thread_id = ? AND agent_session_id = ?")
                   .run(id, author.sessionId);
@@ -474,7 +495,7 @@ export class DocConversations {
                 this.docs.attachments.replace(threads.doc_id, { commentId }, frames, "target");
               operation.save({ commentId });
               this.touch(threads.doc_id, time);
-              return this.comment(commentId);
+              return result(commentId);
             })
             .immediate(),
         ),

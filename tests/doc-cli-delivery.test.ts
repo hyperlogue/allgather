@@ -34,6 +34,38 @@ test("uncertain first publication reports the original publication key and retri
   }
 });
 
+test("only an explicit --resolve posts the summary and resolution in one call", async () => {
+  const requests: unknown[] = [];
+  const client = {
+    call: async (name: string, input: { input: { resolve?: boolean } }) => {
+      requests.push({ name, ...input });
+      return { id: "reply", threadId: "thread", threadResolved: input.input.resolve };
+    },
+  } as unknown as Client;
+  const output = spyOn(console, "log").mockImplementation(() => {});
+  const command = ["doc", "comment", "thread"];
+  const body = "Moved the legend below the chart.";
+  try {
+    await expect(docCommand(client, command, { body: " ", resolve: true })).rejects.toThrow(
+      "summary",
+    );
+    await docCommand(client, command, { key: "fixed", body, resolve: true });
+    await docCommand(client, command, { key: "open", body });
+    expect(requests).toEqual([
+      {
+        name: "doc_comments_add",
+        thread_id: "thread",
+        operation_key: "fixed",
+        input: { body, resolve: true },
+      },
+      { name: "doc_comments_add", thread_id: "thread", operation_key: "open", input: { body } },
+    ]);
+    expect(output.mock.calls).toEqual([["reply on thread · thread resolved"], ["reply on thread"]]);
+  } finally {
+    output.mockRestore();
+  }
+});
+
 test("targeted reply failures retain the original publication and anchor guards", async () => {
   const calls: Record<string, unknown>[] = [];
   const client = {
@@ -94,9 +126,12 @@ test("an agent acknowledges its batch only after successful output", async () =>
     outputFails = false;
     await docCommand(client, ["doc", "comments", "doc"], {});
     expect(calls).toEqual(["docs_batch_fetch", "docs_batch_fetch", "docs_batch_ack"]);
+    expect(output.mock.calls.at(-1)?.[0]).toContain("one sentence summarizing the change");
+    expect(output.mock.calls.at(-1)?.[0]).toContain("--resolve");
     calls.length = 0;
     await docCommand(client, ["doc", "comments", "doc"], { all: true });
     expect(calls).toEqual(["doc_comments_fetch"]);
+    expect(output.mock.calls.at(-1)?.[0]).toBe("History\n");
   } finally {
     output.mockRestore();
     error.mockRestore();

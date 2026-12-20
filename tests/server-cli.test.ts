@@ -84,6 +84,9 @@ test("people and agents can discover upload help before login or session detecti
     for (const entry of [guide, review]) {
       expect(entry).toContain("reply briefly in each relevant thread");
       expect(entry).toContain("No separate approval is needed for those replies");
+      expect(entry).toContain("one sentence summarizing the change");
+      expect(entry).toContain('--body "Moved the legend below the chart." --resolve');
+      expect(entry).toContain("leave the thread open");
     }
     expect(review).toContain("allgather doc comments ID --all");
     expect(review).toContain("allgather doc comment THREAD --body TEXT");
@@ -92,7 +95,9 @@ test("people and agents can discover upload help before login or session detecti
     for (const term of ["index.html", "--project Tento", "slug", "url", "id", "publication.seq"])
       expect(upload).toContain(term);
     expect(await read("help", "doc", "create")).toBe(upload);
-    expect(await read("--help")).toContain("api OPERATION");
+    const help = await read("--help");
+    expect(help).toContain("api OPERATION");
+    expect(help).toContain("comment THREAD --body TEXT [--resolve]");
     expect(await read("doc", "guide", "html")).toContain("index.html");
     expect(existsSync(join(f.root, "config"))).toBe(false);
   } finally {

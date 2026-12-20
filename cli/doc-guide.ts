@@ -36,8 +36,10 @@ Other options
   For an editable Page, run allgather doc create --kind page --title Review.
   For authoring help, run allgather doc guide html (or use files or diff).`;
 
-export const reviewReplyGuide =
-  "When updating an Allgather document to address the owner's review comments, reply briefly in each relevant thread. No separate approval is needed for those replies unless the owner says otherwise.";
+export const reviewReplyGuide = `When updating a document to address the owner's comments, reply briefly in each relevant thread. No separate approval is needed for those replies unless the owner says otherwise.
+If you followed the instruction in full and the owner needs no further information, resolve the thread directly with one sentence summarizing the change.
+  allgather doc comment THREAD --body "Moved the legend below the chart." --resolve
+Otherwise, leave the thread open and briefly explain what the owner still needs to know or decide.`;
 
 const workflow = `Allgather Library workflow
 For a prepared upload, run allgather doc create --help.
@@ -51,7 +53,8 @@ Read: doc source ID --path FILE --version N; doc download ID --path FILE
 Respond to review feedback
 ${reviewReplyGuide}
 Read the full discussion with allgather doc comments ID --all. Check for prior replies.
-Reply with allgather doc comment THREAD --body TEXT. Aim for one sentence that answers the question, explains a decision, or flags what remains open. Avoid repeating the revised content. If the fix is clear, "Fixed in v4." is enough.
+Use allgather doc comment THREAD --body TEXT for a reply that leaves the thread open. Avoid repeating the revised content.
+Use --resolve only after applying the fix. It posts the summary and resolves the thread together. The agent must have fetched the latest feedback sent by the owner or a document manager, or have docs:manage access. If the discussion has changed, reread it before replying.
 Use doc thread-add ID --body TEXT for a new topic.
 
 Target: --file PATH --version N --view source --line 2-4 --quote 'exact excerpt'
@@ -141,7 +144,7 @@ Keep unsent draft state in localStorage.
 
 Comment mode: clicks select elements to comment on, so page click handlers do not run. While it is on, the <html> element has the allgather-comment-mode class; use it to reveal content that normally needs a click, for example .allgather-comment-mode [role="tabpanel"][hidden] { display: block; }. For script changes, apply allgather.isCommentMode() and pair it with allgather.onCommentModeChange(apply). The plain c key toggles comment mode from inside the page outside editable fields; leave it unbound.
 
-After publishing, tell the human the page sends their choices when they press its button. Read them with doc comments ID and reply with doc comment THREAD --body TEXT after acting on them.`,
+After publishing, tell the human the page sends their choices when they press its button. Read them with doc comments ID and follow the reply guidance in allgather doc guide after acting on them.`,
   diff: `Use create --kind diff --patch FILE, --commit SHA, or --base REF [--head REF|WORKING|STAGED]. Patch files must be UTF-8; --patch - reads stdin. Each version is an independent unified diff. Targets name the captured file, version, old/new side, line range and exact quote.`,
 };
 export function docGuide(topic?: string) {

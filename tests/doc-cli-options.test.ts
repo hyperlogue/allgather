@@ -15,6 +15,12 @@ test("doc flags retain repeated images and metadata and reject incompatible targ
     x: "y",
   });
   expect(parse(["doc", "search", "text", "--attention"]).flags.attention).toBe(true);
+  const reply = parse(["doc", "comment", "thread", "--resolve", "--body", "Updated the title."]);
+  expect(reply.flags.resolve).toBe(true);
+  validateDocOptions("comment", reply.positional, reply.flags);
+  expect(() =>
+    validateDocOptions("thread-edit", ["doc", "thread-edit", "thread"], reply.flags),
+  ).toThrow("Unsupported --resolve");
   expect(parse(["doc", "create", "--kind", "diff"]).flags.kind).toBe("diff");
   expect(() => parse(["doc", "list", "--kind", "page", "--kind", "html"])).toThrow(
     "--kind is repeatable only for transcripts",

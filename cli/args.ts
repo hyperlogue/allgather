@@ -42,6 +42,7 @@ export function parse(argv: string[]) {
         "is-done",
         "unassigned",
         "request-review",
+        "resolve",
         "raw",
       ].includes(name)
     ) {

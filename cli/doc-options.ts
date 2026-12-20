@@ -23,7 +23,7 @@ const commands: Record<string, string> = {
   "thread-source": "",
   "comment-show": "",
   "thread-add": `${message} ${target} frame block`,
-  comment: `${message} ${target} frame expected-seq expected-anchor`,
+  comment: `${message} ${target} frame expected-seq expected-anchor resolve`,
   "thread-edit": `${message} status clear-attachments`,
   "comment-edit": `${message} clear-attachments`,
   "thread-delete": "",

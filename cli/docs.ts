@@ -9,6 +9,7 @@ import type {
   DocClaim,
   DocComment,
   DocCommentRead,
+  DocCommentResult,
   DocDetail,
   DocFile,
   DocLifecycleResponse,
@@ -20,6 +21,7 @@ import { captureFiles } from "./capture.ts";
 import { captureGitCommit, captureGitDiff, captureGitFiles } from "./capture-git.ts";
 import type { Client } from "./client.ts";
 import { downloadDoc } from "./doc-download.ts";
+import { reviewReplyGuide } from "./doc-guide.ts";
 import { downloadCommentImages, readAttachmentFiles } from "./doc-images.ts";
 import { docTarget, type DocFlags as Flags, metadata, validateDocOptions } from "./doc-options.ts";
 import { stageLargeFiles } from "./doc-upload.ts";
@@ -379,7 +381,10 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
     const output = f.json
       ? JSON.stringify({ ...result, files })
       : result.text +
-        (Object.keys(files).length ? `\nSaved attachments: ${JSON.stringify(files)}\n` : "");
+        (Object.keys(files).length ? `\nSaved attachments: ${JSON.stringify(files)}\n` : "") +
+        (result.itemCount && client.operator.operator_kind === "agent" && !f.all
+          ? `\n---\n${reviewReplyGuide}\n`
+          : "");
     await writeOutput(`${output}\n`);
   };
   async function receiveBatch(batch?: string, watcher: Record<string, unknown> = {}) {
@@ -475,10 +480,15 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         ? { mediaSnapshot: (await readAttachmentFiles([String(f.frame)], process.cwd()))[0] }
         : {}),
       ...(f.status ? { status: f.status } : {}),
+      ...(f.resolve !== undefined ? { resolve: f.resolve } : {}),
     };
     if (verb === "thread-add" && !("target" in input))
       Object.assign(input, { target: { kind: "doc" } });
     if (verb === "comment") {
+      if (input.resolve === true && (typeof input.body !== "string" || !input.body.trim()))
+        throw new Error(
+          "Supply a one-sentence change summary with --body or --body-file to resolve",
+        );
       const target = input.target as Record<string, unknown> | undefined;
       if (target && "path" in target && !input.reanchor) {
         const thread = (await get(`/api/threads/${requireId()}`)) as DocThread;
@@ -523,14 +533,23 @@ export async function docCommand(client: Client, p: string[], f: Flags) {
         report(result as DocThread, (thread) => `${thread.id} · ${docThreadTargetLabel(thread)}`);
       else if (verb === "thread-edit")
         report(result as DocThread, (thread) => `Updated ${thread.id} [${thread.status}]`);
-      else if (verb === "comment")
+      else if (verb === "comment") {
+        const comment = result as DocCommentResult;
         report(
-          result as DocComment,
-          (comment) =>
-            `${comment.id} on ${comment.threadId}${input.reanchor ? " · thread re-anchored" : ""}`,
+          comment,
+          (reply) =>
+            `${reply.id} on ${reply.threadId}${input.reanchor ? " · thread re-anchored" : ""}${reply.threadResolved ? " · thread resolved" : ""}`,
         );
-      else report(result as DocComment, (comment) => `Updated ${comment.id}`);
+        if (input.resolve && !comment.threadResolved) {
+          console.error(
+            "Reply posted. The server did not confirm resolution. Check the thread before retrying.",
+          );
+          process.exitCode = 1;
+        }
+      } else report(result as DocComment, (comment) => `Updated ${comment.id}`);
     } catch (error) {
+      if (input.resolve && error instanceof AppError && error.status >= 400 && error.status < 500)
+        throw error;
       console.error(
         `Message not confirmed. Retry unchanged input: ${JSON.stringify({ key, ...((input.reanchor as object) ?? {}) })}. Preserve --expected-seq and --expected-anchor when present.`,
       );

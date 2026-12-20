@@ -114,7 +114,7 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
   doc download ID --path PATH [--output FILE] | patch ID [--output FILE]
   doc image ID --image IMAGE_ID [--output FILE]
   doc comments ID [--all] [--no-ack] [--attachments-dir DIR]
-  doc thread-add ID --body TEXT [--target JSON] | comment THREAD --body TEXT
+  doc thread-add ID --body TEXT [--target JSON] | comment THREAD --body TEXT [--resolve]
   doc thread-edit THREAD --input FILE | thread-source THREAD | thread-delete THREAD
   doc comment-show COMMENT | comment-edit COMMENT --body TEXT
   doc claim THREAD ... | release THREAD ... | reanchor ID --input FILE

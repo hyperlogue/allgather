@@ -17,7 +17,7 @@ import { DocNotifications } from "./doc-notifications.ts";
 import { DocReviewActivity } from "./doc-review-activity.ts";
 import { documentTaskLinks, openReview } from "./doc-reviews.ts";
 import { DocSearch } from "./doc-search.ts";
-import { type DocCommit, DocStore } from "./doc-store.ts";
+import { type DocCommit, DocStore, type ReadmeProject } from "./doc-store.ts";
 import { DocUsageStore } from "./doc-usage.ts";
 import { DocWatches } from "./doc-watches.ts";
 import { DocumentBatches } from "./document-batches.ts";
@@ -195,6 +195,24 @@ export class Docs {
     if (actor.sessionId && hasWatcherIdentity(a))
       throw new AppError("invalid_input", "Session batches cannot also name a watcher", 400);
     return actor.sessionId ?? watcherRecipient(p, a);
+  }
+  createProjectReadme(project: ReadmeProject, sessionId: string | null) {
+    const page = this.store.createProjectReadme(
+      project,
+      sessionId ? { role: "agent", sessionId } : { role: "human", sessionId: null },
+    );
+    this.register(page);
+  }
+  backfillProjectReadmes() {
+    this.w.db
+      .transaction(() => {
+        const projects = this.w.all<ReadmeProject>(
+          `SELECT id,name,body,created_at FROM projects
+         WHERE NOT EXISTS (SELECT 1 FROM project_readmes WHERE project_id=projects.id)`,
+        );
+        for (const project of projects) this.createProjectReadme(project, null);
+      })
+      .immediate();
   }
   private register(value: unknown) {
     if (Array.isArray(value)) {

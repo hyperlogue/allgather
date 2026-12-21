@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixtureApiToken, fixtureLogin } from "../scripts/fixture-auth.ts";
 import { startServer } from "../scripts/fixture-server.ts";
+import { OWNER } from "../server/auth.ts";
 import { sessionIdFor } from "../server/session-identity.ts";
+import type { Project, ProjectGuide, Repository } from "../shared/contracts.ts";
 import { redIcon } from "./fixtures/project-icons.ts";
 
 const cli = resolve("cli/index.ts");
@@ -80,7 +82,7 @@ async function harness() {
       "projects_create",
       { name, slug, operation_key: slug },
       { kind: "owner", id: "owner", inlet: "browser", scopes: ["admin"] },
-    ) as { id: string };
+    ) as Project;
   return {
     root,
     project,
@@ -157,9 +159,79 @@ test(
     const unknown = await invoke([...args, "Tent"]);
     expect(unknown.code).toBe(1);
     expect(JSON.parse(unknown.err).error.code).toBe("project_not_found");
-    expect((await ok("list")).items).toHaveLength(2);
+    expect((await ok("list", "--kind", "html")).items).toHaveLength(2);
     expect((await ok(...args, second.id)).projectId).toBe(second.id);
   }),
+);
+
+test(
+  "project guide reads each active linked README once, including unsnapshotted changes",
+  withHarness(async ({ root, project, running, run }) => {
+    const web = project("Web", "WEB"),
+      api = project("API", "API");
+    const w = running.workspace;
+    const repo = w.execute(
+      "repositories_create",
+      {
+        operation_key: "add-repo",
+        name: "Shared",
+        project_id: web.id,
+        upstream_url: "https://example.invalid/shared.git",
+        url_aliases: ["https://mirror.invalid/shared.git"],
+        path_prefixes: ["web"],
+        sync_enabled: false,
+      },
+      OWNER,
+    ) as Repository;
+    w.execute(
+      "repositories_attach",
+      {
+        operation_key: "link",
+        repository_id: repo.id,
+        project_id: api.id,
+        path_prefixes: ["api"],
+      },
+      OWNER,
+    );
+    for (const args of [["init"], ["remote", "add", "origin", "git@mirror.invalid:shared.git"]])
+      expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0);
+    const doc_id = api.readme_doc_id;
+    await w.dispatch(
+      "docs_page_edit",
+      {
+        operation_key: "edit-readme",
+        doc_id,
+        expected_revision: 0,
+        edits: [
+          {
+            op: "insert",
+            after: null,
+            block: { type: "paragraph", content: "See the release notes." },
+          },
+        ],
+      },
+      OWNER,
+    );
+    const result = await run(["project", "guide"], true);
+    expect(result.err).toBe("");
+    expect(result.out.toString()).toContain("See the release notes.");
+    const guides = async () => {
+      const response = await run(["project", "guide", "--json"], true);
+      expect(response.err).toBe("");
+      return response.json() as ProjectGuide[];
+    };
+    expect(await guides()).toMatchObject([
+      { project_id: api.id, readme_doc_id: doc_id, revision: 1 },
+      { project_id: web.id, readme_doc_id: web.readme_doc_id, revision: 0 },
+    ]);
+    w.execute(
+      "projects_archive",
+      { operation_key: "archive", project_id: web.id, expected_revision: web.revision },
+      OWNER,
+    );
+    expect((await guides()).map((g) => g.project_id)).toEqual([api.id]);
+  }),
+  10000,
 );
 
 test(

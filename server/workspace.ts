@@ -20,6 +20,7 @@ import { Audit } from "./audit.ts";
 import { BlobStore, hashBytes } from "./blobs.ts";
 import { sessionTopic, transcriptTopic, writeTopics } from "./change-topics.ts";
 import { connectionIdentity } from "./client-access.ts";
+import { projectGuide } from "./doc-projects.ts";
 import { Docs } from "./docs.ts";
 import { Executions } from "./executions.ts";
 import { Graph } from "./graph.ts";
@@ -42,6 +43,8 @@ type Input = Record<string, unknown>;
 export const uid = (prefix: string) => `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const slowOperationMs = 500;
+const projectColumns = `SELECT id,name,slug,body,revision,created_at,is_fallback,archived_at,
+  (SELECT doc_id FROM project_readmes WHERE project_id=projects.id) AS readme_doc_id FROM projects`;
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
@@ -96,8 +99,11 @@ export class Workspace {
       this.mirror = new TranscriptMirror(this, join(options.dataDir, "transcripts"));
       this.transcriptIndex = new TranscriptIndex(this, join(options.dataDir, "transcripts.sqlite"));
     }
-    if (!options.readOnly) this.audit = new Audit(db);
     if (this.blobs) this.docs = new Docs(this, this.blobs);
+    if (!options.readOnly) {
+      this.docs?.backfillProjectReadmes();
+      this.audit = new Audit(db);
+    }
     this.approvals = new Approvals(this);
     this.transcripts = new Transcripts(this);
   }
@@ -118,13 +124,17 @@ export class Workspace {
   }
   project(id: string) {
     const project = this.one<Project>(
-      "SELECT id,name,slug,body,revision,created_at,is_fallback,archived_at FROM projects WHERE id=?1 OR name=?1 ORDER BY id=?1 DESC LIMIT 1",
+      `${projectColumns} WHERE id=?1 OR name=?1 ORDER BY id=?1 DESC LIMIT 1`,
       id,
     );
     if (!project) throw new AppError("not_found", "Project not found", 404);
     this.access.require(this.access.project(project.id));
+    return this.projectDetails(project);
+  }
+  private projectDetails(project: Project) {
     return {
       ...project,
+      readme_doc_id: this.access.canReadDocs ? project.readme_doc_id : null,
       is_fallback: !!project.is_fallback,
       icon: projectIcon(this.db, project.id),
     };
@@ -470,6 +480,8 @@ export class Workspace {
               409,
             );
           const result = JSON.parse(old.result);
+          if (name.startsWith("projects_") && result.readme_doc_id && !this.access.canReadDocs)
+            result.readme_doc_id = null;
           if (name === "docs_create") this.access.require(this.access.project(result.projectId));
           if (name === "tasks_create" && a.reuse_open_review)
             this.access.require(
@@ -591,6 +603,7 @@ export class Workspace {
     };
   }
   private read(name: Operation, a: Input, principal: Principal): unknown {
+    if (name === "projects_guide") return projectGuide(this, a.remote_urls as string[], principal);
     if (name === "tasks_updates") return this.taskWatches.updates(a, principal);
     if (name.startsWith("transcript_")) return this.transcripts.read(name, a);
     if (
@@ -610,17 +623,13 @@ export class Workspace {
       return this.history.read(name, a, principal);
     if (name === "projects_list")
       return this.all<Project>(
-        `SELECT id,name,slug,body,revision,created_at,is_fallback,archived_at FROM projects
+        `${projectColumns}
          WHERE ?='all' OR (archived_at IS NULL)=(?='active') ORDER BY name,id`,
         String(a.state),
         String(a.state),
       )
         .filter((project) => this.access.project(project.id))
-        .map((project) => ({
-          ...project,
-          is_fallback: !!project.is_fallback,
-          icon: projectIcon(this.db, project.id),
-        }));
+        .map((project) => this.projectDetails(project));
     if (name === "projects_delete_preview")
       return projectDeletePreview(this, this.project(String(a.project_id)));
     if (name === "projects_get") return this.project(a.project_id as string);
@@ -650,19 +659,21 @@ export class Workspace {
       const slug = (a.slug as string | undefined) ?? availableProjectSlug(this.db, String(a.name));
       if (this.one("SELECT 1 FROM projects WHERE slug=?", slug))
         throw new AppError("slug_conflict", "A project with this slug exists", 409);
+      const project = { id, name: String(a.name), body: String(a.body), created_at: this.now() };
       this.run(
         `INSERT INTO projects(id,name,slug,description,body,created_at,task_sequence)
          VALUES(?,?,?,'',?,?,COALESCE((SELECT last_sequence FROM retired_task_sequences WHERE slug=?),0))`,
         id,
-        a.name as string,
+        project.name,
         slug,
-        a.body as string,
-        this.now(),
+        project.body,
+        project.created_at,
         slug,
       );
       if (a.icon !== undefined) setProjectIcon(this.db, id, a.icon as ProjectIconUpload | null);
       this.graph.ensure(id, "project", id);
       this.setFallbackProject(id, a.is_fallback as boolean | undefined);
+      this.docs?.createProjectReadme(project, this.operator.session_id);
       return this.project(id);
     }
     if (

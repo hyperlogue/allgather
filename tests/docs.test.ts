@@ -393,7 +393,8 @@ test("r3 publication, native review targets, claims, guarded fixes, trash histor
     expect(() => db.query("UPDATE entities SET deleted_at=NULL WHERE id=?").run(doc.id)).toThrow();
     expect(w.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     const usage = w.docs!.usage.stat();
-    expect(usage.docs.total).toBe(0);
+    expect(usage.docs.total).toBe(2);
+    expect(w.docs?.store.list().every((doc) => doc.isProjectReadme)).toBe(true);
     expect(w.all("SELECT * FROM doc_activity").length).toBeGreaterThan(0);
     expect(
       w.one<{ n: number }>(
@@ -504,7 +505,18 @@ test("doc lists and search accept several projects", async () => {
       await call("docs_create", { kind: "html", title: `Review ${p.name}`, project_id: p.id });
     const project_ids = [projects[0].id, projects[2].id];
     const listed = await call<{ items: Doc[] }>("docs_list", { project_ids });
-    expect(listed.items.map((a) => a.title).sort()).toEqual(["Review One", "Review Three"]);
+    expect(
+      listed.items
+        .filter((doc) => doc.isProjectReadme)
+        .map((doc) => doc.id)
+        .sort(),
+    ).toEqual([projects[0].readme_doc_id, projects[2].readme_doc_id].map(String).sort());
+    expect(
+      listed.items
+        .filter((doc) => !doc.isProjectReadme)
+        .map((a) => a.title)
+        .sort(),
+    ).toEqual(["Review One", "Review Three"]);
     const found = await call<{ docs: Doc[] }>("docs_search", {
       query: "Review",
       project_ids,
@@ -532,7 +544,9 @@ test("trash and restore signal a library reload with the committed row state", a
       await Promise.all(
         ["active", "trashed"].map(async (state) => [
           state,
-          (await call<{ items: Doc[] }>("docs_list", { state })).items.map((a) => a.id),
+          (await call<{ items: Doc[] }>("docs_list", { state, kind: "html" })).items.map(
+            (a) => a.id,
+          ),
         ]),
       ),
     );

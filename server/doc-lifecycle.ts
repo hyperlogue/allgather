@@ -86,6 +86,8 @@ export class DocLifecycle {
       throw new DocError("Only moving to Trash accepts a Comment");
     const check = () => {
       const doc = this.docs.get(id);
+      if (event === "trashed" && doc.isProjectReadme)
+        throw new DocError("The project README must stay with its project", 409);
       const previous = this.db
         .query<EventRow, [string, string]>(
           "SELECT * FROM doc_events WHERE doc_id = ? AND operation_key = ?",

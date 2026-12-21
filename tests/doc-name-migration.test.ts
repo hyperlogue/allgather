@@ -46,7 +46,7 @@ test("artifact tables, columns, kinds and audit history move to doc names", asyn
       UPDATE audit_changes SET entity_type=replace(entity_type,'doc','artifact'),
         after_value=replace(after_value,'"doc_id"','"artifact_id"') WHERE entity_type LIKE 'doc%';
       PRAGMA ignore_check_constraints=OFF; PRAGMA user_version=57;`);
-    expect(db.query("SELECT count(*) n FROM artifacts").get()).toEqual({ n: 1 });
+    expect(db.query("SELECT count(*) n FROM artifacts").get()).toEqual({ n: 2 });
 
     migrateDocNames(db);
 

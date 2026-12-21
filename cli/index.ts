@@ -28,6 +28,7 @@ Work with tasks
   Add a task               allgather task create --title "Fix login"
 
 Use the library
+  Read project READMEs     allgather project guide
   Browse documents         allgather doc list
   Read feedback            allgather doc comments ID
   Create or upload         allgather doc create --help
@@ -37,6 +38,7 @@ Run allgather help for all commands or allgather guide for agent workflows.`;
 
 const workflow = "ready → context → comment/update → resolve";
 const libraryGuide = [
+  "Read the README for every active project linked to this Git checkout → allgather project guide",
   "Upload HTML, files or a diff, or create a Page → allgather doc create --help",
   "Author an HTML page → allgather doc guide html",
   "Collect choices on a page → allgather doc guide page-utility",
@@ -66,6 +68,8 @@ export const HELP = `allgather — one work record for tasks, sessions, and evid
 
   guide                              Agent workflows
   login [HOSTNAME_OR_URL] [--force] [--tower | --no-tower | --tower-only] [--code-stdin]
+  project guide [--json]             Read all active project READMEs linked to this Git checkout
+    Requires projects:read, repositories:read and docs:read.
   project list [--state active|archived|all]
   project create --name NAME [--slug CL] [--body TEXT] [--icon-file PNG_OR_JPEG]
   project show ID | update ID [--icon-file PNG_OR_JPEG | --remove-icon]
@@ -186,7 +190,9 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (p[0] === "guide") {
     if (p.length > 1 || Object.keys(f).some((key) => key !== "json"))
-      throw new Error("Use allgather guide without a project; task ready --project selects work.");
+      throw new Error(
+        "Use allgather project guide for this checkout or allgather guide for workflows.",
+      );
     if (f.json)
       print({
         workflow,
@@ -236,6 +242,14 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
   const client = new Client(string("url"), undefined, operator);
+  if (p[0] === "project" && p[1] === "guide") {
+    const allowed = ["json", "url", "operator-name", "operator-kind", "agent-type", "session"];
+    if (p.length !== 2 || Object.keys(f).some((flag) => !allowed.includes(flag)))
+      throw new Error("Use allgather project guide [--json] inside a Git checkout.");
+    const { projectGuide } = await import("./project-guide.ts");
+    await projectGuide(client, !!f.json);
+    return;
+  }
   if (p[0] === "doc") {
     const { docCommand } = await import("./docs.ts");
     await docCommand(client, p, f);

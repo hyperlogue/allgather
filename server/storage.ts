@@ -49,7 +49,7 @@ import { migrateTerminalSessions } from "./terminal-migration.ts";
 import { migrateTower } from "./tower-migration.ts";
 import { migrateTranscriptContent } from "./transcript-migration.ts";
 
-export const SCHEMA_VERSION = 67;
+export const SCHEMA_VERSION = 68;
 export function writeDatabaseSnapshot(db: Database, path: string) {
   const directory = mkdtempSync(join(dirname(path), ".allgather-snapshot-"));
   const staged = join(directory, "snapshot.sqlite");
@@ -531,6 +531,14 @@ function initializeDatabase(db: Database, path: string) {
       db.exec(
         "CREATE TABLE IF NOT EXISTS pending_git_cache_deletions(repository_id TEXT PRIMARY KEY); PRAGMA user_version=67;",
       );
+    }).immediate();
+  if (version < 68)
+    db.transaction(() => {
+      db.exec(`CREATE TABLE IF NOT EXISTS project_readmes(
+          project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          doc_id TEXT NOT NULL UNIQUE REFERENCES document_pages(document_id) DEFERRABLE INITIALLY DEFERRED
+        );
+        PRAGMA user_version=68;`);
     }).immediate();
   return db;
 }

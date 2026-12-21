@@ -1,3 +1,4 @@
+import type { Block } from "@blocknote/core";
 import { z } from "zod";
 import { UPLOAD_LIMITS } from "./doc-limits.ts";
 import {
@@ -136,6 +137,14 @@ export interface EpicProgress {
   percent_done: number;
   can_resolve: boolean;
 }
+export interface ProjectGuide {
+  project_id: string;
+  name: string;
+  slug: string;
+  readme_doc_id: string;
+  revision: number;
+  blocks: Block[];
+}
 export interface ProjectDeletePreview {
   external_blockers: number;
   preview_token: string;
@@ -146,6 +155,7 @@ export interface ProjectDeletePreview {
   links: number;
 }
 export interface Project {
+  readme_doc_id?: string | null;
   archived_at: string | null;
   is_fallback: boolean;
   icon: ProjectIconInfo | null;
@@ -1088,6 +1098,11 @@ export const operations = {
     true,
   ),
   projects_get: spec(z.object({ project_id: id }), "projects:read", "Read a project."),
+  projects_guide: spec(
+    z.object({ remote_urls: z.array(z.string().min(1).max(4096)).min(1).max(256) }),
+    "projects:read",
+    "Read the current README Pages of active projects linked to these checkout remotes. Requires repositories:read and docs:read.",
+  ),
   projects_create: spec(
     z.object({
       ...key,

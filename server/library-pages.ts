@@ -79,8 +79,10 @@ export class LibraryPages {
     private store: DocStore,
     private clock: () => string,
   ) {}
-  create(id: string) {
-    const doc = editor().blocksToYDoc([{ id: crypto.randomUUID(), type: "paragraph" }]);
+  create(id: string, blocks: PartialBlock[] = [{ type: "paragraph" }]) {
+    const doc = editor().blocksToYDoc(
+      blocks.map((block) => ({ id: crypto.randomUUID(), ...block })),
+    );
     this.db.query("INSERT INTO document_pages VALUES(?,0,?)").run(id, Y.encodeStateAsUpdate(doc));
   }
   private row(id: string, seq?: number) {

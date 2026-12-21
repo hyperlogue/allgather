@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { customAlphabet } from "nanoid";
+import type { Project } from "../shared/contracts.ts";
 import { PUBLICATION_LIMITS, UPLOAD_LIMITS } from "../shared/doc-limits.ts";
 import {
   canonicalJson,
@@ -61,7 +62,10 @@ type DocRow = {
   purge_after: string | null;
   working: number;
   unhandled_count: number;
+  is_project_readme: number;
 };
+
+export type ReadmeProject = Pick<Project, "id" | "name" | "body" | "created_at">;
 
 type VersionRow = {
   doc_id: string;
@@ -212,6 +216,14 @@ export class DocStore {
   }
 
   create(value: unknown): Doc {
+    return this.createDocument(value);
+  }
+
+  createProjectReadme(project: ReadmeProject, actor: DocActor) {
+    return this.createDocument({ kind: "page", title: `${project.name} · README`, actor }, project);
+  }
+
+  private createDocument(value: unknown, readme?: ReadmeProject): Doc {
     const body = requireObject(value, "Doc");
     if (
       body.kind !== "files" &&
@@ -230,10 +242,10 @@ export class DocStore {
     if (Object.values(meta).some((value) => typeof value !== "string")) {
       throw new DocError("Doc metadata values must be strings");
     }
-    const time = this.clock();
+    const time = readme?.created_at ?? this.clock();
     return this.db
       .transaction(() => {
-        const projectId = this.projectStore.resolve(body);
+        const projectId = readme?.id ?? this.projectStore.resolve(body);
         const insert = this.db.query(`INSERT INTO docs
       (id, kind, project_id, title, meta_json, created_by, creator_session_id, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`);
@@ -254,7 +266,17 @@ export class DocStore {
               time,
             ).changes
           ) {
-            if (kind === "page") this.pages.create(id);
+            if (readme) {
+              this.pages.create(id, [
+                { type: "heading", props: { level: 1 }, content: readme.name },
+                { type: "paragraph", content: readme.body },
+                { type: "heading", props: { level: 2 }, content: "Key documents" },
+                { type: "paragraph" },
+              ]);
+              this.db
+                .query("INSERT INTO project_readmes(project_id,doc_id) VALUES(?,?)")
+                .run(readme.id, id);
+            } else if (kind === "page") this.pages.create(id);
             for (const tag of (body.tags as string[] | undefined) ?? [])
               this.tags.set(id, tag, true);
             return this.get(id);
@@ -305,7 +327,9 @@ export class DocStore {
       SELECT count(*) FROM threads f WHERE f.doc_id = a.id AND f.status = 'open'
       AND COALESCE((SELECT r.author FROM comments r WHERE r.thread_id = f.id
         ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1), f.author) = 'agent'
-    ) AS unhandled_count FROM docs a WHERE a.id = ?`,
+    ) AS unhandled_count,
+      EXISTS (SELECT 1 FROM project_readmes WHERE doc_id=a.id) AS is_project_readme
+    FROM docs a WHERE a.id = ?`,
       this.clock(),
     );
     return {
@@ -318,6 +342,7 @@ export class DocStore {
       kind: row.kind,
       state: row.state,
       projectId: row.project_id,
+      ...(row.is_project_readme && { isProjectReadme: true }),
       title: row.title,
       tags: this.tags.forDocument(id),
       meta: JSON.parse(row.meta_json),

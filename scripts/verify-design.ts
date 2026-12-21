@@ -240,7 +240,7 @@ try {
   ]) {
     await nav(label);
     if (label === "Library") {
-      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 3`);
       await size(320);
       await b.until(`(() => {
         const main = document.querySelector('.app-main');
@@ -268,7 +268,7 @@ try {
         `document.querySelector('iframe[data-viewer-ready]')?.contentDocument?.location.pathname === '/doc-viewer'`,
       );
       await b.evaluate(`delete window.preparedViewer`);
-      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 3`);
       await b.until(
         `getComputedStyle(document.querySelector('.app-main')).overscrollBehavior === 'contain'`,
       );
@@ -282,7 +282,7 @@ try {
         document.querySelector('.doc-row').textContent.includes('设计评审') &&
         document.querySelector('.library-filter-summary')?.textContent.includes('Design')`);
       await b.evaluate(`document.querySelector('[aria-label="Clear filters"]').click()`);
-      await b.until(`document.querySelectorAll('.doc-row').length === 2`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 3`);
       await b.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
       await b.until(`!!document.querySelector('.library-navigation:modal')`);
       await b.evaluate(

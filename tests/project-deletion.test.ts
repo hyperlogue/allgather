@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { ok } from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,11 +66,13 @@ function setup() {
   return { w, call, source, other, preview, deletion, repo };
 }
 
-test("empty project deletion checks slug and revision, removes the icon and replays exactly once", () => {
+test("new project deletion checks slug and revision, removes the icon and README and replays exactly once", () => {
   const { w, call, source, preview, deletion } = setup();
+  const readme = source.readme_doc_id;
+  ok(readme);
   expect(preview()).toMatchObject({
     tasks: 0,
-    documents: 0,
+    documents: 1,
     sessions: 0,
     repositories: 0,
     links: 0,
@@ -86,6 +89,9 @@ test("empty project deletion checks slug and revision, removes the icon and repl
   expect(() => call("projects_delete", { ...input, confirm_slug: "OTHER" })).toThrow("key");
   expect(() => w.project(source.id)).toThrow("not found");
   expect(w.one("SELECT 1 FROM project_icons WHERE project_id=?", source.id)).toBeNull();
+  expect(w.one("SELECT 1 FROM project_readmes WHERE project_id=?", source.id)).toBeNull();
+  expect(w.one("SELECT 1 FROM docs WHERE id=?", readme)).toBeNull();
+  expect(() => w.graph.entity(readme)).toThrow("not found");
   expect(() => w.graph.entity(source.id)).toThrow("not found");
   expect(
     w.all(
@@ -134,7 +140,7 @@ test("deletion removes the archived project's task tree, live and trashed docume
   call("projects_archive", { project_id: source.id, expected_revision: source.revision });
   const counts = {
     tasks: 2,
-    documents: 2,
+    documents: 3,
     sessions: 0,
     repositories: 0,
     links: 3,

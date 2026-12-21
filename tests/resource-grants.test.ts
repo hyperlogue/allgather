@@ -277,7 +277,7 @@ test("doc search and raw HTTP reads cannot escape resource grants or concurrent 
     expect(JSON.stringify(left)).not.toContain(docs[1].id);
     expect(JSON.stringify(right)).not.toContain(docs[0].id);
     const list = await f.call("docs_list", { limit: 1 }, first.p);
-    expect(list.total).toBe(1);
+    expect(list.total).toBe(2);
     expect(list.items[0].id).toBe(docs[0].id);
     expect((await first.request(`/api/docs/${docs[1].id}`)).status).toBe(403);
     expect(
@@ -325,6 +325,8 @@ test("a shared repository requires every project grant even when path attributio
     );
     const { p } = await f.agent({ project_ids: [f.a.id], machine_ids: [], unassigned: false });
     expect(await f.call("repositories_list", {}, p)).toEqual([]);
+    const checkout = { remote_urls: ["ssh://git.example/shared"] };
+    expect(await f.call("projects_guide", checkout, p)).toEqual([]);
     expect((await f.call("history_search", {}, p)).total).toBe(0);
     await expect(
       f.call("history_get_commit", { repository_id: repo.id, commit_id: hash }, p),
@@ -338,6 +340,17 @@ test("a shared repository requires every project grant even when path attributio
       unassigned: false,
     });
     expect((await f.call("repositories_list", {}, both)).map((r: any) => r.id)).toEqual([repo.id]);
+    expect(await f.call("projects_guide", checkout, both)).toMatchObject([
+      { project_id: f.a.id, readme_doc_id: f.a.readme_doc_id },
+      { project_id: f.b.id, readme_doc_id: f.b.readme_doc_id },
+    ]);
+    for (const scopes of [
+      ["projects:read", "repositories:read"],
+      ["projects:read", "docs:read"],
+    ] as const)
+      await expect(f.call("projects_guide", checkout, { ...both, scopes })).rejects.toMatchObject({
+        code: "forbidden",
+      });
     expect((await f.call("history_search", {}, both)).total).toBe(1);
   } finally {
     f.close();

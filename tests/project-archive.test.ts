@@ -53,6 +53,11 @@ test("archive hides exclusive work from default lists while direct reads and sha
   const { call } = setup();
   const project = await call<Project>("projects_create", { name: "Example" });
   const other = await call<Project>("projects_create", { name: "Other" });
+  const fallback = (await call<Project[]>("projects_list")).find((p) => p.is_fallback);
+  const readme = (p?: Project) => {
+    if (!p?.readme_doc_id) throw new Error("Missing project README");
+    return p.readme_doc_id;
+  };
   const scope = { project_id: project.id };
   const task = await call<Task>("tasks_create", { ...scope, title: "Task" });
   const page = await call<Doc>("docs_create", { ...scope, kind: "page", tags: ["Plans"] });
@@ -86,7 +91,7 @@ test("archive hides exclusive work from default lists while direct reads and sha
   const all = await work();
   expect(all).toEqual({
     tasks: [task.id],
-    docs: ids([page, unassigned]),
+    docs: [page.id, unassigned.id, readme(fallback), readme(project), readme(other)].sort(),
     tags: [{ name: "Plans", count: 2 }],
     sessions: ids([session, shared]),
     repositories: ids([singleRepo, sharedRepo]),
@@ -97,14 +102,14 @@ test("archive hides exclusive work from default lists while direct reads and sha
   expect(ids(await call<Project[]>("projects_list", { state: "all" }))).toContain(project.id);
   expect(await work()).toEqual({
     tasks: [],
-    docs: [unassigned.id],
+    docs: [unassigned.id, readme(fallback), readme(other)].sort(),
     tags: [{ name: "Plans", count: 1 }],
     sessions: [shared.id],
     repositories: [sharedRepo.id],
   });
   expect(await work(scope)).toEqual({
     ...all,
-    docs: [page.id],
+    docs: [page.id, readme(project)].sort(),
     tags: [{ name: "Plans", count: 1 }],
   });
   expect(await call("projects_get", scope)).toMatchObject({

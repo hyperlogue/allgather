@@ -6,14 +6,41 @@ export interface PublisherRemote {
   warning?: string;
 }
 
+async function remoteNames(cwd: string) {
+  const listed = await publisherGit(cwd, ["remote"]);
+  return listed.code === 0 ? listed.stdout.toString().trim().split("\n").filter(Boolean) : null;
+}
+
+async function fetchUrls(cwd: string, name: string) {
+  const result = await publisherGit(cwd, ["remote", "get-url", "--all", "--", name]);
+  if (result.code !== 0) return [];
+  return [...new Set(result.stdout.toString().trim().split("\n").filter(Boolean))];
+}
+
+export async function checkoutRemoteUrls(cwd: string) {
+  const names = await remoteNames(cwd).catch(() => null);
+  if (!names)
+    throw new Error("Cannot read Git remotes. Run allgather project guide inside a Git checkout.");
+  const urls = new Map<string, string>();
+  try {
+    for (const name of names) {
+      for (const url of await fetchUrls(cwd, name)) {
+        const remote = normalizeGitRemote(url);
+        if (remote) urls.set(remote.key, remote.url);
+      }
+    }
+  } catch {
+    throw new Error("Cannot read Git fetch URLs for this checkout.");
+  }
+  return [...urls.values()];
+}
+
 // Git stays on the publisher. Never echo configuration, URLs, or Git stderr:
 // they can contain credentials even when inference fails.
 export async function detectPublisherRemote(cwd: string): Promise<PublisherRemote> {
   try {
-    const listed = await publisherGit(cwd, ["remote"]);
-    if (listed.code !== 0) return { remote: null };
-    const names = listed.stdout.toString().trim().split("\n").filter(Boolean);
-    if (!names.length) return { remote: null };
+    const names = await remoteNames(cwd);
+    if (!names?.length) return { remote: null };
     let name = names.includes("origin") ? "origin" : undefined;
     if (!name) {
       const branch = await publisherGit(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -33,9 +60,8 @@ export async function detectPublisherRemote(cwd: string): Promise<PublisherRemot
         remote: null,
         warning: "Project inference skipped: multiple Git remotes; choose --project.",
       };
-    const result = await publisherGit(cwd, ["remote", "get-url", "--all", "--", name]);
-    const urls = [...new Set(result.stdout.toString().trim().split("\n").filter(Boolean))];
-    if (result.code !== 0 || urls.length !== 1)
+    const urls = await fetchUrls(cwd, name);
+    if (urls.length !== 1)
       return {
         remote: null,
         warning: "Project inference skipped: the selected remote has no unique fetch URL.",

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { AppError, type Operation, type Principal } from "../shared/contracts.ts";
+import { AppError, can, type Operation, type Principal } from "../shared/contracts.ts";
 import { documentIdPattern } from "../shared/library.ts";
 import { effectiveScopes } from "../shared/permissions.ts";
 import {
@@ -44,6 +44,10 @@ export class Access {
   }
   get restricted() {
     return this.grants !== null;
+  }
+  get canReadDocs() {
+    const principal = this.context.getStore();
+    return !principal || can(principal, "docs:read");
   }
   private row<T>(sql: string, id: string) {
     return this.db.query(sql).get(id) as T | null;

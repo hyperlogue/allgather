@@ -70,6 +70,7 @@ export interface Doc {
   kind: DocKind;
   state: DocState;
   projectId: string | null;
+  isProjectReadme?: boolean;
   title: string | null;
   tags?: string[];
   meta: Record<string, string>;

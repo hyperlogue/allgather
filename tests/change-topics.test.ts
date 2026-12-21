@@ -42,7 +42,12 @@ test("each write names the domains and entities it changed", async () => {
   };
   try {
     const project = await changed("projects_create", { name: "Work" });
-    expect(project.topics).toEqual(["activity", "projects"]);
+    expect(project.topics).toEqual([
+      "activity",
+      `doc:${(project.result as Project).readme_doc_id}`,
+      "docs",
+      "projects",
+    ]);
     const projectId = (project.result as Project).id;
 
     const task = await changed("tasks_create", { project_id: projectId, title: "Plan" });

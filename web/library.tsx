@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Page } from "../shared/contracts.ts";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import type { Page, Project } from "../shared/contracts.ts";
 import type { Doc } from "../shared/docs.ts";
 import { docViewerPath, type TagBranch } from "../shared/library.ts";
 import { call } from "./api.ts";
@@ -16,9 +16,11 @@ import {
   Dialog,
   EmptyState,
   ErrorText,
+  IconButton,
   PageHeading,
   Segmented,
   useAction,
+  usePopover,
 } from "./ui.tsx";
 
 function NewPage({
@@ -79,15 +81,18 @@ function canPrepareViewer() {
 
 export function LibraryView({
   scope,
+  projects,
   changed,
   mobile,
 }: {
   scope: string[];
+  projects: Project[];
   changed: () => void;
   mobile: boolean;
 }) {
   const refresh = useLive({ normal: ["docs"] });
   const project = singleProject(scope);
+  const readme = projects.find((p) => p.id === project)?.readme_doc_id;
   const listScroll = useRef(0);
   const listContainer = useRef<HTMLElement | null>(null);
   const attachList = useCallback((node: HTMLElement | null) => {
@@ -115,6 +120,17 @@ export function LibraryView({
     [error, setError] = useState(""),
     frame = useRef<HTMLIFrameElement>(null);
   const tagPrefix = prefix.trim();
+  const tagControl = useRef<HTMLFieldSetElement>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  usePopover(tagsOpen && !mobile && !selected, setTagsOpen, tagControl, {
+    items: ".library-tags button, .library-tags input",
+    initial: ".library-tags input",
+    trigger: ".library-tag-trigger",
+  });
+  function closeTags() {
+    setTagsOpen(false);
+    tagControl.current?.querySelector<HTMLButtonElement>(".library-tag-trigger")?.focus();
+  }
   const [viewer, setViewer] = useState({ key: 0, target: "" });
   const resetViewer = useCallback(() => {
     setViewer(({ key }) => ({ key: key + 1, target: "" }));
@@ -124,6 +140,7 @@ export function LibraryView({
     listContainer.current?.scrollTo(0, 0);
   }
   function navigateTags(next: string, unassigned = false, startsWith?: string) {
+    if (!mobile && startsWith === undefined) closeTags();
     if (branch !== next) {
       setBranches([]);
       filtersDialog.current?.querySelector(".dialog-body")?.scrollTo(0, 0);
@@ -246,6 +263,12 @@ export function LibraryView({
       route.delete("version");
     }, "push");
   };
+  const openLink = (id: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    opened(id);
+  };
   const opening = page.items.find((doc) => doc.id === selected);
   const prepared = selected
     ? viewer.target === selected
@@ -289,17 +312,22 @@ export function LibraryView({
       }}
     />
   );
-  const untaggedFilter = (
-    <Button aria-pressed={untagged} onClick={() => navigateTags("", true)}>
-      Untagged
-    </Button>
-  );
+  const tagLabel = untagged
+    ? "Untagged"
+    : [branch, tagPrefix && `Starts with “${tagPrefix}”`].filter(Boolean).join(" · ");
+  const normalizedPrefix = tagPrefix.normalize("NFC").toLowerCase();
+  const visibleTags = branches.filter(({ name }) => {
+    const path = name.normalize("NFC").toLowerCase();
+    return path.startsWith(normalizedPrefix) || normalizedPrefix.startsWith(`${path}/`);
+  });
   const tagFilters = (
     <nav className="library-tags" aria-label="Browse by tag">
-      <Button aria-pressed={!branch && !untagged && !tagPrefix} onClick={() => navigateTags("")}>
+      <Button aria-pressed={!tagLabel} onClick={() => navigateTags("")}>
         All documents
       </Button>
-      {mobile && untaggedFilter}
+      <Button aria-pressed={untagged} onClick={() => navigateTags("", true)}>
+        Untagged
+      </Button>
       {branch && (
         <div className="library-tag-path">
           {branch
@@ -319,28 +347,33 @@ export function LibraryView({
             })}
         </div>
       )}
-      {!mobile && untaggedFilter}
-      {!untagged && (
+      {(!mobile || !untagged) && (
         <>
           <label>
-            Tag starts with{" "}
+            <span className={mobile ? undefined : "sr-only"}>Tag starts with</span>
             <input
               type="search"
+              placeholder={
+                mobile ? undefined : branch ? "Full tag starts with…" : "Tag starts with…"
+              }
               value={prefix}
+              onKeyDown={(event) => {
+                if (!mobile && event.key === "Enter" && !event.nativeEvent.isComposing) closeTags();
+              }}
               maxLength={256}
               onFocus={() => {
                 prefixHistory.current = "push";
               }}
               onChange={(e) => {
                 navigateTags(branch, false, e.target.value);
-                if (mobile) prefixHistory.current = "replace";
+                prefixHistory.current = "replace";
               }}
             />
           </label>
-          {branches.map((b) => (
+          {visibleTags.map((b) => (
             <Button className="library-tag" key={b.name} onClick={() => navigateTags(b.name)}>
               {b.name.split("/").at(-1)}
-              {(!mobile || state === "active") && <span> ({b.count})</span>}
+              {state === "active" && <span>{mobile ? ` (${b.count})` : b.count}</span>}
             </Button>
           ))}
         </>
@@ -363,12 +396,43 @@ export function LibraryView({
       </PageHeading>
       <div className="task-toolbar library-toolbar">
         {!mobile && stateFilter}
+        {readme && (
+          <a className="button-link" href={docHref(readme)} onClick={openLink(readme)}>
+            README
+          </a>
+        )}
+        {!mobile && (
+          <fieldset
+            aria-label="Filter by tag"
+            className="library-tag-control"
+            ref={tagControl}
+            onBlur={(event) => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                setTagsOpen(false);
+            }}
+          >
+            <Button
+              className="library-tag-trigger"
+              aria-expanded={tagsOpen}
+              title={tagLabel || "Filter by tag"}
+              onClick={() => setTagsOpen(!tagsOpen)}
+            >
+              <Icon name="tag" />
+              <span>{tagLabel || "Tags"}</span>
+              <Icon name="chevron" />
+            </Button>
+            {tagLabel && (
+              <IconButton icon="close" label="Clear tag filter" onClick={() => navigateTags("")} />
+            )}
+            {tagsOpen && tagFilters}
+          </fieldset>
+        )}
         <label className="search">
           <span className="sr-only">Search library</span>
           <Icon name="search" />
           <input
             type="search"
-            placeholder={mobile ? "Search library" : "Search content and comments"}
+            placeholder="Search library"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -390,7 +454,7 @@ export function LibraryView({
         )}
       </div>
       <ErrorText>{error}</ErrorText>
-      {mobile ? (
+      {mobile && (
         <>
           {applied.length > 0 && (
             <div className="library-filter-summary">
@@ -429,28 +493,10 @@ export function LibraryView({
             </div>
           </dialog>
         </>
-      ) : (
-        tagFilters
       )}
       <section ref={mobile ? attachList : undefined} className="doc-list" aria-label="Documents">
         {page.items.map((a) => (
-          <a
-            href={docHref(a.id)}
-            className="doc-row"
-            key={a.id}
-            onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              event.preventDefault();
-              opened(a.id);
-            }}
-          >
+          <a href={docHref(a.id)} className="doc-row" key={a.id} onClick={openLink(a.id)}>
             <span className={`doc-kind ${a.kind}`} aria-hidden="true">
               <Icon name={a.kind === "page" ? "edit" : a.kind} />
             </span>

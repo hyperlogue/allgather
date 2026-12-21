@@ -604,6 +604,7 @@ function WorkspaceApp({ mcp }: { mcp: string }) {
             <LibraryView
               key={routeRevision}
               scope={scope}
+              projects={projects}
               changed={changed}
               mobile={mobileLibrary}
             />

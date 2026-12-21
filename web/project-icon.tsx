@@ -7,6 +7,7 @@ import {
 } from "../shared/project-icon.ts";
 import { call, mutation } from "./api.ts";
 import { ContextLink } from "./context.tsx";
+import { docHref } from "./route.ts";
 import { Button, Checkbox, Dialog, ErrorText, FileInput, useAction } from "./ui.tsx";
 
 export function ProjectIcon({ project }: { project: Project }) {
@@ -326,6 +327,16 @@ export function ProjectEditorDialog(props: ProjectEditorProps) {
     );
   return (
     <Dialog title={`Edit ${project.name}`} close={close}>
+      {project.readme_doc_id && (
+        <a
+          className="button-link"
+          href={docHref(project.readme_doc_id)}
+          target="_blank"
+          rel="noopener"
+        >
+          Open README
+        </a>
+      )}
       <ContextLink id={project.id} label="Related work" />
       <form
         onSubmit={(event) => {

@@ -217,6 +217,25 @@ try {
   ]) {
     await nav(label);
     await b.until(`!!document.querySelector('h1')`);
+    if (label === "Library") {
+      await b.until(`document.querySelectorAll('.doc-row').length === 3 &&
+        document.querySelector('.library-toolbar a')?.textContent === 'README'`);
+      await b.evaluate(`document.querySelector('.library-tag-trigger').click()`);
+      await b.until(`document.activeElement.matches('.library-tags input') &&
+        document.querySelector('.library-tag')?.textContent.includes('Design')`);
+      await shot("library-tags-desktop");
+      await key("Escape", "Escape");
+      await b.until(`!document.querySelector('.library-tags') &&
+        document.activeElement.matches('.library-tag-trigger')`);
+      await b.evaluate(`document.querySelector('.library-tag-trigger').click()`);
+      await b.until(`!!document.querySelector('.library-tag')`);
+      await b.evaluate(`document.querySelector('.library-tag').click()`);
+      await b.until(`!document.querySelector('.library-tags') &&
+        document.querySelectorAll('.doc-row').length === 1 &&
+        document.querySelector('.library-tag-trigger').textContent.includes('Design')`);
+      await b.evaluate(`document.querySelector('[aria-label="Clear tag filter"]').click()`);
+      await b.until(`document.querySelectorAll('.doc-row').length === 3`);
+    }
     await shot(label.toLowerCase().replaceAll(" ", "-"));
   }
   await b.evaluate(`document.querySelector('input[name=theme][value=light]').click()`);

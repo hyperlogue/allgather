@@ -62,6 +62,12 @@ const paths = {
   ),
   close: <path d="m4 4 8 8M12 4l-8 8" />,
   check: <path d="m3 8.5 3.2 3L13 4.5" />,
+  tag: (
+    <>
+      <path d="M2 2h6l6 6-6 6-6-6z" />
+      <circle cx="5.5" cy="5.5" r="0.8" />
+    </>
+  ),
   chevron: <path d="m5 6.5 3 3 3-3" />,
   edit: <path d="M10.5 2.5 13.5 5.5 6 13H3v-3zM9 4l3 3" />,
   more: (

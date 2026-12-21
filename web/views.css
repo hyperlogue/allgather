@@ -130,6 +130,67 @@
 .pairing textarea {
   margin: var(--space-3) 0;
 }
+.library-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.library-tags > button[aria-pressed] {
+  flex: 1;
+}
+.library-tags label {
+  width: 100%;
+  margin: 0;
+}
+.library-tags button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.library-tag-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-basis: 100%;
+}
+.library-tag-path button {
+  padding-inline: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.library-tag-path button + button::before {
+  content: "/";
+  margin-right: var(--space-2);
+  color: var(--text-muted);
+}
+.library-tag-path button[aria-current] {
+  color: var(--accent);
+}
+.library-tag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding-inline: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.library-tag span {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.library-tags button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-surface);
+}
 .doc-frame {
   border: 0;
   width: 100%;
@@ -3250,15 +3311,87 @@ html[data-touch-input] .mobile-library :is(button, .doc-row):focus {
   font-weight: 500;
 }
 
-.library-tags {
-  display: flex;
+.library-toolbar .button-link {
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block: 0.6rem;
+  height: var(--control-md);
+  margin-right: var(--space-2);
+  padding-block: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
-.library-tag-path {
-  display: contents;
+@media (width > 760px) {
+  .library-toolbar .filters {
+    flex: none;
+    margin-right: 0;
+  }
+  .library-toolbar .search {
+    width: min(220px, 36%);
+    min-width: 0;
+  }
+  .library-tag-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    min-width: 96px;
+    max-width: 28%;
+    flex-shrink: 0;
+  }
+  .library-tag-trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    padding-inline: var(--space-2);
+    min-width: 0;
+    background: var(--bg-field);
+  }
+  .library-tag-trigger span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .library-tag-trigger[aria-expanded="true"] .icon:last-child {
+    transform: rotate(180deg);
+  }
+  .library-tag-trigger:has(+ .icon-button) {
+    border-radius: var(--radius-control) 0 0 var(--radius-control);
+    border-right: 0;
+  }
+  .library-tag-control .icon-button {
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  }
+  .library-tag-control > button:has(+ .icon-button),
+  .library-tag-control > .icon-button {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-surface);
+  }
+  .library-tag-control .library-tags {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    width: 296px;
+    max-height: min(420px, 65dvh);
+    overflow: auto;
+    padding: var(--space-3);
+    border-radius: var(--radius-overlay);
+    background: var(--bg-overlay);
+    box-shadow: var(--shadow-menu);
+  }
+  .library-tag-control .library-tag {
+    padding-inline: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-menu-item);
+  }
+  .library-tag-control .library-tag:hover,
+  .library-tag-path button:hover {
+    background: var(--bg-hover);
+  }
+  .library-tag-control input {
+    margin-top: 0;
+  }
 }
 @media (max-width: 760px) {
   .library-toolbar {
@@ -3270,6 +3403,10 @@ html[data-touch-input] .mobile-library :is(button, .doc-row):focus {
   }
   .library-toolbar .search {
     min-width: 0;
+  }
+  .library-toolbar .button-link {
+    height: 44px;
+    padding-inline: var(--space-2);
   }
   :where(.library-toolbar) .search .icon {
     width: 18px;
@@ -3317,8 +3454,7 @@ html[data-touch-input] .mobile-library :is(button, .doc-row):focus {
     width: 19px;
     height: 19px;
   }
-  .library-filter-trigger:has(.filter-count),
-  .library-tags button[aria-pressed="true"] {
+  .library-filter-trigger:has(.filter-count) {
     border-color: var(--accent);
     color: var(--accent);
     background: var(--accent-surface);
@@ -3366,58 +3502,13 @@ html[data-touch-input] .mobile-library :is(button, .doc-row):focus {
     margin-bottom: var(--space-4);
   }
   .library-tags {
-    gap: var(--space-2);
+    margin-block: 0.6rem;
   }
-  .library-tags button {
-    min-width: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-  .library-tag-path {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    flex-basis: 100%;
-  }
-  .library-tag-path button {
-    padding-inline: var(--space-1);
-    border: 0;
-    background: transparent;
-    color: var(--text-secondary);
-  }
-  .library-tag-path button + button::before {
-    content: "/";
-    margin-right: var(--space-2);
-    color: var(--text-muted);
-  }
-  .library-tag-path button[aria-current] {
-    color: var(--accent);
-  }
-  .library-filters .filters button,
-  .library-tags > button[aria-pressed] {
+  .library-filters .filters button {
     flex: 1;
   }
   .library-tags label {
-    width: 100%;
     margin: var(--space-2) 0;
     font-size: var(--text-sm);
-  }
-  .library-tag {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    width: 100%;
-    padding-inline: 0;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
-    text-align: left;
-  }
-  .library-tag span {
-    flex: none;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
   }
 }

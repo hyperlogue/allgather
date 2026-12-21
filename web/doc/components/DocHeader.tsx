@@ -787,44 +787,46 @@ export function DocHeader({
             </ol>
           </details>
         )}
-        <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-neutral-800">
-          {detail.state === "active" ? (
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-              onClick={() => {
-                setDetailsOpen(false);
-                setTrashOpen(true);
-              }}
-            >
-              {t("common.trashDoc")}
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-              disabled={restore.isPending}
-              onClick={() => {
-                setDetailsOpen(false);
-                restore.mutate();
-              }}
-            >
-              {t("header.restoreDoc")}
-            </Button>
-          )}
-          {detail.state === "trashed" && (
-            <Button
-              variant="ghost"
-              className="w-full justify-start text-danger-600!"
-              onClick={() => {
-                setDetailsOpen(false);
-                setDeleteOpen(true);
-              }}
-            >
-              {t("common.deleteDoc")}
-            </Button>
-          )}
-        </div>
+        {!detail.isProjectReadme && (
+          <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+            {detail.state === "active" ? (
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => {
+                  setDetailsOpen(false);
+                  setTrashOpen(true);
+                }}
+              >
+                {t("common.trashDoc")}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                disabled={restore.isPending}
+                onClick={() => {
+                  setDetailsOpen(false);
+                  restore.mutate();
+                }}
+              >
+                {t("header.restoreDoc")}
+              </Button>
+            )}
+            {detail.state === "trashed" && (
+              <Button
+                variant="ghost"
+                className="w-full justify-start text-danger-600!"
+                onClick={() => {
+                  setDetailsOpen(false);
+                  setDeleteOpen(true);
+                }}
+              >
+                {t("common.deleteDoc")}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       {notice && <Notification {...notice} onDismiss={() => setNotice(null)} />}
       {error && (

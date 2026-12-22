@@ -40,6 +40,9 @@ credentials, and home-directory paths out of tracked files and commit messages.
 Before code commits, run `bun --no-env-file run typecheck`,
 `biome check <changed-files>`, and `bun --no-env-file test <affected-test-files>`
 for directly affected unit tests. Keep this commit check set under 30 seconds
-total; leave full-suite, browser, and packaging runs to CI. Report any check that
-exceeds the budget or remains unverified. Commit after the selected checks pass.
-For prose-only commits, run only `git diff --check`.
+total. Report any check that exceeds the budget or remains unverified. Commit
+after the selected checks pass. For prose-only commits, run only `git diff --check`.
+
+Use local browsers, including headless browsers, during development for visual
+inspection, interaction checks, and debugging without asking for permission.
+Leave the full test suite, browser-based end-to-end tests, and packaging to CI.

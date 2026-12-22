@@ -415,32 +415,6 @@ export function DocHeader({
   });
   const error = edit.error ?? restore.error;
   const latest = detail.versions.at(-1);
-  const pageHistory = detail.kind === "page" && onSelectVersion && (!mobile || detailsOpen) && (
-    <label className="flex items-center gap-1 px-2 text-xs max-md:flex-col max-md:items-stretch max-md:px-0">
-      {t("version.history")}
-      <select
-        className="min-w-0 max-md:h-9 max-md:w-full max-md:truncate max-md:rounded max-md:border max-md:border-neutral-300 max-md:px-2 dark:max-md:border-neutral-700"
-        aria-label={t("version.pageHistory")}
-        value={selectedVersion ?? ""}
-        onChange={(e) => {
-          onSelectVersion(e.target.value ? Number(e.target.value) : null);
-          setDetailsOpen(false);
-        }}
-      >
-        <option value="">{t("version.currentPage")}</option>
-        {detail.versions.toReversed().map((v) => (
-          <option key={v.seq} value={v.seq}>
-            v{v.seq}
-            {v.label && ` · ${v.label}`} ·{" "}
-            {v.publishedBy.sessionId
-              ? (detail.agentLabels?.[v.publishedBy.sessionId] ?? v.publishedBy.sessionId)
-              : t("version.owner")}{" "}
-            · {new Date(v.publishedAt).toLocaleString(getLanguageTag())}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   const currentVersion = detail.kind === "page" ? null : latest?.seq;
   const viewingHistory = selectedVersion !== null && selectedVersion !== currentVersion;
   const reviews = detail.reviews ?? [];
@@ -503,7 +477,6 @@ export function DocHeader({
       {!mobile && <DocKindIcon kind={detail.kind} />}
       <div className="flex min-w-0 items-center self-stretch max-md:min-w-12 max-md:flex-1">
         <DocTitleCard detail={detail} mobile={mobile} />
-        {!mobile && pageHistory}
         {!mobile && onSelectVersion && detail.kind !== "page" && (
           <div className="flex shrink-0 self-stretch">
             <DocVersionSelect
@@ -645,11 +618,6 @@ export function DocHeader({
             </form>
           )}
         </section>
-        {mobile && detailsOpen && pageHistory && (
-          <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-            {pageHistory}
-          </section>
-        )}
         {mobile && detailsOpen && onSelectVersion && detail.kind !== "page" && (
           <section className="mb-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div className="mb-2 flex items-center justify-between gap-2">

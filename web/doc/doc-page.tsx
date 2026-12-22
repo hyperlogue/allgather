@@ -1138,9 +1138,8 @@ function Workspace({
                   <Suspense fallback={<DocLoading />}>
                     <LibraryPage
                       key={`${detail.id}:${view.versionSeq ?? "current"}`}
-                      id={detail.id}
+                      detail={detail}
                       seq={view.versionSeq}
-                      active={detail.state === "active"}
                       select={selectVersion}
                       onDiscuss={(blockId) =>
                         anchor({

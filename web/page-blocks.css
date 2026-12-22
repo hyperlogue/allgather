@@ -1,0 +1,96 @@
+.page-block-popup,
+.page-block-list {
+  width: min(264px, 100vw - 16px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-overlay);
+  background: var(--bg-overlay);
+  color: var(--text);
+  box-shadow: var(--shadow-menu);
+  font: 400 var(--text-xs) / 1.4 var(--ui);
+}
+.page-block-popup {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  overflow: hidden;
+}
+.page-block-popup:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.page-block-popup input {
+  flex: none;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.page-block-popup input:focus {
+  border-color: var(--accent-border);
+}
+.page-block-popup input::placeholder {
+  color: var(--text-muted);
+}
+.page-block-list {
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1-5);
+}
+.page-block-popup .page-block-list {
+  width: 100%;
+  max-height: 412px;
+  box-shadow: none;
+}
+.page-block-list [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-1) 10px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.page-block-list [role="option"] svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-secondary);
+}
+.page-block-list [role="option"] span {
+  margin-left: auto;
+  color: var(--text-muted);
+  font: 400 var(--text-3xs) / 1 var(--mono);
+}
+.page-block-list [role="option"][aria-selected="true"] {
+  background: var(--accent-surface);
+}
+.page-block-list [aria-selected="true"] svg {
+  color: var(--accent);
+}
+.page-block-list [role="option"][aria-selected="false"]:hover {
+  background: var(--bg-hover);
+}
+.page-block-list [role="status"] {
+  color: var(--text-muted);
+  padding: var(--space-3);
+  text-align: center;
+}
+@media (max-width: 48rem) {
+  .page-block-popup input {
+    font-size: 16px;
+  }
+  .page-block-list [role="option"] {
+    min-height: 42px;
+  }
+}

@@ -277,6 +277,23 @@ try {
       );
       await b.until(`document.querySelector('.doc-frame').contentDocument === window.preparedViewer &&
         window.preparedViewer.location.pathname === '/' + new URLSearchParams(location.search).get('doc')`);
+      await b.until(`(() => {
+        const viewer = window.preparedViewer;
+        const toolbar = viewer.querySelector('.page-tools');
+        return toolbar?.querySelector('[data-mark="bold"]') &&
+          toolbar.scrollWidth === toolbar.clientWidth &&
+          toolbar.offsetHeight <= 52 &&
+          viewer.querySelector('.bn-container')?.dataset.colorScheme === 'dark';
+      })()`);
+      await shot("page-editor-small");
+      await b.evaluate(
+        `window.preparedViewer.querySelector('[aria-label="Page history"]').click()`,
+      );
+      await b.until(
+        `!!window.preparedViewer.querySelector('.page-history:modal .page-versions button:not(:disabled)')`,
+      );
+      await key("Escape", "Escape");
+      await b.until(`!window.preparedViewer.querySelector('.page-history')`);
       await b.until(
         `getComputedStyle(document.querySelector('.app-main')).overscrollBehavior === 'auto'`,
       );

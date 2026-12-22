@@ -1,15 +1,19 @@
 import type { Block } from "@blocknote/core";
+import { en, zh } from "@blocknote/core/locales";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteViewRaw, useCreateBlockNote } from "@blocknote/react";
 import { useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import * as Y from "yjs";
 import type { DocDetail, DocVersion } from "../shared/docs.ts";
-import { documentIdPattern } from "../shared/library.ts";
 import { call } from "./api.ts";
-import { LinkTarget } from "./context.tsx";
+import { PageBlocks } from "./doc/components/PageBlocks.tsx";
+import { PageLinkDialog } from "./doc/components/PageLinkDialog.tsx";
+import { type PageSaveState, PageToolbar } from "./doc/components/PageToolbar.tsx";
+import { useLocale, useTranslation } from "./doc/i18n.ts";
 import { live as liveUpdates } from "./live.ts";
 import { registerPageSync } from "./page-sync.ts";
+import { useTheme } from "./theme.ts";
 
 function encode(bytes: Uint8Array) {
   let s = "";
@@ -39,26 +43,32 @@ function blockIds(blocks: Block[], ids = new Set<string>()) {
   return ids;
 }
 export function LibraryPage({
-  id,
+  detail,
   seq,
-  active,
   select,
   onDiscuss,
   blockJump,
 }: {
-  id: string;
+  detail: DocDetail;
   seq: number | null;
-  active: boolean;
   select: (seq: number | null) => void;
   onDiscuss: (id: string) => void;
   blockJump: { id: string; nonce: number } | null;
 }) {
+  const { id } = detail;
+  const active = detail.state === "active";
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const dictionary = locale === "zh-cn" ? zh : en;
+  const theme = useTheme();
+  const changeNumber = useRef(0);
   const [doc] = useState(() => new Y.Doc()),
     [ready, setReady] = useState(false),
-    [status, setStatus] = useState("Opening Page…"),
+    [status, setStatus] = useState<PageSaveState>("loading"),
+    [revision, setRevision] = useState(0),
+    [error, setError] = useState(""),
+    [snapshot, setSnapshot] = useState<number | null>(null),
     [busy, setBusy] = useState(false),
-    [label, setLabel] = useState(""),
-    [refTarget, setRefTarget] = useState(""),
     [linkOpen, setLinkOpen] = useState(false),
     [drafts, setDrafts] = useState<Block[]>([]),
     [reload, setReload] = useState(0);
@@ -70,12 +80,17 @@ export function LibraryPage({
     });
   const editor = useCreateBlockNote(
     withCollaboration({
+      dictionary: {
+        ...dictionary,
+        placeholders: { ...dictionary.placeholders, default: t("pageEditor.placeholder") },
+      },
+      domAttributes: { editor: { "aria-label": t("pageEditor.editor") } },
       collaboration: {
         fragment: doc.getXmlFragment("prosemirror"),
         user: { name: "Owner", color: "#6253bd" },
       },
     }),
-    [doc],
+    [doc, locale],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry opens the same Page again.
   useEffect(() => {
@@ -93,6 +108,7 @@ export function LibraryPage({
       if (!live) throw new Error("Page closed");
       Y.applyUpdate(doc, decode(remote.state), "server");
       let revision = remote.revision;
+      const sent = changeNumber.current;
       const edits = editedBlocks(draftKey);
       const present = blockIds(remote.blocks);
       const missing = Object.values(edits).filter(
@@ -128,7 +144,10 @@ export function LibraryPage({
       }
       if (live) {
         setReady(true);
-        setStatus(seq === null ? `Saved · revision ${revision}` : `Snapshot v${seq}`);
+        setRevision(revision);
+        setStatus(sent === changeNumber.current ? "saved" : "saving");
+        if (sent !== changeNumber.current && timer === undefined) timer = setTimeout(run, 1200);
+        setError("");
       }
       return revision;
     }
@@ -147,14 +166,16 @@ export function LibraryPage({
         },
         (e) => {
           if (!live) return;
-          setStatus(navigator.onLine ? e.message : "Offline · changes saved on this device");
+          setStatus(navigator.onLine ? "failed" : "offline");
+          setError(navigator.onLine ? e.message : "");
           if (seq === null) timer = setTimeout(run, Math.min(60000, 5000 * 2 ** failures++));
         },
       );
     };
     const edited = (_update: Uint8Array, origin: unknown) => {
-      if (origin !== "server" && origin !== persistence && timer === undefined)
-        timer = setTimeout(run, 2000);
+      if (origin === "server" || origin === persistence) return;
+      changeNumber.current++;
+      if (timer === undefined) timer = setTimeout(run, 1200);
     };
     let stopLive: (() => void) | undefined;
     void (async () => {
@@ -178,7 +199,13 @@ export function LibraryPage({
     };
   }, [doc, id, cacheKey, draftKey, seq, editable, editor, reload]);
   const contentRef = useRef<HTMLElement>(null);
-  const [anchorNotice, setAnchorNotice] = useState("");
+  const [missingBlock, setMissingBlock] = useState(false);
+  const [actionError, setActionError] = useState("");
+  useEffect(() => {
+    if (snapshot === null) return;
+    const timer = setTimeout(() => setSnapshot(null), 3000);
+    return () => clearTimeout(timer);
+  }, [snapshot]);
   useEffect(() => {
     if (!ready || !blockJump) return;
     const node = contentRef.current?.querySelector<HTMLElement>(
@@ -186,13 +213,17 @@ export function LibraryPage({
     );
     if (node) {
       node.scrollIntoView({ block: "center" });
-      setAnchorNotice("");
-    } else setAnchorNotice("This block was removed from this Page.");
+      setMissingBlock(false);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        node.animate([{ background: "var(--accent-surface)" }, { background: "transparent" }], {
+          duration: 1400,
+        });
+    } else setMissingBlock(true);
   }, [ready, blockJump]);
-  const action = async (mode: "restore" | "snapshot") => {
+  const action = async (label?: string) => {
     setBusy(true);
     try {
-      if (mode === "restore") {
+      if (seq !== null) {
         const current = await call<PageState>("docs_page_get", { doc_id: id });
         await call("docs_restore_snapshot", {
           doc_id: id,
@@ -205,233 +236,152 @@ export function LibraryPage({
         await synchronize.current();
         const revision = await synchronize.current();
         const version = await call<DocVersion>("docs_snapshot", {
-          label: label.trim() || undefined,
+          label: label || undefined,
           doc_id: id,
           expected_revision: revision,
           operation_key: crypto.randomUUID(),
         });
-        select(version.seq);
+        setSnapshot(version.seq);
       }
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  const discuss = async () => {
+    try {
+      setActionError("");
+      const block = editor.getTextCursorPosition().block;
+      if (editable) {
+        await synchronize.current();
+        await synchronize.current();
+      }
+      onDiscuss(block.id);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const showLinks = () => setLinkOpen(true);
+  const closeLinks = () => {
+    setLinkOpen(false);
+    requestAnimationFrame(() => editor.focus());
+  };
   return (
-    <section ref={contentRef} className="p-4">
-      <div className="flex flex-wrap items-center gap-3 p-2">
-        <span role="status">{status}</span>
-        <a
-          href={`/${encodeURIComponent(id)}${seq ? `?version=${seq}` : ""}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {seq ? `Link to v${seq}` : "Current Page link"}
-        </a>
-        {anchorNotice && <span role="status">{anchorNotice}</span>}
-        {active && ready && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={async () => {
+    <section ref={contentRef} className="page-editor">
+      <PageToolbar
+        detail={detail}
+        seq={seq}
+        editor={editor}
+        status={status}
+        revision={revision}
+        ready={ready}
+        busy={busy}
+        select={select}
+        action={action}
+        onLink={showLinks}
+        onDiscuss={discuss}
+      />
+      {snapshot !== null && (
+        <p className="page-snapshot-notice" role="status">
+          {t("pageEditor.savedSnapshot", { seq: snapshot })}
+        </p>
+      )}
+      <div className="page-sheet">
+        {(error || status === "offline") && (
+          <div className="page-message" role="alert">
+            <span>{error || t(ready ? "pageEditor.offline" : "pageEditor.offlineLoad")}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setStatus("loading");
+                setError("");
+                setReload((v) => v + 1);
+              }}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
+        {missingBlock && (
+          <p className="page-message" role="status">
+            {t("pageEditor.removed")}
+          </p>
+        )}
+        {actionError && (
+          <p className="page-message" role="alert">
+            {actionError}
+          </p>
+        )}
+        {editable && linkOpen && (
+          <PageLinkDialog
+            id={id}
+            onClose={closeLinks}
+            onInsert={(title, href) => {
               const block = editor.getTextCursorPosition().block;
-              try {
-                if (editable) {
-                  await synchronize.current();
-                  await synchronize.current();
-                }
-                onDiscuss(block.id);
-              } catch (e) {
-                setStatus(String(e));
+              const content = [{ type: "link" as const, href, content: title }];
+              const target =
+                block.type === "paragraph" && !block.content.length
+                  ? editor.updateBlock(block, { type: "paragraph", content })
+                  : editor.insertBlocks([{ type: "paragraph", content }], block, "after")[0];
+              editor.setTextCursorPosition(target, "end");
+              closeLinks();
+            }}
+          />
+        )}
+        {drafts.map((block) => (
+          <div className="page-message" key={block.id}>
+            <p>
+              {t("pageEditor.recovered")} · {editorText(block)}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                const current = editedBlocks(draftKey);
+                editor.insertBlocks(
+                  [{ ...block, id: crypto.randomUUID(), children: [] }],
+                  editor.document.at(-1)!,
+                  "after",
+                );
+                delete current[block.id];
+                localStorage.setItem(draftKey, JSON.stringify(current));
+                setDrafts(drafts.filter((b) => b.id !== block.id));
+              }}
+            >
+              {t("pageEditor.insertDraft")}
+            </button>
+          </div>
+        ))}
+        {ready && (
+          <BlockNoteViewRaw
+            editor={editor}
+            theme={theme}
+            emojiPicker={false}
+            editable={editable && !busy}
+            formattingToolbar={false}
+            sideMenu={false}
+            slashMenu={false}
+            linkToolbar={false}
+            filePanel={false}
+            tableHandles={false}
+            onChange={(_, context) => {
+              if (!editable) return;
+              const edits = editedBlocks(draftKey);
+              let local = false;
+              for (const change of context.getChanges()) {
+                if (change.source.type === "yjs-remote") continue;
+                local = true;
+                if (change.type === "update") edits[change.block.id] = change.block;
+                if (change.type === "delete") delete edits[change.block.id];
+              }
+              if (local) {
+                localStorage.setItem(draftKey, JSON.stringify(edits));
+                setStatus(navigator.onLine ? "saving" : "offline");
               }
             }}
           >
-            Discuss this block
-          </button>
-        )}
-        {!ready && (
-          <button type="button" onClick={() => setReload((v) => v + 1)}>
-            Retry
-          </button>
-        )}
-        {editable && (
-          <>
-            <input
-              aria-label="Snapshot label"
-              placeholder="Snapshot label (optional)"
-              maxLength={256}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-            <button type="button" disabled={busy || !ready} onClick={() => void action("snapshot")}>
-              Take snapshot
-            </button>
-          </>
-        )}
-        {seq !== null && (
-          <>
-            <button type="button" onClick={() => select(null)}>
-              Open current Page
-            </button>
-            {active && (
-              <button
-                type="button"
-                disabled={busy || !ready}
-                onClick={() => void action("restore")}
-              >
-                Restore into current Page
-              </button>
-            )}
-          </>
+            {editable && !busy && <PageBlocks onLinkDocument={showLinks} />}
+          </BlockNoteViewRaw>
         )}
       </div>
-      {editable && ready && (
-        <button type="button" className="px-2" onClick={() => setLinkOpen((v) => !v)}>
-          Link document
-        </button>
-      )}
-      {editable && linkOpen && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const [target, version] = refTarget.split("@");
-            if (!documentIdPattern.test(target)) {
-              setStatus("Enter a document ID");
-              return;
-            }
-            try {
-              const ref = await call<DocDetail>("docs_get", { doc_id: target });
-              if (version && !ref.versions.some((v) => String(v.seq) === version))
-                throw new Error("Choose a saved version");
-              const title = (ref.title || "Untitled document") + (version ? ` · v${version}` : "");
-              editor.insertBlocks(
-                [
-                  {
-                    type: "paragraph",
-                    content: [
-                      {
-                        type: "link",
-                        href: `/${target}${version ? `?version=${version}` : ""}`,
-                        content: title,
-                      },
-                    ],
-                  },
-                ],
-                editor.getTextCursorPosition().block,
-                "after",
-              );
-              setRefTarget("");
-              setLinkOpen(false);
-            } catch (e) {
-              setStatus(String(e));
-            }
-          }}
-        >
-          <LinkTarget target={refTarget} setTarget={setRefTarget} />
-          <button type="submit">Insert document link</button>
-        </form>
-      )}
-      {editable && ready && (
-        <label>
-          Add block{" "}
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              const type = e.target.value as
-                | "paragraph"
-                | "heading"
-                | "bulletListItem"
-                | "numberedListItem"
-                | "checkListItem"
-                | "quote"
-                | "codeBlock";
-              if (!type) return;
-              const [block] = editor.insertBlocks(
-                [{ type }],
-                editor.getTextCursorPosition().block,
-                "after",
-              );
-              editor.setTextCursorPosition(block, "start");
-              editor.focus();
-              e.target.value = "";
-            }}
-          >
-            <option value="">Choose block type</option>
-            {[
-              "paragraph",
-              "heading",
-              "bulletListItem",
-              "numberedListItem",
-              "checkListItem",
-              "quote",
-              "codeBlock",
-            ].map((v, i) => (
-              <option value={v} key={v}>
-                {
-                  [
-                    "Paragraph",
-                    "Heading",
-                    "Bulleted list",
-                    "Numbered list",
-                    "Checklist",
-                    "Quote",
-                    "Code",
-                  ][i]
-                }
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {drafts.map((block) => (
-        <div key={block.id}>
-          <p>Recovered draft · {editorText(block)}</p>
-          <button
-            type="button"
-            onClick={() => {
-              const current = editedBlocks(draftKey);
-              editor.insertBlocks(
-                [{ ...block, id: crypto.randomUUID(), children: [] }],
-                editor.document.at(-1)!,
-                "after",
-              );
-              delete current[block.id];
-              localStorage.setItem(draftKey, JSON.stringify(current));
-              setDrafts(drafts.filter((b) => b.id !== block.id));
-            }}
-          >
-            Insert as new block
-          </button>
-        </div>
-      ))}
-      {ready && (
-        <BlockNoteViewRaw
-          editor={editor}
-          editable={editable && !busy}
-          formattingToolbar={false}
-          sideMenu={false}
-          slashMenu={false}
-          linkToolbar={false}
-          filePanel={false}
-          tableHandles={false}
-          onChange={(_, context) => {
-            if (!editable) return;
-            const edits = editedBlocks(draftKey);
-            let local = false;
-            for (const change of context.getChanges()) {
-              if (change.source.type === "yjs-remote") continue;
-              local = true;
-              if (change.type === "update") edits[change.block.id] = change.block;
-              if (change.type === "delete") delete edits[change.block.id];
-            }
-            if (local) {
-              localStorage.setItem(draftKey, JSON.stringify(edits));
-              setStatus("Changes saved on this device");
-            }
-          }}
-        />
-      )}
     </section>
   );
 }

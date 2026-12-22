@@ -1,3 +1,7 @@
+@import "./page-editor.css";
+@import "./page-blocks.css";
+@import "./page-links.css";
+
 html,
 body,
 #root {

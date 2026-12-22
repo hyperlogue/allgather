@@ -1,0 +1,103 @@
+.page-links {
+  width: min(460px, 100% - 24px);
+  max-height: min(420px, 100dvh - 32px);
+  margin: auto;
+  margin-top: max(16px, 50dvh - 210px);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  background: var(--bg-overlay);
+  border: 0;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay);
+  font: 400 var(--text-xs) / 1.4 var(--ui);
+}
+.page-links[open] {
+  display: flex;
+  flex-direction: column;
+}
+.page-links::backdrop {
+  background: var(--scrim);
+}
+.page-links-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.page-links-search:has(input:focus-visible) {
+  border-color: var(--accent-border);
+}
+.page-links-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  outline: none;
+  font-size: var(--text-sm);
+}
+.page-links-search input::placeholder,
+.page-links-heading {
+  color: var(--text-muted);
+}
+.page-links-heading {
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+}
+.page-links [role="listbox"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1-5);
+}
+.page-links [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control-lg);
+  padding: var(--space-2) 10px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  text-align: left;
+}
+.page-links [role="img"] {
+  color: var(--text-muted);
+}
+.page-links-title {
+  flex: 1;
+  color: var(--text);
+}
+.page-links [role="option"][aria-selected="true"] {
+  background: var(--accent-surface);
+}
+.page-links [aria-selected="true"] [role="img"],
+.page-links-return {
+  color: var(--accent);
+}
+.page-links [aria-selected="false"] .page-links-return {
+  visibility: hidden;
+}
+.page-links-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-8);
+}
+@media (max-width: 48rem) {
+  .page-links {
+    max-height: min(48dvh, 420px);
+    margin-top: min(10dvh, 72px);
+  }
+  .page-links-search input {
+    font-size: 16px;
+  }
+  .page-links [role="option"] {
+    min-height: 44px;
+  }
+  .page-links-return {
+    display: none;
+  }
+}
